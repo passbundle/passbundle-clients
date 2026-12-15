@@ -1,6 +1,6 @@
 # Agent instructions (passbundle-clients)
 
-This is the PassBundle fork of `bitwarden/clients`. Keykeeper is the code name: it stays in identifiers, branches, and `// Keykeeper:` markers. The project-wide rules live in the meta repo: [PimpinPumpkin/Passbundle/AGENTS.md](https://github.com/PimpinPumpkin/Passbundle/blob/main/AGENTS.md). Locally it is `../keykeeper/AGENTS.md`. Read it first. It wins over anything below.
+This is the PassBundle fork of `bitwarden/clients`. Keykeeper is the code name: it stays in identifiers, branches, and `// Keykeeper:` markers. The project-wide rules live in the meta repo: [passbundle/Passbundle/AGENTS.md](https://github.com/passbundle/Passbundle/blob/main/AGENTS.md). Locally it is `../keykeeper/AGENTS.md`. Read it first. It wins over anything below.
 
 ## Rules specific to this fork
 

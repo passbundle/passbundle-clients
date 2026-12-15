@@ -7,4 +7,4 @@ node ../../brand/apply.mjs        # from the repository root first, see the main
 npm run build:oss:selfhost:prod   # the open-source build; never a build:bit script
 ```
 
-The build lands in `build/`, which the [PassBundle server](https://github.com/PimpinPumpkin/passbundle-server) serves.
+The build lands in `build/`, which the [PassBundle server](https://github.com/passbundle/passbundle-server) serves.

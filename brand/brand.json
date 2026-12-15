@@ -28,8 +28,8 @@
   "cli": {
     "command": "passbundle",
     "envPrefix": "PASSBUNDLE_",
-    "releases": "https://github.com/PimpinPumpkin/Passbundle/releases?q=cli-v&expanded=true",
-    "releaseRepository": "PimpinPumpkin/Passbundle",
+    "releases": "https://github.com/passbundle/Passbundle/releases?q=cli-v&expanded=true",
+    "releaseRepository": "passbundle/Passbundle",
     "releaseKeys": []
   }
 }

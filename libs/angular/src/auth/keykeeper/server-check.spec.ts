@@ -12,7 +12,7 @@ function answer(status: number, body: string, type = "application/json; charset=
 
 const settings = JSON.stringify({
   version: "2026.6.0",
-  server: { name: "PassBundle", url: "https://github.com/PimpinPumpkin/passbundle-server" },
+  server: { name: "PassBundle", url: "https://github.com/passbundle/passbundle-server" },
   environment: { vault: "https://vault.example.com" },
   object: "config",
 });

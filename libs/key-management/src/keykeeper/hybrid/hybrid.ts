@@ -513,9 +513,6 @@ export class HybridKeyPair {
    * bytes.
    */
   async open(wrap: string, purpose: HybridPurpose, context: string[]): Promise<Uint8Array> {
-    if (typeof wrap !== "string" || !wrap.startsWith(HYBRID_PREFIX)) {
-      throw new HybridRefusal("prefix");
-    }
     const raw = fromBase64Strict(wrap.slice(HYBRID_PREFIX.length));
     if (raw == null) {
       throw new HybridRefusal("base64");

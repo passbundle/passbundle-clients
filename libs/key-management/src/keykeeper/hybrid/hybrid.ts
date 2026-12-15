@@ -524,7 +524,7 @@ export class HybridKeyPair {
         "decrypt",
         key,
         baseNonce,
-        hybridAad(raw.subarray(0, HEADER_LENGTH), context),
+        hybridAad(raw.subarray(0, HEADER_LENGTH), []),
         raw.subarray(HEADER_LENGTH + ENC_LENGTH),
       );
     } catch {

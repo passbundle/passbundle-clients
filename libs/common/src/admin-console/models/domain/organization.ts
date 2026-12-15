@@ -8,6 +8,7 @@ import { KeykeeperPlan, keykeeperPlanFrom } from "../../../billing/keykeeper/key
 import { OrganizationId } from "../../../types/guid";
 import { OrganizationUserStatusType, OrganizationUserType, ProviderType } from "../../enums";
 import { BrowserAutofillMode, browserAutofillMode } from "../../keykeeper/browser-autofill";
+import { orgPasskeyAskAgainFrom, PasskeyAskAgain } from "../../keykeeper/passkey-ask-again";
 import { PermissionsApi } from "../api/permissions.api";
 import { OrganizationData } from "../data/organization.data";
 
@@ -107,6 +108,8 @@ export class Organization {
   keykeeperPasswordChange: boolean;
   /** Keykeeper: what it does with the browsers' own card and address autofill. */
   keykeeperBrowserAutofill: BrowserAutofillMode;
+  /** Keykeeper: whether it asks its people again before a passkey sign-in, and where. */
+  keykeeperPasskeyAskAgain: PasskeyAskAgain;
   /**
    * Keykeeper: this membership came from an MSP, so the organization's member policies leave it
    * alone wherever they leave an admin alone (DESIGN.md, "MSP console").
@@ -188,6 +191,7 @@ export class Organization {
     this.usePhishingBlocker = obj.usePhishingBlocker;
     this.keykeeperPasswordChange = obj.keykeeperPasswordChange === true;
     this.keykeeperBrowserAutofill = browserAutofillMode(obj.keykeeperBrowserAutofill);
+    this.keykeeperPasskeyAskAgain = orgPasskeyAskAgainFrom(obj.keykeeperPasskeyAskAgain);
     this.keykeeperFromMsp = obj.keykeeperFromMsp === true;
     this.keykeeperPlan = keykeeperPlanFrom(obj.keykeeperPlan);
     this.useMyItems = obj.useMyItems;

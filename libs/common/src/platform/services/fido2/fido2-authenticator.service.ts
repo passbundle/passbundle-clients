@@ -7,7 +7,7 @@ import { SdkRandomNumberClient } from "@bitwarden/sdk-internal";
 import { PolicyService } from "../../../admin-console/abstractions/policy/policy.service.abstraction";
 import { AccountService } from "../../../auth/abstractions/account.service";
 import { getUserId } from "../../../auth/services/account.service";
-import { CipherId } from "../../../types/guid";
+import { CipherId, UserId } from "../../../types/guid";
 import { CipherService } from "../../../vault/abstractions/cipher.service";
 import { SyncService } from "../../../vault/abstractions/sync/sync.service.abstraction";
 import { CipherRepromptType } from "../../../vault/enums/cipher-reprompt-type";
@@ -66,6 +66,10 @@ export class Fido2AuthenticatorService<
     // Keykeeper: whether an organization keeps the person's items out of Personal
     // (keykeeper/counting-passkeys.ts).
     private policyService?: PolicyService,
+    // Keykeeper: whether the person's setting or an organization's asks again before a passkey
+    // sign-in for a relying party ID (admin-console/keykeeper/passkey-ask-again.ts). Without it,
+    // an unlocked vault counts as verified, as upstream has it.
+    private askAgain?: (userId: UserId, rpId: string) => Promise<boolean>,
   ) {}
 
   async makeCredential(
@@ -291,8 +295,13 @@ export class Fido2AuthenticatorService<
       const masterPasswordRepromptRequired = cipherOptions.some(
         (cipher) => cipher.reprompt !== CipherRepromptType.None,
       );
+      // Keykeeper: the person confirms it's them before this sign-in, whatever the site asked
+      // for, where their setting or an organization's says so (DESIGN.md, "Asking again before a
+      // passkey sign-in (D38)").
+      const askAgain = await this.asksAgainFor(params.rpId);
 
       if (
+        askAgain ||
         this.requiresUserVerificationPrompt(params, cipherOptions, masterPasswordRepromptRequired)
       ) {
         response = await userInterfaceSession.pickCredential({
@@ -300,6 +309,7 @@ export class Fido2AuthenticatorService<
           userVerification: params.requireUserVerification,
           assumeUserPresence: params.assumeUserPresence,
           masterPasswordRepromptRequired,
+          askAgain,
         });
       }
 
@@ -316,7 +326,9 @@ export class Fido2AuthenticatorService<
 
       if (
         !userVerified &&
-        (params.requireUserVerification || selectedCipher.reprompt !== CipherRepromptType.None)
+        (params.requireUserVerification ||
+          askAgain ||
+          selectedCipher.reprompt !== CipherRepromptType.None)
       ) {
         this.logService?.warning(
           `[Fido2Authenticator] Aborting because user verification was unsuccessful.`,
@@ -400,6 +412,26 @@ export class Fido2AuthenticatorService<
       cipherOptions = await this.findCredentialsByRp(params.rpId);
     }
     return cipherOptions;
+  }
+
+  /**
+   * Keykeeper: whether this sign-in asks the person again. Where that can't be told (the setting
+   * can't be read), it asks: the person or an organization may have asked for it, and asking once
+   * more is the safe mistake.
+   */
+  private async asksAgainFor(rpId: string): Promise<boolean> {
+    if (this.askAgain == null) {
+      return false;
+    }
+    try {
+      const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
+      return await this.askAgain(userId, rpId);
+    } catch (error) {
+      this.logService?.error(
+        `[Fido2Authenticator] Asking again, since the setting couldn't be read: ${error}`,
+      );
+      return true;
+    }
   }
 
   private requiresUserVerificationPrompt(

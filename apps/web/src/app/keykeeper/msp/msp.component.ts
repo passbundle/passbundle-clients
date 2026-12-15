@@ -101,6 +101,7 @@ import { KeykeeperMspSiteFixesComponent } from "./msp-site-fixes.component";
 import { KeykeeperMspTemplatesComponent } from "./msp-templates.component";
 import { KeykeeperMspTwoStepComponent } from "./msp-two-step.component";
 import { KeykeeperMspWorkService } from "./msp-work.service";
+import { withPasskeyAskAgain } from "./passkey-ask-again-policy";
 import { withPasswordChangeOff } from "./password-change-policy";
 import { compareLine } from "./staff-fingerprint";
 import { DEFAULT_ACCESS, describeAccess, reachesEveryClient } from "./technician-access";
@@ -1759,12 +1760,16 @@ export class KeykeeperMspComponent implements OnInit {
         }
       }
       // Keykeeper: and two-step login for each client's admins, turning off
-      // assisted password change, Members' own passwords, and turning off the
-      // browsers' card and address autofill, in the server's order.
+      // assisted password change, Members' own passwords, turning off the
+      // browsers' card and address autofill, and asking again before a passkey
+      // sign-in, in the server's order.
       this.policyDefinitions.set(
-        withBrowserAutofillOff(
-          withMemberHealth(
-            withPasswordChangeOff(withAdminTwoStep(definitions, policies.types), policies.types),
+        withPasskeyAskAgain(
+          withBrowserAutofillOff(
+            withMemberHealth(
+              withPasswordChangeOff(withAdminTwoStep(definitions, policies.types), policies.types),
+              policies.types,
+            ),
             policies.types,
           ),
           policies.types,

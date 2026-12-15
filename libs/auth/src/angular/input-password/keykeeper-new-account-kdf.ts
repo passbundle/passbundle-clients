@@ -7,4 +7,4 @@
 // eslint-disable-next-line no-restricted-imports
 import { Argon2KdfConfig } from "@bitwarden/legacy-crypto";
 
-export const NEW_ACCOUNT_KDF_CONFIG = new Argon2KdfConfig(6, 64, 4);
+export const NEW_ACCOUNT_KDF_CONFIG = new Argon2KdfConfig(6, 32, 4);

@@ -76,11 +76,13 @@ const PURPOSE_NAMES: Record<HybridPurpose, string> = {
 
 /**
  * Where opening refused a wrap, in the order it checks (DESIGN.md, "Formats"),
- * or "key" for a key that isn't one. Nothing past "recipient" is checked before
+ * or "key" for a key that isn't one. With at least 7 bytes, the format and the
+ * suite are read before the length, so one this version doesn't know is "made
+ * by a newer app" whatever its length. Everything but "open" is checked before
  * decapsulating.
  */
 export type HybridRefusalStage =
-  "prefix" | "length" | "format" | "suite" | "purpose" | "recipient" | "open" | "key";
+  "prefix" | "base64" | "format" | "suite" | "length" | "purpose" | "recipient" | "open" | "key";
 
 /**
  * A wrap or key refused: made by a newer app (a format or suite this version
@@ -487,8 +489,9 @@ export class HybridKeyPair {
   /**
    * Opens a wrap found where `purpose` is expected, for this key, with the
    * context of where it was found. Anything else is refused before
-   * decapsulating, in DESIGN.md's order: not `pq1.` and 1,785 bytes, not format
-   * 1, not this suite, not the purpose expected, not the SHA-256 of this key.
+   * decapsulating, in DESIGN.md's order: not `pq1.`, not base64, then with at
+   * least 7 bytes not format 1 or not this suite (whatever the length), then
+   * not 1,785 bytes, not the purpose expected, not the SHA-256 of this key.
    * Then HPKE opens it with the same `info` and `aad`, and the result is 64
    * bytes.
    */
@@ -497,7 +500,12 @@ export class HybridKeyPair {
       throw new HybridRefusal("prefix");
     }
     const raw = fromBase64Strict(wrap.slice(HYBRID_PREFIX.length));
-    if (raw == null || raw.length !== HYBRID_WRAP_LENGTH) {
+    if (raw == null) {
+      throw new HybridRefusal("base64");
+    }
+    // The format and the suite first, whatever the length, so a newer app's
+    // wrap is told apart from a damaged one.
+    if (raw.length < 7) {
       throw new HybridRefusal("length");
     }
     if (raw[0] !== HYBRID_FORMAT) {
@@ -509,6 +517,9 @@ export class HybridKeyPair {
       readU16(raw, 5) !== HYBRID_AEAD_ID
     ) {
       throw new HybridRefusal("suite");
+    }
+    if (raw.length !== HYBRID_WRAP_LENGTH) {
+      throw new HybridRefusal("length");
     }
     if (raw[7] !== purpose) {
       throw new HybridRefusal("purpose");

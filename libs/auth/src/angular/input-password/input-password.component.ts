@@ -46,11 +46,12 @@ import {
 import { PasswordGenerationServiceAbstraction } from "@bitwarden/generator-legacy";
 import { KdfConfigService } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
-import { DEFAULT_KDF_CONFIG, KdfConfig } from "@bitwarden/legacy-crypto";
+import { KdfConfig } from "@bitwarden/legacy-crypto";
 
 import { PasswordCalloutComponent } from "../password-callout/password-callout.component";
 import { compareInputs, ValidationGoal } from "../validators/compare-inputs.validator";
 
+import { NEW_ACCOUNT_KDF_CONFIG } from "./keykeeper-new-account-kdf";
 import { PasswordInputResult } from "./password-input-result";
 
 /**
@@ -327,7 +328,9 @@ export class InputPasswordComponent implements OnInit {
 
       // 1. Determine kdfConfig
       if (this.flow === InputPasswordFlow.SetInitialPasswordAccountRegistration) {
-        this.kdfConfig = DEFAULT_KDF_CONFIG;
+        // Keykeeper: a new account is made with Argon2id at 64 MiB, 6 passes,
+        // 4 lanes, not upstream's PBKDF2 (DESIGN.md, "Password KDFs").
+        this.kdfConfig = NEW_ACCOUNT_KDF_CONFIG;
       } else {
         if (!this.userId) {
           throw new Error("userId not found.");

@@ -1963,6 +1963,18 @@
       }
     }
   },
+  "keykeeperPlanInvoiceEndedDay": {
+    "message": "1 day the plan had ended, not billed"
+  },
+  "keykeeperPlanInvoiceEndedDays": {
+    "message": "$DAYS$ days the plan had ended, not billed",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "10"
+      }
+    }
+  },
   "keykeeperPlanInvoiceSent": {
     "message": "Invoiced"
   },

@@ -516,9 +516,6 @@ export class HybridKeyPair {
     const raw = fromBase64Strict(wrap.slice(HYBRID_PREFIX.length));
     // The format and the suite first, whatever the length, so a newer app's
     // wrap is told apart from a damaged one.
-    if (!equalBytes(raw.subarray(8, HEADER_LENGTH), await sha256(this.publicKey))) {
-      throw new HybridRefusal("recipient");
-    }
     const shared = await this.decapsulate(raw.subarray(HEADER_LENGTH, HEADER_LENGTH + ENC_LENGTH));
     const { key, baseNonce } = await hpkeKeySchedule(shared, hybridInfo(purpose));
     let opened: Uint8Array;

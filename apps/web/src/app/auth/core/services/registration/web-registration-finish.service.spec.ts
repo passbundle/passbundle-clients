@@ -24,6 +24,7 @@ import { MasterKey, UserKey } from "@bitwarden/common/types/key";
 import {
   DEFAULT_KDF_CONFIG,
   EncString,
+  EncryptService,
   LegacyCompatKeyService,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
@@ -39,6 +40,7 @@ describe("WebRegistrationFinishService", () => {
   let masterPasswordService: MockProxy<MasterPasswordServiceAbstraction>;
   let configService: MockProxy<ConfigService>;
   let sdkService: MockProxy<SdkService>;
+  let encryptService: MockProxy<EncryptService>;
 
   // Reassigned inside sdkVariant.setupMocks; declared here so tests can read from it.
   let postKeysForUserPasswordRegistration: jest.Mock;
@@ -57,6 +59,11 @@ describe("WebRegistrationFinishService", () => {
     masterPasswordService = mock<MasterPasswordServiceAbstraction>();
     configService = mock<ConfigService>();
     sdkService = mock<SdkService>();
+    // Keykeeper: seals the account's quantum-safe private form at sign-up.
+    encryptService = mock<EncryptService>();
+    encryptService.encryptBytes.mockResolvedValue({
+      encryptedString: "2.hybrid|private|form",
+    } as EncString);
 
     service = new WebRegistrationFinishService(
       legacyCompatKeyService,
@@ -65,6 +72,7 @@ describe("WebRegistrationFinishService", () => {
       configService,
       sdkService,
       organizationInviteService,
+      encryptService,
     );
 
     configService.getFeatureFlag.mockResolvedValue(false);

@@ -1,8 +1,18 @@
 import { mock } from "jest-mock-extended";
-import { BehaviorSubject, bufferCount, firstValueFrom, lastValueFrom, of, take } from "rxjs";
+import {
+  BehaviorSubject,
+  bufferCount,
+  firstValueFrom,
+  lastValueFrom,
+  Observable,
+  of,
+  take,
+  timeout,
+} from "rxjs";
 
 import { EncryptedOrganizationKeyData } from "@bitwarden/common/admin-console/models/data/encrypted-organization-key.data";
 import { AccountCryptographicStateService } from "@bitwarden/common/key-management/account-cryptography/account-cryptographic-state.service";
+import { USER_KEYKEEPER_HYBRID_KEY } from "@bitwarden/common/key-management/keykeeper/hybrid-key.state";
 import { USER_KEY } from "@bitwarden/common/key-management/state-definitions";
 import { VaultTimeoutStringType } from "@bitwarden/common/key-management/vault-timeout";
 import { VAULT_TIMEOUT } from "@bitwarden/common/key-management/vault-timeout/services/vault-timeout-settings.state";
@@ -42,6 +52,31 @@ import { WrappedAccountCryptographicState } from "@bitwarden/sdk-internal";
 
 import { BiometricsService } from "./biometrics/biometric.service";
 import { DefaultKeyService } from "./key.service";
+import { HybridKeyPair, HybridPurpose, wrapHybrid } from "./keykeeper/hybrid";
+
+/**
+ * Keykeeper: every RSA wrap (types 3 to 6) in any of the fake state provider's
+ * states, user and global, active and derived, memory and disk: after
+ * unlocking, there must be none (DESIGN.md, "The web vault, the extension, and
+ * the tool": the SDK's bridge keeps its RSA wraps in memory only).
+ */
+async function storedRsaWraps(provider: FakeStateProvider): Promise<string[]> {
+  const found: string[] = [];
+  const all = provider as unknown as Record<
+    "singleUser" | "activeUser" | "global" | "derived",
+    { states: Map<string, { state$: Observable<unknown> }> }
+  >;
+  for (const kind of ["singleUser", "activeUser", "global", "derived"] as const) {
+    for (const [key, state] of all[kind]?.states ?? new Map()) {
+      const value = await firstValueFrom(state.state$.pipe(timeout(50))).catch(() => null);
+      const text = JSON.stringify(value) ?? "";
+      for (const match of text.matchAll(/"([3-6]\.[^"]*)"/g)) {
+        found.push(`${kind} ${key}: ${match[1].slice(0, 12)}`);
+      }
+    }
+  }
+  return found;
+}
 
 describe("keyService", () => {
   let keyService: DefaultKeyService;
@@ -377,6 +412,35 @@ describe("keyService", () => {
       }
     }
 
+    // Keykeeper: the account's quantum-safe key pair, kept as the server sends
+    // it (its private form sealed under the user key: decryptBytes opens it
+    // here), and organization keys wrapped to it (DESIGN.md, "Quantum-safe
+    // encryption").
+    let hybridKey: HybridKeyPair;
+    const orgKeyBytes = (label: string) => {
+      const bytes = new Uint8Array(64);
+      bytes.set(new TextEncoder().encode(label));
+      return bytes;
+    };
+    const wrapFor = (orgId: string, label: string, userId: string = mockUserId) =>
+      wrapHybrid(
+        hybridKey.publicKey,
+        HybridPurpose.OrganizationKey,
+        [orgId, userId],
+        orgKeyBytes(label),
+      );
+    const hasLabel = (key: SymmetricCryptoKey, label: string) =>
+      new TextDecoder().decode(key.toEncoded().subarray(0, label.length)) === label;
+
+    beforeEach(async () => {
+      hybridKey = await HybridKeyPair.fromSeed(new Uint8Array(32).fill(3));
+      stateProvider.singleUser.getFake(mockUserId, USER_KEYKEEPER_HYBRID_KEY).nextState({
+        publicKey: hybridKey.publicKeyBase64(),
+        privateKey: "2.hybrid|private|form",
+      });
+      encryptService.decryptBytes.mockResolvedValue(hybridKey.privateForm());
+    });
+
     it("returns decryption keys when there are no org or provider keys set", async () => {
       updateKeys({
         userKey: makeSymmetricCryptoKey<UserKey>(64),
@@ -390,12 +454,12 @@ describe("keyService", () => {
       expect(decryptionKeys!.orgKeys).toEqual({});
     });
 
-    it("returns decryption keys when there are org keys", async () => {
+    it("returns decryption keys when there are org keys, each opened with the account's quantum-safe key", async () => {
       updateKeys({
         userKey: makeSymmetricCryptoKey<UserKey>(64),
         encryptedPrivateKey: makeEncString("privateKey"),
         orgKeys: {
-          [org1Id]: { type: "organization", key: makeEncString("org1Key").encryptedString! },
+          [org1Id]: { type: "organization", key: await wrapFor(org1Id, "org1Key") },
         },
       });
 
@@ -405,9 +469,107 @@ describe("keyService", () => {
       expect(decryptionKeys!.userKey).not.toBeNull();
       expect(decryptionKeys!.orgKeys).not.toBeNull();
       expect(Object.keys(decryptionKeys!.orgKeys!)).toHaveLength(1);
-      expect(decryptionKeys!.orgKeys![org1Id]).not.toBeNull();
-      const orgKey = decryptionKeys!.orgKeys![org1Id];
-      expect(orgKey.keyB64).toContain("org1Key");
+      expect(hasLabel(decryptionKeys!.orgKeys![org1Id], "org1Key")).toBe(true);
+      // Never RSA.
+      expect(encryptService.decapsulateKeyUnsigned).not.toHaveBeenCalled();
+    });
+
+    it("never opens an organization key that isn't a quantum-safe one, the old RSA wrap included", async () => {
+      const org2Id = "org2" as OrganizationId;
+      updateKeys({
+        userKey: makeSymmetricCryptoKey<UserKey>(64),
+        encryptedPrivateKey: makeEncString("privateKey"),
+        orgKeys: {
+          [org1Id]: { type: "organization", key: "4.b2xkLXJzYS13cmFw" },
+          [org2Id]: { type: "organization", key: await wrapFor(org2Id, "org2Key") },
+        },
+      });
+
+      const decryptionKeys = await firstValueFrom(keyService.cipherDecryptionKeys$(mockUserId));
+
+      expect(Object.keys(decryptionKeys!.orgKeys!)).toEqual([org2Id]);
+      expect(encryptService.decapsulateKeyUnsigned).not.toHaveBeenCalled();
+    });
+
+    it("leaves closed a wrap made for another organization or another member", async () => {
+      const org2Id = "org2" as OrganizationId;
+      updateKeys({
+        userKey: makeSymmetricCryptoKey<UserKey>(64),
+        encryptedPrivateKey: makeEncString("privateKey"),
+        orgKeys: {
+          // The server moved org2's wrap to org1, and gave org2 a wrap for someone else.
+          [org1Id]: { type: "organization", key: await wrapFor(org2Id, "org2Key") },
+          [org2Id]: { type: "organization", key: await wrapFor(org2Id, "org2Key", "someone-else") },
+        },
+      });
+
+      const decryptionKeys = await firstValueFrom(keyService.cipherDecryptionKeys$(mockUserId));
+
+      expect(decryptionKeys!.orgKeys).toEqual({});
+    });
+
+    it("hands the SDK each quantum-safe organization key wrapped to the account's own RSA key, and no other", async () => {
+      const rsaPublicKey = new Uint8Array([48, 1, 2, 3]);
+      cryptoFunctionService.rsaExtractPublicKey.mockResolvedValue(rsaPublicKey as any);
+      encryptService.encapsulateKeyUnsigned.mockResolvedValue(new EncString("4.YnJpZGdlZA=="));
+      const org2Id = "org2" as OrganizationId;
+      updateKeys({
+        userKey: makeSymmetricCryptoKey<UserKey>(64),
+        encryptedPrivateKey: makeEncString("privateKey"),
+        providerKeys: {},
+        orgKeys: {
+          [org1Id]: { type: "organization", key: await wrapFor(org1Id, "org1Key") },
+          [org2Id]: { type: "organization", key: "4.b2xkLXJzYS13cmFw" },
+        },
+      });
+
+      const forSdk = await firstValueFrom(keyService.encryptedOrgKeys$(mockUserId));
+
+      expect(Object.keys(forSdk)).toEqual([org1Id]);
+      expect(forSdk[org1Id].encryptedString).toBe("4.YnJpZGdlZA==");
+      expect(encryptService.encapsulateKeyUnsigned).toHaveBeenCalledTimes(1);
+      const [opened, publicKey] = encryptService.encapsulateKeyUnsigned.mock.calls[0];
+      expect(hasLabel(opened, "org1Key")).toBe(true);
+      expect(publicKey).toBe(rsaPublicKey);
+    });
+
+    it("leaves no type 3 to 6 string in any storage after unlocking", async () => {
+      cryptoFunctionService.rsaExtractPublicKey.mockResolvedValue(
+        new Uint8Array([48, 1, 2, 3]) as any,
+      );
+      encryptService.encapsulateKeyUnsigned.mockResolvedValue(new EncString("4.YnJpZGdlZA=="));
+      updateKeys({
+        userKey: makeSymmetricCryptoKey<UserKey>(64),
+        encryptedPrivateKey: makeEncString("privateKey"),
+        providerKeys: {},
+        orgKeys: {
+          [org1Id]: { type: "organization", key: await wrapFor(org1Id, "org1Key") },
+        },
+      });
+
+      // Both of unlocking's streams: the SDK's (which gets the RSA wrap) and the
+      // vault's own.
+      await firstValueFrom(keyService.encryptedOrgKeys$(mockUserId));
+      await firstValueFrom(keyService.cipherDecryptionKeys$(mockUserId));
+      await firstValueFrom(keyService.orgKeys$(mockUserId));
+
+      expect(encryptService.encapsulateKeyUnsigned).toHaveBeenCalled();
+      expect(await storedRsaWraps(stateProvider)).toEqual([]);
+    });
+
+    it("opens no organization key without the account's quantum-safe key", async () => {
+      stateProvider.singleUser.getFake(mockUserId, USER_KEYKEEPER_HYBRID_KEY).nextState(null);
+      updateKeys({
+        userKey: makeSymmetricCryptoKey<UserKey>(64),
+        encryptedPrivateKey: makeEncString("privateKey"),
+        orgKeys: {
+          [org1Id]: { type: "organization", key: await wrapFor(org1Id, "org1Key") },
+        },
+      });
+
+      const decryptionKeys = await firstValueFrom(keyService.cipherDecryptionKeys$(mockUserId));
+
+      expect(decryptionKeys!.orgKeys).toEqual({});
     });
 
     it("returns decryption keys when there is an empty record for provider keys", async () => {
@@ -415,7 +577,7 @@ describe("keyService", () => {
         userKey: makeSymmetricCryptoKey<UserKey>(64),
         encryptedPrivateKey: makeEncString("privateKey"),
         orgKeys: {
-          [org1Id]: { type: "organization", key: makeEncString("org1Key").encryptedString! },
+          [org1Id]: { type: "organization", key: await wrapFor(org1Id, "org1Key") },
         },
         providerKeys: {},
       });
@@ -426,9 +588,7 @@ describe("keyService", () => {
       expect(decryptionKeys!.userKey).not.toBeNull();
       expect(decryptionKeys!.orgKeys).not.toBeNull();
       expect(Object.keys(decryptionKeys!.orgKeys!)).toHaveLength(1);
-      expect(decryptionKeys!.orgKeys![org1Id]).not.toBeNull();
-      const orgKey = decryptionKeys!.orgKeys![org1Id];
-      expect(orgKey.keyB64).toContain("org1Key");
+      expect(hasLabel(decryptionKeys!.orgKeys![org1Id], "org1Key")).toBe(true);
     });
 
     it("returns decryption keys when some of the org keys are providers", async () => {
@@ -437,7 +597,7 @@ describe("keyService", () => {
         userKey: makeSymmetricCryptoKey<UserKey>(64),
         encryptedPrivateKey: makeEncString("privateKey"),
         orgKeys: {
-          [org1Id]: { type: "organization", key: makeEncString("org1Key").encryptedString! },
+          [org1Id]: { type: "organization", key: await wrapFor(org1Id, "org1Key") },
           [org2Id]: {
             type: "provider",
             key: makeEncString("provider1Key").encryptedString!,
@@ -458,7 +618,7 @@ describe("keyService", () => {
 
       const orgKey = decryptionKeys!.orgKeys![org1Id];
       expect(orgKey).not.toBeNull();
-      expect(orgKey.keyB64).toContain("org1Key");
+      expect(hasLabel(orgKey, "org1Key")).toBe(true);
 
       const org2Key = decryptionKeys!.orgKeys![org2Id];
       expect(org2Key).not.toBeNull();
@@ -563,7 +723,7 @@ describe("keyService", () => {
     it("does not re-emit when a sync rewrites identical org and provider keys", async () => {
       // Every emission makes cipher consumers decrypt the whole vault.
       const orgKeys = {
-        [org1Id]: { type: "organization" as const, key: makeEncString("org1Key").encryptedString! },
+        [org1Id]: { type: "organization" as const, key: await wrapFor(org1Id, "org1Key") },
       };
       updateKeys({
         userKey: makeSymmetricCryptoKey<UserKey>(64),
@@ -593,7 +753,7 @@ describe("keyService", () => {
         encryptedPrivateKey: makeEncString("privateKey"),
         providerKeys: {},
         orgKeys: {
-          [org1Id]: { type: "organization", key: makeEncString("org1Key").encryptedString! },
+          [org1Id]: { type: "organization", key: await wrapFor(org1Id, "org1Key") },
         },
       });
 
@@ -605,7 +765,7 @@ describe("keyService", () => {
 
       updateKeys({
         orgKeys: {
-          [org1Id]: { type: "organization", key: makeEncString("org1KeyB").encryptedString! },
+          [org1Id]: { type: "organization", key: await wrapFor(org1Id, "org1KeyB") },
         },
       });
       await new Promise(process.nextTick);
@@ -699,6 +859,40 @@ describe("keyService", () => {
       const result = await firstValueFrom(keyService.providerKeys$(mockUserId));
 
       expect(result).toBeNull();
+    });
+  });
+  describe("the account's quantum-safe key pair (Keykeeper)", () => {
+    it("keeps the pair as the server sends it, and opens it with the user key only while unlocked", async () => {
+      const pair = await HybridKeyPair.fromSeed(new Uint8Array(32).fill(9));
+      await keyService.setHybridKey(pair.publicKeyBase64(), "2.sealed|hybrid|form", mockUserId);
+      expect(
+        await firstValueFrom(stateProvider.getUserState$(USER_KEYKEEPER_HYBRID_KEY, mockUserId)),
+      ).toEqual({ publicKey: pair.publicKeyBase64(), privateKey: "2.sealed|hybrid|form" });
+
+      setUserKeyState(mockUserId, null);
+      expect(await firstValueFrom(keyService.hybridKeyPair$(mockUserId))).toBeNull();
+
+      const userKey = makeSymmetricCryptoKey<UserKey>(64);
+      encryptService.decryptBytes.mockResolvedValue(pair.privateForm());
+      setUserKeyState(mockUserId, userKey);
+      const opened = await firstValueFrom(keyService.hybridKeyPair$(mockUserId));
+      expect(opened!.publicKeyBase64()).toBe(pair.publicKeyBase64());
+      expect(encryptService.decryptBytes).toHaveBeenCalledWith(
+        new EncString("2.sealed|hybrid|form"),
+        userKey,
+      );
+    });
+
+    it("is null when its private form doesn't open, and cleared when the server sends none", async () => {
+      setUserKeyState(mockUserId, makeSymmetricCryptoKey<UserKey>(64));
+      await keyService.setHybridKey("AQBR", "2.sealed|hybrid|form", mockUserId);
+      encryptService.decryptBytes.mockRejectedValue(new Error("no"));
+      expect(await firstValueFrom(keyService.hybridKeyPair$(mockUserId))).toBeNull();
+
+      await keyService.setHybridKey(null, null, mockUserId);
+      expect(
+        await firstValueFrom(stateProvider.getUserState$(USER_KEYKEEPER_HYBRID_KEY, mockUserId)),
+      ).toBeNull();
     });
   });
 });

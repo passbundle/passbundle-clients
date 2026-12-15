@@ -77,12 +77,12 @@ describe("the hybrid wrap", () => {
 
     it("makes pkRm from skRm, and enc and the shared secret from ikmE", async () => {
       expect([v.mode, v.kem_id, v.kdf_id, v.aead_id]).toEqual([0, 0x51, 2, 2]);
-      const key = HybridKeyPair.fromSeed(hex(v.skRm));
+      const key = await HybridKeyPair.fromSeed(hex(v.skRm));
       expect(toHex(key.publicKey.subarray(3))).toBe(v.pkRm);
-      const { sharedSecret, enc } = hybridEncapsulate(hex(v.pkRm), hex(v.ikmE));
+      const { sharedSecret, enc } = await hybridEncapsulate(hex(v.pkRm), hex(v.ikmE));
       expect(toHex(enc)).toBe(v.enc);
       expect(toHex(sharedSecret)).toBe(v.shared_secret);
-      expect(toHex(key.decapsulate(hex(v.enc)))).toBe(v.shared_secret);
+      expect(toHex(await key.decapsulate(hex(v.enc)))).toBe(v.shared_secret);
     });
 
     it("runs the key schedule, every encryption, and every export", async () => {
@@ -105,15 +105,18 @@ describe("the hybrid wrap", () => {
     });
   });
 
-  it("passes draft-irtf-cfrg-concrete-hybrid-kems-04, B.3 (MLKEM1024-P384)", () => {
+  it("passes draft-irtf-cfrg-concrete-hybrid-kems-04, B.3 (MLKEM1024-P384)", async () => {
     expect(b3.vectors.length).toBe(10);
     for (const v of b3.vectors) {
-      const key = HybridKeyPair.fromSeed(hex(v.seed));
+      const key = await HybridKeyPair.fromSeed(hex(v.seed));
       expect(toHex(key.publicKey.subarray(3))).toBe(v.encapsulation_key);
-      const { sharedSecret, enc } = hybridEncapsulate(hex(v.encapsulation_key), hex(v.randomness));
+      const { sharedSecret, enc } = await hybridEncapsulate(
+        hex(v.encapsulation_key),
+        hex(v.randomness),
+      );
       expect(toHex(enc)).toBe(v.ciphertext);
       expect(toHex(sharedSecret)).toBe(v.shared_secret);
-      expect(toHex(key.decapsulate(hex(v.ciphertext)))).toBe(v.shared_secret);
+      expect(toHex(await key.decapsulate(hex(v.ciphertext)))).toBe(v.shared_secret);
     }
   });
 
@@ -123,12 +126,14 @@ describe("the hybrid wrap", () => {
       expect(toHex(hybridInfo(p.purpose as HybridPurpose))).toBe(p.info);
     }
     for (const k of vectors.keys) {
-      const key = HybridKeyPair.fromSeed(hex(k.seed));
+      const key = await HybridKeyPair.fromSeed(hex(k.seed));
       expect(key.publicKeyBase64()).toBe(k.publicKey);
       expect(key.publicKeyBase64().length).toBe(2224);
       expect(toHex(await hybridPublicKeyHash(key.publicKey))).toBe(k.sha256);
       expect(toHex(key.privateForm())).toBe(k.privateForm);
-      expect(HybridKeyPair.fromPrivateForm(key.privateForm()).publicKeyBase64()).toBe(k.publicKey);
+      expect((await HybridKeyPair.fromPrivateForm(key.privateForm())).publicKeyBase64()).toBe(
+        k.publicKey,
+      );
       expect(toBase64(hybridPublicKeyFromBase64(k.publicKey))).toBe(k.publicKey);
       if ("privateFormType2" in k && k.privateFormType2 != null) {
         const form = await openType2(k.privateFormType2, hex(k.privateFormKey));
@@ -142,25 +147,25 @@ describe("the hybrid wrap", () => {
     }
   });
 
-  it("refuses a private form this version doesn't know as made by a newer app", () => {
-    const form = HybridKeyPair.fromSeed(new Uint8Array(32).fill(7)).privateForm();
-    const newer = (bytes: Uint8Array) => {
+  it("refuses a private form this version doesn't know as made by a newer app", async () => {
+    const form = (await HybridKeyPair.fromSeed(new Uint8Array(32).fill(7))).privateForm();
+    const newer = async (bytes: Uint8Array) => {
       try {
-        HybridKeyPair.fromPrivateForm(bytes);
+        await HybridKeyPair.fromPrivateForm(bytes);
       } catch (e) {
         return (e as HybridRefusal).newer;
       }
       throw new Error("it took it");
     };
-    expect(newer(Uint8Array.from([2, ...form.subarray(1)]))).toBe(true);
-    expect(newer(Uint8Array.from([1, 0, 0x50, ...form.subarray(3)]))).toBe(true);
-    expect(newer(form.subarray(0, 34))).toBe(false);
-    expect(newer(new Uint8Array(0))).toBe(false);
+    expect(await newer(Uint8Array.from([2, ...form.subarray(1)]))).toBe(true);
+    expect(await newer(Uint8Array.from([1, 0, 0x50, ...form.subarray(3)]))).toBe(true);
+    expect(await newer(form.subarray(0, 34))).toBe(false);
+    expect(await newer(new Uint8Array(0))).toBe(false);
   });
 
   it("opens every wrap, and makes each again exactly from its randomness", async () => {
     for (const w of vectors.wraps) {
-      const key = reader(w.recipient);
+      const key = await reader(w.recipient);
       expect(w.wrap.length).toBe(2384);
       const opened = await key.open(w.wrap, w.purpose as HybridPurpose, w.context);
       expect(toHex(opened)).toBe(w.key);
@@ -179,7 +184,7 @@ describe("the hybrid wrap", () => {
     expect(vectors.refusals.length).toBeGreaterThanOrEqual(50);
     for (const r of vectors.refusals) {
       const why = await refusal(
-        reader(r.reader).open(r.wrap, r.purpose as HybridPurpose, r.context),
+        (await reader(r.reader)).open(r.wrap, r.purpose as HybridPurpose, r.context),
       );
       expect({ name: r.name, stage: why.stage, newer: why.newer }).toEqual({
         name: r.name,
@@ -202,8 +207,8 @@ describe("the hybrid wrap", () => {
   });
 
   it("wraps to new keys and refuses another key, purpose, or context", async () => {
-    const ana = HybridKeyPair.generate();
-    const ben = HybridKeyPair.generate();
+    const ana = await HybridKeyPair.generate();
+    const ben = await HybridKeyPair.generate();
     expect(ana.publicKeyBase64()).not.toBe(ben.publicKeyBase64());
     const orgKey = crypto.getRandomValues(new Uint8Array(64));
     const context = [

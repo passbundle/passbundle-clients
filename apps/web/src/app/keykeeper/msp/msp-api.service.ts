@@ -54,7 +54,9 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { SyncService } from "@bitwarden/common/platform/sync";
+import { UserId } from "@bitwarden/common/types/guid";
 import { OrgKey } from "@bitwarden/common/types/key";
+import { KeyService, newOrganizationKeys } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 
@@ -151,8 +153,24 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
     private readonly i18nService: I18nService,
     private readonly syncService: SyncService,
     private readonly sealer: KeykeeperJoinSealer,
+    private readonly keyService: KeyService,
   ) {
     super(apiService);
+  }
+
+  /**
+   * A new organization's quantum-safe parts (DESIGN.md, "Quantum-safe
+   * encryption"): its id, made here so the owner's wrap can name it; its own
+   * hybrid key pair, the private form under the organization's key; and the
+   * organization's key wrapped to the owner's hybrid key. The RSA wrap
+   * upstream's makeOrgKey also makes is never sent.
+   */
+  private async hybridKeysFor(key: OrgKey, userId: UserId) {
+    return newOrganizationKeys(
+      key,
+      { userId, hybridKey: await firstValueFrom(this.keyService.hybridKeyPair$(userId)) },
+      async (form) => (await this.encryptService.encryptBytes(form, key)).encryptedString as string,
+    );
   }
 
   /** Leaves an MSP admin's seals and join secrets for its clients. */
@@ -438,8 +456,9 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
    */
   async createClient(mspId: string, name: string, preset: ClientPreset): Promise<string> {
     const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
-    const [encryptedKey, key] = await this.legacyCompatKeyService.makeOrgKey<OrgKey>(userId);
+    const [, key] = await this.legacyCompatKeyService.makeOrgKey<OrgKey>(userId);
     const [publicKey, encryptedPrivateKey] = await this.legacyCompatKeyService.makeKeyPair(key);
+    const hybrid = await this.hybridKeysFor(key, userId);
     const business = preset === "business";
     const collectionName = await this.encryptService.encryptString(
       business ? "Everyone" : this.i18nService.t("defaultCollection"),
@@ -456,8 +475,11 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
         preset,
         collectionName: collectionName.encryptedString,
         adminsCollectionName,
-        key: encryptedKey.encryptedString,
+        key: hybrid.ownerKey,
         keys: { publicKey, encryptedPrivateKey: encryptedPrivateKey.encryptedString },
+        keykeeperId: hybrid.keykeeperId,
+        keykeeperKemPublicKey: hybrid.keykeeperKemPublicKey,
+        keykeeperKemPrivateKey: hybrid.keykeeperKemPrivateKey,
       },
       true,
       true,
@@ -500,8 +522,9 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
   async createOrganization(name: string, preset: ClientPreset): Promise<string> {
     const account = await firstValueFrom(this.accountService.activeAccount$);
     const userId = account!.id;
-    const [encryptedKey, key] = await this.legacyCompatKeyService.makeOrgKey<OrgKey>(userId);
+    const [, key] = await this.legacyCompatKeyService.makeOrgKey<OrgKey>(userId);
     const [publicKey, encryptedPrivateKey] = await this.legacyCompatKeyService.makeKeyPair(key);
+    const hybrid = await this.hybridKeysFor(key, userId);
     const business = preset === "business";
     const collectionName = await this.encryptService.encryptString(
       business ? "Everyone" : this.i18nService.t("defaultCollection"),
@@ -519,8 +542,11 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
         billingEmail: account!.email,
         collectionName: collectionName.encryptedString,
         adminsCollectionName,
-        key: encryptedKey.encryptedString,
+        key: hybrid.ownerKey,
         keys: { publicKey, encryptedPrivateKey: encryptedPrivateKey.encryptedString },
+        keykeeperId: hybrid.keykeeperId,
+        keykeeperKemPublicKey: hybrid.keykeeperKemPublicKey,
+        keykeeperKemPrivateKey: hybrid.keykeeperKemPrivateKey,
       },
       true,
       true,
@@ -1043,7 +1069,7 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
    * (DESIGN.md, "Key fingerprints").
    */
   async staffFingerprints(staff: MspStaffMember[]): Promise<Map<string, string>> {
-    return staffPhrases(this.legacyCompatKeyService, staff);
+    return staffPhrases(staff);
   }
 
   /**
@@ -1052,7 +1078,7 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
    * them (DESIGN.md, "An organization that already uses PassBundle").
    */
   async staffPhrases(people: StaffKey[]): Promise<Map<string, string>> {
-    return staffPhrases(this.legacyCompatKeyService, people);
+    return staffPhrases(people);
   }
 
   /**

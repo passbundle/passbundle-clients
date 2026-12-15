@@ -1,45 +1,38 @@
-import { compareLine, FingerprintMaker, staffPhrase, staffPhrases } from "./staff-fingerprint";
+import { HybridKeyPair, hybridFingerprintPhrase } from "@bitwarden/key-management";
 
-/** Records what it was asked, and answers words made from it. */
-function maker(): FingerprintMaker & { calls: [string, number[]][] } {
-  const calls: [string, number[]][] = [];
-  return {
-    calls,
-    getFingerprint: async (material, publicKey) => {
-      calls.push([material, [...publicKey]]);
-      return ["acid", "bagel", "cobalt", "dune", "ember"];
-    },
-  };
-}
+import { compareLine, staffPhrase, staffPhrases } from "./staff-fingerprint";
 
 describe("Staff fingerprint phrases", () => {
-  it("are upstream's phrase from the person's account id and the key the server gives for them, as account settings show it", async () => {
-    const m = maker();
-    // "AAEC" is the bytes 0, 1, 2.
-    expect(await staffPhrase(m, { userId: "user-dana", publicKey: "AAEC" })).toBe(
-      "acid-bagel-cobalt-dune-ember",
-    );
-    expect(m.calls).toEqual([["user-dana", [0, 1, 2]]]);
+  it("are 8 words of upstream's phrase over the person's quantum-safe key and account id, as account settings show it", async () => {
+    const key = await HybridKeyPair.generate();
+    const phrase = await staffPhrase({
+      userId: "user-dana",
+      keykeeperKemPublicKey: key.publicKeyBase64(),
+    });
+    expect(phrase).toBe((await hybridFingerprintPhrase("user-dana", key.publicKey)).join("-"));
+    expect(phrase!.split("-")).toHaveLength(8);
+    // Another account id, the same key: another phrase.
+    expect(
+      await staffPhrase({ userId: "user-lee", keykeeperKemPublicKey: key.publicKeyBase64() }),
+    ).not.toBe(phrase);
   });
 
-  it("are left out when the server gives no key, or one that can't be read", async () => {
-    const m = maker();
-    expect(await staffPhrase(m, { userId: "user-1" })).toBeNull();
-    expect(await staffPhrase(m, { userId: "user-1", publicKey: null })).toBeNull();
-    expect(await staffPhrase(m, { userId: "user-1", publicKey: "" })).toBeNull();
-    expect(m.calls).toEqual([]);
-    const failing: FingerprintMaker = {
-      getFingerprint: () => Promise.reject(new Error("bad key")),
-    };
-    expect(await staffPhrase(failing, { userId: "user-1", publicKey: "AAEC" })).toBeNull();
+  it("are left out when the server gives no quantum-safe key, or one that isn't one", async () => {
+    expect(await staffPhrase({ userId: "user-1" })).toBeNull();
+    expect(await staffPhrase({ userId: "user-1", keykeeperKemPublicKey: null })).toBeNull();
+    expect(await staffPhrase({ userId: "user-1", keykeeperKemPublicKey: "" })).toBeNull();
+    // An RSA key (or anything else) isn't one.
+    expect(await staffPhrase({ userId: "user-1", keykeeperKemPublicKey: "AAEC" })).toBeNull();
   });
 
   it("are listed by account id for everyone who has one", async () => {
-    const phrases = await staffPhrases(maker(), [
-      { userId: "user-dana", publicKey: "AAEC" },
-      { userId: "user-new", publicKey: null },
+    const key = await HybridKeyPair.generate();
+    const phrases = await staffPhrases([
+      { userId: "user-dana", keykeeperKemPublicKey: key.publicKeyBase64() },
+      { userId: "user-new", keykeeperKemPublicKey: null },
     ]);
-    expect([...phrases.entries()]).toEqual([["user-dana", "acid-bagel-cobalt-dune-ember"]]);
+    expect([...phrases.keys()]).toEqual(["user-dana"]);
+    expect(phrases.get("user-dana")!.split("-")).toHaveLength(8);
   });
 
   it("say what to compare and how, in one line", () => {

@@ -9,10 +9,7 @@ import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spe
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { ToastService } from "@bitwarden/components";
-// eslint-disable-next-line no-restricted-imports
-import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 
 import { KeykeeperMspApiService } from "../msp/msp-api.service";
 import { KeykeeperMspWorkService } from "../msp/msp-work.service";
@@ -27,13 +24,18 @@ const keykeeperI18n = {
   translationLocale: "en-US",
 };
 
-/** Someone waiting for the family's key, with the public key the server holds for them. */
+/**
+ * Someone waiting for the family's key, with the public keys the server holds
+ * for them: the quantum-safe one is what the family's key is wrapped to (a
+ * stand-in here: the confirm service is a mock).
+ */
 const KID: PendingMember = {
   organizationId: "family-1",
   memberId: "member-kid",
   userId: "user-kid",
   email: "kid@smith.test",
   publicKey: "AQID",
+  keykeeperKemPublicKey: "kid-hybrid-public-key",
   autoConfirm: true,
 };
 
@@ -67,8 +69,6 @@ describe("KeykeeperFamilyWaitingComponent, confirming someone waiting by hand", 
     api.isConfirmed.mockResolvedValue(confirmedNow);
     const work = mock<KeykeeperMspWorkService>();
     (work as { updated$: unknown }).updated$ = new Subject<void>();
-    const fingerprints = mock<LegacyCompatKeyService>();
-    fingerprints.getFingerprint.mockResolvedValue(["alpha", "bravo", "charlie"]);
     organizationUserService = mock<OrganizationUserService>();
     organizationUserService.confirmUser.mockReturnValue(throwError(() => refusal()));
     toast = mock<ToastService>();
@@ -80,7 +80,6 @@ describe("KeykeeperFamilyWaitingComponent, confirming someone waiting by hand", 
         { provide: KeykeeperFamilyLinkService, useValue: familyLinks },
         { provide: KeykeeperMspApiService, useValue: api },
         { provide: KeykeeperMspWorkService, useValue: work },
-        { provide: LegacyCompatKeyService, useValue: fingerprints },
         { provide: OrganizationUserService, useValue: organizationUserService },
         { provide: ToastService, useValue: toast },
       ],
@@ -93,12 +92,12 @@ describe("KeykeeperFamilyWaitingComponent, confirming someone waiting by hand", 
     expect(listed()).toEqual(["kid@smith.test"]);
     kidRow()!.querySelector<HTMLButtonElement>('[data-testid="family-waiting-confirm"]')!.click();
     await settle();
-    // What's sent is upstream's confirm, to the key the phrase shown was made from.
-    expect(organizationUserService.confirmUser).toHaveBeenCalledWith(
-      family,
-      "member-kid",
-      Utils.fromB64ToArray("AQID"),
-    );
+    // What's sent is upstream's confirm, wrapped to the quantum-safe key the
+    // phrase shown was made from.
+    expect(organizationUserService.confirmUser).toHaveBeenCalledWith(family, "member-kid", {
+      userId: "user-kid",
+      keykeeperKemPublicKey: KID.keykeeperKemPublicKey,
+    });
   }
 
   const page = () => fixture.nativeElement as HTMLElement;

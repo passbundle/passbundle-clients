@@ -26,6 +26,10 @@ export class ProfileResponse extends BaseResponse {
   privateKey: string;
   // Cleanup: This should be non-optional after the server has been released for a while https://bitwarden.atlassian.net/browse/PM-21768
   accountKeys: PrivateKeysResponseModel | null = null;
+  // Keykeeper: the account's quantum-safe key pair, its private form a type 2
+  // string under the user key (DESIGN.md, "Quantum-safe encryption").
+  keykeeperKemPublicKey: string | null = null;
+  keykeeperKemPrivateKey: string | null = null;
   securityStamp: string;
   forcePasswordReset: boolean;
   usesKeyConnector: boolean;
@@ -66,6 +70,8 @@ export class ProfileResponse extends BaseResponse {
     this.avatarColor = this.getResponseProperty("AvatarColor");
     this.creationDate = this.getResponseProperty("CreationDate");
     this.privateKey = this.getResponseProperty("PrivateKey");
+    this.keykeeperKemPublicKey = this.getResponseProperty("KeykeeperKemPublicKey") ?? null;
+    this.keykeeperKemPrivateKey = this.getResponseProperty("KeykeeperKemPrivateKey") ?? null;
     this.securityStamp = this.getResponseProperty("SecurityStamp");
     this.forcePasswordReset = this.getResponseProperty("ForcePasswordReset") ?? false;
     this.usesKeyConnector = this.getResponseProperty("UsesKeyConnector") ?? false;

@@ -168,6 +168,7 @@ const staff = (fields: Partial<ClientMspStaff>): ClientMspStaff => ({
   memberId: "m-1",
   userId: "u-1",
   publicKey: "cHVibGljLWtleQ==",
+  keykeeperKemPublicKey: "aHlicmlkLWtleQ==",
   email: "dana@northwind.test",
   name: "Dana",
   type: 0,
@@ -181,7 +182,7 @@ describe("who waits for the organization's own people to confirm them", () => {
     staff({ memberId: "admin", type: 1 }),
     staff({ memberId: "custom", type: 2 }),
     staff({ memberId: "confirmed", type: 1, status: 2 }),
-    staff({ memberId: "keyless", type: 2, publicKey: null }),
+    staff({ memberId: "keyless", type: 2, keykeeperKemPublicKey: null }),
   ];
 
   it("lists only those waiting for the key", () => {

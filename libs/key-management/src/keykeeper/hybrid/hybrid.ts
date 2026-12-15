@@ -24,9 +24,23 @@
 //   (the 64-byte key and the 16-byte tag). `info` is `passbundle wrap v1`, a
 //   zero byte, and the purpose's name; `aad` is the 40 header bytes, a zero
 //   byte, and the context's fields joined with zero bytes.
-import { ml_kem1024_p384 } from "@noble/post-quantum/hybrid.js";
-
 import { EFFLongWordList } from "@bitwarden/common/platform/misc/wordlist";
+
+type HybridKem = (typeof import("@noble/post-quantum/hybrid.js"))["ml_kem1024_p384"];
+let loadedKem: Promise<HybridKem> | undefined;
+
+/**
+ * noble's MLKEM1024-P384, loaded the first time it's used: noble's packages are
+ * ESM only, so only what actually wraps or opens a key loads them (in jest
+ * too). Bundled with the rest ("eager"), never a chunk of its own, which the
+ * extension's service worker couldn't load.
+ */
+function kem(): Promise<HybridKem> {
+  loadedKem ??= import(/* webpackMode: "eager" */ "@noble/post-quantum/hybrid.js").then(
+    (noble) => noble.ml_kem1024_p384,
+  );
+  return loadedKem;
+}
 
 /** What every wrap starts with. Upstream's encrypted strings start with a number and a dot. */
 export const HYBRID_PREFIX = "pq1.";
@@ -327,12 +341,13 @@ export function hybridPublicKeyFromBase64(text: string): Uint8Array<ArrayBuffer>
  * Appendix A): 32 bytes for ML-KEM, then 48 for P-384's ephemeral scalar. The
  * apps pass the OS's random bytes; the tests pass the official vectors'.
  */
-export function hybridEncapsulate(kemPublicKey: Uint8Array, randomness: Uint8Array) {
+export async function hybridEncapsulate(kemPublicKey: Uint8Array, randomness: Uint8Array) {
   if (randomness.length !== 80) {
     throw new Error("Encapsulating takes 80 random bytes.");
   }
+  const hybridKem = await kem();
   try {
-    const { sharedSecret, cipherText } = ml_kem1024_p384.encapsulate(
+    const { sharedSecret, cipherText } = hybridKem.encapsulate(
       copy(kemPublicKey),
       copy(randomness),
     );
@@ -358,7 +373,7 @@ export async function wrapHybrid(
     throw new Error("A wrap holds a 64-byte key.");
   }
   checkHybridPublicKey(recipientPublicKey);
-  const { sharedSecret, enc } = hybridEncapsulate(recipientPublicKey.subarray(3), randomness);
+  const { sharedSecret, enc } = await hybridEncapsulate(recipientPublicKey.subarray(3), randomness);
   const header = concat(
     new Uint8Array([HYBRID_FORMAT]),
     u16(HYBRID_KEM_ID),
@@ -417,10 +432,10 @@ export class HybridKeyPair {
   ) {}
 
   /** A new key pair from a seed from the OS's random source. */
-  static generate(): HybridKeyPair {
+  static async generate(): Promise<HybridKeyPair> {
     for (;;) {
       try {
-        return HybridKeyPair.fromSeed(randomBytes(SEED_LENGTH));
+        return await HybridKeyPair.fromSeed(randomBytes(SEED_LENGTH));
       } catch (e) {
         // A seed whose P-384 scalar is rejected (about 2^-190) is replaced.
         if (!(e instanceof HybridRefusal)) {
@@ -431,13 +446,14 @@ export class HybridKeyPair {
   }
 
   /** The key pair a seed makes (the KEM's DeriveKeyPair). */
-  static fromSeed(seed: Uint8Array): HybridKeyPair {
+  static async fromSeed(seed: Uint8Array): Promise<HybridKeyPair> {
     if (seed.length !== SEED_LENGTH) {
       throw new HybridRefusal("key");
     }
+    const hybridKem = await kem();
     let kemPublicKey: Uint8Array;
     try {
-      kemPublicKey = ml_kem1024_p384.keygen(copy(seed)).publicKey;
+      kemPublicKey = hybridKem.keygen(copy(seed)).publicKey;
     } catch {
       throw new HybridRefusal("key");
     }
@@ -446,7 +462,7 @@ export class HybridKeyPair {
   }
 
   /** The key pair a private form names. A format or KEM this version doesn't know was made by a newer app. */
-  static fromPrivateForm(form: Uint8Array): HybridKeyPair {
+  static async fromPrivateForm(form: Uint8Array): Promise<HybridKeyPair> {
     if (form.length < 3) {
       throw new HybridRefusal("key");
     }
@@ -475,12 +491,13 @@ export class HybridKeyPair {
   }
 
   /** The KEM's Decap. */
-  decapsulate(enc: Uint8Array): Uint8Array<ArrayBuffer> {
+  async decapsulate(enc: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
     if (enc.length !== ENC_LENGTH || enc[ML_KEM_CIPHERTEXT_LENGTH] !== 0x04) {
       throw new HybridRefusal("open");
     }
+    const hybridKem = await kem();
     try {
-      return copy(ml_kem1024_p384.decapsulate(copy(enc), copy(this.seed)));
+      return copy(hybridKem.decapsulate(copy(enc), copy(this.seed)));
     } catch {
       throw new HybridRefusal("open");
     }
@@ -527,7 +544,7 @@ export class HybridKeyPair {
     if (!equalBytes(raw.subarray(8, HEADER_LENGTH), await sha256(this.publicKey))) {
       throw new HybridRefusal("recipient");
     }
-    const shared = this.decapsulate(raw.subarray(HEADER_LENGTH, HEADER_LENGTH + ENC_LENGTH));
+    const shared = await this.decapsulate(raw.subarray(HEADER_LENGTH, HEADER_LENGTH + ENC_LENGTH));
     const { key, baseNonce } = await hpkeKeySchedule(shared, hybridInfo(purpose));
     let opened: Uint8Array;
     try {

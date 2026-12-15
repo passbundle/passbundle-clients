@@ -99,6 +99,12 @@ export type MspStaffMember = {
    * it out.
    */
   publicKey?: string | null;
+  /**
+   * Keykeeper: their account's quantum-safe public key, which clients' keys
+   * are wrapped to, and their fingerprint phrase is made from (DESIGN.md,
+   * "Quantum-safe encryption").
+   */
+  keykeeperKemPublicKey?: string | null;
 };
 
 export type MspInvite = {
@@ -192,6 +198,8 @@ export type ClientMspStaff = {
   /** Their account, and the public key the server holds for it, for the fingerprint phrase. Older servers leave them out. */
   userId?: string;
   publicKey?: string | null;
+  /** Keykeeper: their account's quantum-safe public key, which the client's key is wrapped to. */
+  keykeeperKemPublicKey?: string | null;
   email: string;
   name: string | null;
   /** Upstream's membership type (0 owner, 1 admin, 2 user) and status (1 waiting for the key, 2 confirmed). */
@@ -301,6 +309,12 @@ export type PendingMember = {
   userId: string;
   email: string;
   publicKey: string;
+  /**
+   * Keykeeper: their account's quantum-safe public key, which the
+   * organization's key is wrapped to, and a join proof binds (DESIGN.md,
+   * "Quantum-safe encryption").
+   */
+  keykeeperKemPublicKey?: string | null;
   /** Whether the organization confirms automatically, or wants an admin to approve. */
   autoConfirm: boolean;
   /**

@@ -28,7 +28,7 @@ describeWithFile("the hybrid wrap, against Go's new wraps", () => {
     const { wraps } = JSON.parse(readFileSync(path as string, "utf8")) as { wraps: FreshWrap[] };
     expect(wraps.length).toBeGreaterThan(0);
     for (const w of wraps) {
-      const key = HybridKeyPair.fromSeed(hex(w.seed));
+      const key = await HybridKeyPair.fromSeed(hex(w.seed));
       expect(key.publicKeyBase64()).toBe(w.publicKey);
       const opened = await key.open(w.wrap, w.purpose as HybridPurpose, w.context);
       expect({ name: w.name, key: toHex(opened) }).toEqual({ name: w.name, key: w.key });

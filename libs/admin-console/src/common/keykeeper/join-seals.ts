@@ -196,12 +196,11 @@ export class KeykeeperJoinSeals {
     userId: string,
     hybridPublicKey: Uint8Array,
   ): Promise<boolean> {
-    const form = proof == null ? null : JOIN_PROOF.exec(proof);
-    if (form == null) {
+    if (proof == null) {
       return false;
     }
-    const mac = fromB64(form[1]);
-    if (mac == null || mac.length !== 32 || toB64Url(mac) !== form[1]) {
+    const mac = fromB64(proof.slice(proof.lastIndexOf(".") + 1));
+    if (mac == null || mac.length !== 32) {
       return false;
     }
     return this.subtle.verify(

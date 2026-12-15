@@ -27,7 +27,7 @@ import {
 import { MAX_PROGRAM, programFromArchive } from "./self-update-archive";
 import { runSelfUpdate, SelfUpdateDeps } from "./self-update-command";
 
-const REPO = "PimpinPumpkin/Passbundle";
+const REPO = "passbundle/Passbundle";
 const KEY = vectors.key.public;
 const privateKey = (seed: string) =>
   createPrivateKey({
@@ -385,7 +385,7 @@ const BRAND: CliBrand = {
   command: "passbundle",
   envPrefix: "PASSBUNDLE_",
   version: "0.1.5",
-  releases: "https://github.com/PimpinPumpkin/Passbundle/releases?q=cli-v&expanded=true",
+  releases: "https://github.com/passbundle/Passbundle/releases?q=cli-v&expanded=true",
   releaseRepository: REPO,
   releaseKeys: [KEY],
   server: "",

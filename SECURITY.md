@@ -16,4 +16,4 @@ Include what you found, how to reproduce it, and what an attacker could do with 
 
 ## In scope
 
-The PassBundle apps in this repository (web vault, browser extension, desktop app, command line), in the current code on the `keykeeper` branch. For the server and its API, report to [passbundle-server](https://github.com/PimpinPumpkin/passbundle-server).
+The PassBundle apps in this repository (web vault, browser extension, desktop app, command line), in the current code on the `keykeeper` branch. For the server and its API, report to [passbundle-server](https://github.com/passbundle/passbundle-server).

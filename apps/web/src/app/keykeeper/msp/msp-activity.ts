@@ -150,6 +150,11 @@ export function describeEvent(
       return `${actor} marked ${org} as the MSP's own company`;
     case "own_company_cleared":
       return `${actor} stopped marking ${org} as the MSP's own company`;
+    // Keykeeper: DESIGN.md, "Who pays for a client".
+    case "client_billed_to_pool":
+      return `${actor} set ${org} to be billed to the MSP's pool`;
+    case "client_pays_directly":
+      return `${actor} set ${org} to pay for PassBundle directly`;
     // Keykeeper: the client took one of the MSP's people out itself; they stay
     // out (DESIGN.md, "Offboarding"). No actor means the client's directory.
     case "client_removed_staff":
@@ -292,6 +297,10 @@ export function describeClientEvent(e: ClientMspEvent, mspName: string): string 
       return `${actor} marked your organization as ${mspName}'s own company`;
     case "own_company_cleared":
       return `${actor} stopped marking your organization as ${mspName}'s own company`;
+    case "client_billed_to_pool":
+      return `${actor} set your organization to be billed to ${mspName}'s pool, so ${mspName} pays for it`;
+    case "client_pays_directly":
+      return `${actor} set your organization to pay for PassBundle directly, so its owners pay for it on its Plan page`;
     default:
       // A newer server's, which this page has no sentence for yet.
       return `${readableCode(e.event)} (by ${actor})`;

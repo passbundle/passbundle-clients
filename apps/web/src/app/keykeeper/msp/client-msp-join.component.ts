@@ -128,7 +128,11 @@ export class KeykeeperClientMspJoinComponent {
 
   protected readonly sentences = computed(() => {
     const p = this.preview();
-    return p == null ? [] : previewSentences(p, this.organization().name, this.t);
+    const org = this.organization();
+    // Who pays is said only where plans are enforced, as the organization's
+    // plan in sync says.
+    const plansEnforced = org.keykeeperPlan?.enforced === true;
+    return p == null ? [] : previewSentences(p, org.name, this.t, plansEnforced);
   });
 
   protected readonly line = joiningLine;

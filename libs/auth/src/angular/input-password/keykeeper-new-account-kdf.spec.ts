@@ -23,9 +23,9 @@ import { InputPasswordComponent, InputPasswordFlow } from "./input-password.comp
 import { NEW_ACCOUNT_KDF_CONFIG } from "./keykeeper-new-account-kdf";
 
 // Keykeeper: a new account is made with Argon2id at 64 MiB, 6 passes, 4 lanes
-// (DESIGN.md, "Password KDFs"), in the web vault, the extension, and the
-// desktop app alike, since they all make one through this form. An account
-// that already exists keeps its own settings.
+// (DESIGN.md, "Password KDFs"), in the web vault and the extension alike,
+// since both make one through this form. An account that already exists
+// keeps its own settings.
 describe("InputPasswordComponent, the KDF settings it makes a password with", () => {
   const email = "ana.lopez@example.test";
   const password = "correct horse battery staple 1";

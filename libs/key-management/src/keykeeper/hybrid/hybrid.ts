@@ -514,9 +514,6 @@ export class HybridKeyPair {
    */
   async open(wrap: string, purpose: HybridPurpose, context: string[]): Promise<Uint8Array> {
     const raw = fromBase64Strict(wrap.slice(HYBRID_PREFIX.length));
-    if (raw == null) {
-      throw new HybridRefusal("base64");
-    }
     // The format and the suite first, whatever the length, so a newer app's
     // wrap is told apart from a damaged one.
     if (raw.length < 7) {

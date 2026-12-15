@@ -516,9 +516,6 @@ export class HybridKeyPair {
     const raw = fromBase64Strict(wrap.slice(HYBRID_PREFIX.length));
     // The format and the suite first, whatever the length, so a newer app's
     // wrap is told apart from a damaged one.
-    if (raw.length < 7) {
-      throw new HybridRefusal("length");
-    }
     if (raw[0] !== HYBRID_FORMAT) {
       throw new HybridRefusal("format");
     }

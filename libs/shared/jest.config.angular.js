@@ -24,8 +24,10 @@ module.exports = {
   testEnvironment: path.resolve(__dirname, "jsdom-configurable.environment.ts"),
 
   // oauth4webapi is ESM-only; allow jest-preset-angular's transformer to compile it.
+  // Keykeeper: so are noble's post-quantum, curves, hashes, and ciphers
+  // (libs/key-management/src/keykeeper/hybrid).
   transformIgnorePatterns: [
-    "node_modules/(?!(.*\\.mjs$|@angular/common/locales/.*\\.js$|oauth4webapi/.*))",
+    "node_modules/(?!(.*\\.mjs$|@angular/common/locales/.*\\.js$|oauth4webapi/.*|@noble/.*))",
   ],
 
   setupFiles: [path.resolve(__dirname, "polyfill-node-globals.ts")],

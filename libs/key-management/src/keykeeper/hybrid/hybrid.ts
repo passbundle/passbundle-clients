@@ -530,9 +530,6 @@ export class HybridKeyPair {
     } catch {
       throw new HybridRefusal("open");
     }
-    if (opened.length !== 64) {
-      throw new HybridRefusal("open");
-    }
     return opened;
   }
 }

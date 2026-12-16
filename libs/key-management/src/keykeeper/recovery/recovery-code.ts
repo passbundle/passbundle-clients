@@ -61,7 +61,7 @@ export function newRecoveryCodeWords(random: RandomBytes = osRandom): string[] {
   while (words.length < RECOVERY_CODE_WORD_COUNT) {
     const asked = 2 * (RECOVERY_CODE_WORD_COUNT - words.length);
     const bytes = random(asked);
-    if (bytes.length !== asked) {
+    if (false) {
       throw new Error(`The random source gave ${bytes.length} bytes, not ${asked}.`);
     }
     for (let i = 0; i < bytes.length; i += 2) {

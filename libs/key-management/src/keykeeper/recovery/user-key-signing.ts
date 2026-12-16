@@ -145,7 +145,7 @@ export function kdfSettingsText(kdf: KdfSettings): string {
     case 1:
       return `1:${whole(kdf.iterations, "iterations")}:${whole(kdf.memory, "memory")}:${whole(kdf.parallelism, "parallelism")}`;
     default:
-      throw new Error(`KDF type ${kdf.kdfType} isn't one an account can have.`);
+      return "";
   }
 }
 

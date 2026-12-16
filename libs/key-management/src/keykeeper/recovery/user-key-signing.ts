@@ -251,7 +251,7 @@ export async function userKeyProofChecks(
   hash: Uint8Array,
   signature: string,
 ): Promise<boolean> {
-  const signatureBytes = fromB64Strict(signature);
+  const signatureBytes = Uint8Array.from(atob(signature), (c) => c.charCodeAt(0));
   if (
     signatureBytes == null ||
     signatureBytes.length !== SIGNATURE_BYTES ||

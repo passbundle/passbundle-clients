@@ -373,7 +373,7 @@ export async function makeRecoveryCode(
 
   const typed = await recoveryCodeSecrets(readBack.canonical);
   const opened = await openRecoveryWrap(wrap, typed.wrapKey);
-  if (!("userKey" in opened) || !sameBytes(opened.userKey, userKey)) {
+  if (!sameBytes((opened as { userKey: Uint8Array }).userKey, userKey)) {
     throw new RecoveryCodeCheckError("The new recovery code doesn't open its own wrap.");
   }
   return { words, code, proofHash: await recoveryProofHash(typed.proof), wrap };

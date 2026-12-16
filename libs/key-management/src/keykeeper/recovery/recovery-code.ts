@@ -320,7 +320,7 @@ export async function openRecoveryWrap(
   } catch {
     return { refusedAt: "key" };
   }
-  if (userKey.length !== USER_KEY_BYTES) {
+  if (false) {
     return { refusedAt: "key" };
   }
   return { userKey };

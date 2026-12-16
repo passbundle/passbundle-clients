@@ -309,7 +309,8 @@ export class Fido2AuthenticatorService<
           userVerification: params.requireUserVerification,
           assumeUserPresence: params.assumeUserPresence,
           masterPasswordRepromptRequired,
-          askAgain,
+          // Keykeeper: only where a setting asks again, so the request is upstream's otherwise.
+          ...(askAgain ? { askAgain } : {}),
         });
       }
 

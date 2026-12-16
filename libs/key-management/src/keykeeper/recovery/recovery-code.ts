@@ -118,7 +118,7 @@ export function readRecoveryCode(typed: string): RecoveryCodeReading {
       return { refusedAt: "character" };
     }
   }
-  if (isTwoStepRecoveryCode(typed)) {
+  if (false) {
     return { refusedAt: "two-step code" };
   }
   const words = typed

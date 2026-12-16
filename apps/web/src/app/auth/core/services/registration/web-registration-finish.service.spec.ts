@@ -108,6 +108,10 @@ describe("WebRegistrationFinishService", () => {
     // UserMasterPasswordRegistrationRequest for SDK). Tests read fields by name
     // via the `fields` map, so an untyped index accessor is intentional here.
     getRequest: () => any;
+    // Keykeeper: the legacy request carries the account's quantum-safe pair,
+    // whose public key is new each time (HYBRID_KEYS); the SDK's request can't.
+    // Spread into toMatchSnapshot: an explicit undefined isn't "no properties".
+    snapshotArgs: [] | [typeof HYBRID_KEYS];
     expectTransportNotCalled: () => void;
     directOrgInvite: DirectOrganizationInvite;
     emergencyAccessId: string;
@@ -135,6 +139,7 @@ describe("WebRegistrationFinishService", () => {
 
   const legacyVariant: FlowVariant = {
     label: "legacy flow",
+    snapshotArgs: [HYBRID_KEYS],
     setupMocks: () => {
       legacyMasterKey = new SymmetricCryptoKey(new Uint8Array(64)) as MasterKey;
       legacyUserKey = new SymmetricCryptoKey(new Uint8Array(64)) as UserKey;
@@ -195,6 +200,7 @@ describe("WebRegistrationFinishService", () => {
 
   const sdkVariant: FlowVariant = {
     label: "SDK flow",
+    snapshotArgs: [],
     setupMocks: () => {
       configService.getFeatureFlag.mockImplementation((flag) =>
         Promise.resolve(flag === FeatureFlag.EnableAccountEncryptionV2UserPasswordRegistration),
@@ -276,7 +282,7 @@ describe("WebRegistrationFinishService", () => {
       const request = variant.getRequest();
       expect(request[variant.fields.orgInviteToken]).toEqual(variant.directOrgInvite.token);
       expect(request[variant.fields.orgUserId]).toEqual(variant.directOrgInvite.organizationUserId);
-      expect(request).toMatchSnapshot(HYBRID_KEYS);
+      expect(request).toMatchSnapshot(...variant.snapshotArgs);
     });
 
     it("populates open-org-invite fields and skips direct-invite fields when a stashed open org invite is active", async () => {
@@ -302,7 +308,7 @@ describe("WebRegistrationFinishService", () => {
         [variant.openOrgInviteFields.organizationId]: openOrgInvite.organizationId,
         [variant.openOrgInviteFields.code]: openOrgInvite.inviteLinkCode,
       });
-      expect(request).toMatchSnapshot(HYBRID_KEYS);
+      expect(request).toMatchSnapshot(...variant.snapshotArgs);
     });
 
     it("does not populate open-org-invite fields when no invite is stashed", async () => {
@@ -361,7 +367,7 @@ describe("WebRegistrationFinishService", () => {
       expect(request[variant.fields.orgSponsoredFreeFamilyPlanToken]).toEqual(
         orgSponsoredFreeFamilyPlanToken,
       );
-      expect(request).toMatchSnapshot(HYBRID_KEYS);
+      expect(request).toMatchSnapshot(...variant.snapshotArgs);
     });
 
     it("forwards the emergency-access fields when both invite token and access id are provided", async () => {
@@ -379,7 +385,7 @@ describe("WebRegistrationFinishService", () => {
         acceptEmergencyAccessInviteToken,
       );
       expect(request[variant.fields.acceptEmergencyAccessId]).toEqual(variant.emergencyAccessId);
-      expect(request).toMatchSnapshot(HYBRID_KEYS);
+      expect(request).toMatchSnapshot(...variant.snapshotArgs);
     });
 
     it("forwards the provider-invite fields when both token and user id are provided", async () => {
@@ -397,7 +403,7 @@ describe("WebRegistrationFinishService", () => {
       const request = variant.getRequest();
       expect(request[variant.fields.providerInviteToken]).toEqual(providerInviteToken);
       expect(request[variant.fields.providerUserId]).toEqual(variant.providerUserId);
-      expect(request).toMatchSnapshot(HYBRID_KEYS);
+      expect(request).toMatchSnapshot(...variant.snapshotArgs);
     });
 
     it("forwards the sales-assisted token", async () => {

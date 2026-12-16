@@ -64,8 +64,13 @@ describe("KeykeeperFamilyWaitingComponent, confirming someone waiting by hand", 
   afterEach(() => TestBed.resetTestingModule());
 
   async function settle() {
-    fixture.detectChanges();
-    await fixture.whenStable();
+    // Keykeeper: the phrase shown is made with WebCrypto, whose promises
+    // Angular's zone doesn't wait for, so give it real time too.
+    for (let i = 0; i < 20; i++) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     fixture.detectChanges();
   }
 

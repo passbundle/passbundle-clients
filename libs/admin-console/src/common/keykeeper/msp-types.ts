@@ -7,6 +7,14 @@ export type MspRole = "admin" | "technician";
 /** The defaults a new client starts with. "business" is the Business preset. */
 export type ClientPreset = "business" | "none";
 
+/**
+ * What "New organization" makes, outside any MSP: "business" is the Business
+ * preset, and "family" (for "A family or a group") is upstream's
+ * organization, which the server remembers was made as a family, so it has
+ * the family invite link on any server (DESIGN.md, "A family's invite link").
+ */
+export type OrganizationPreset = "business" | "family";
+
 export type MspSummary = { id: string; name: string; role: MspRole };
 
 export type MspClient = {

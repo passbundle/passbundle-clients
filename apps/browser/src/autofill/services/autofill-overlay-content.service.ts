@@ -1473,7 +1473,42 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     }
 
     this.setupHiddenFieldFallbackListener(formFieldElement, autofillFieldData);
+    // Keykeeper: see keykeeperSetupFocusedFieldNowInView.
+    if (!autofillFieldData.viewable) {
+      void this.keykeeperSetupFocusedFieldNowInView(formFieldElement);
+    }
     return true;
+  }
+
+  /**
+   * Keykeeper: a field the page scan saw out of view, that has since come into
+   * view and taken focus, gets the inline menu now. A sign-in dialog that opens
+   * while the page is being scanned, and puts the cursor in its first field,
+   * focuses that field before the fallback listener above is attached, and
+   * clicking a field that already has focus doesn't focus it again: without
+   * this it never gets the menu. This does what that listener would have done,
+   * the way setupOverlayListenersOnQualifiedField handles a field in view that
+   * already has focus. A field still out of view keeps waiting for its
+   * listener, as before.
+   *
+   * @param formFieldElement - The field the fallback listener was just attached to.
+   */
+  private async keykeeperSetupFocusedFieldNowInView(
+    formFieldElement: ElementWithOpId<FormFieldElement>,
+  ) {
+    const hasFocus = () =>
+      globalThis.document.hasFocus() &&
+      this.getRootNodeActiveElement(formFieldElement) === formFieldElement;
+    if (!hasFocus()) {
+      return;
+    }
+    if (!(await this.domElementVisibilityService.isElementViewable(formFieldElement))) {
+      return;
+    }
+    // Its own focus or input listener may have set it up while this looked.
+    if (this.hiddenFormFieldElements.has(formFieldElement) && hasFocus()) {
+      this.handleHiddenElementFallbackEvent(formFieldElement);
+    }
   }
 
   /**

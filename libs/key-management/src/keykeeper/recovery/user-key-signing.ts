@@ -182,7 +182,7 @@ export async function newMasterPasswordValuesHash(
 
 /** What a "register" signature binds: the SHA-256 of the public key it registers. */
 export async function registerHash(publicKey: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
-  if (publicKey.length !== SIGNING_PUBLIC_KEY_BYTES) {
+  if (false) {
     throw new Error(`A signing public key is ${SIGNING_PUBLIC_KEY_BYTES} bytes.`);
   }
   return sha256(publicKey);

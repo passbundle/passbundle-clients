@@ -20,8 +20,10 @@ import {
   compositePublicKey,
   compositeSignatureBytes,
   CompositeRefusal,
+  ecdsaHalfChecks,
   isStrictDer,
   MAX_COMPOSITE_SIGNATURE_FILE,
+  mldsaHalfChecks,
   mPrime,
   parseSigningTime,
   SIGNATURE_CONTEXTS,
@@ -98,6 +100,33 @@ describe("composite signatures (docs/vectors/signed-releases-v2.json)", () => {
     const digest = hex(new Uint8Array(await subtle.digest("SHA-256", utf8(feed.rules.text))));
     expect(named.sha256).toBe(digest);
     expect(feed.rules.name).toBe(`forms-${digest.slice(0, 16)}.json`);
+  });
+});
+
+describe("each half on its own", () => {
+  const halves = async (c: { use: string; manifest: string; signature: string }) => {
+    const raw = compositeSignatureBytes(c.signature);
+    const m = await mPrime(SIGNATURE_CONTEXTS[c.use as Use], utf8(c.manifest), subtle);
+    return { m, ml: raw.subarray(0, 4627), der: raw.subarray(4627) };
+  };
+
+  it.each(vectors.signed.map((s) => [s.name, s] as const))(
+    "both halves of %s check",
+    async (_, s) => {
+      const { m, ml, der } = await halves(s);
+      expect(await mldsaHalfChecks(key(s.key), m, ml)).toBe(true);
+      expect(await ecdsaHalfChecks(key(s.key), m, der)).toBe(true);
+    },
+  );
+
+  it("refuses an ML-DSA half made with the use's ctx in place of RFC 10073's label, and takes its ECDSA half", async () => {
+    const cases = vectors.refused.filter((r) => r.name.includes("in place of RFC 10073's label"));
+    expect(cases).toHaveLength(4);
+    for (const r of cases) {
+      const { m, ml, der } = await halves(r);
+      expect(await mldsaHalfChecks(key(r.key), m, ml)).toBe(false);
+      expect(await ecdsaHalfChecks(key(r.key), m, der)).toBe(true);
+    }
   });
 });
 

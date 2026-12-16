@@ -187,31 +187,51 @@ export async function checkComposite(
     return "form";
   }
   const m = await mPrime(ctx, message, subtle);
-  const { mlDsa, p384 } = await noble();
-  const mlChecks = attempt(() =>
-    mlDsa.verify(
-      signature.subarray(0, MLDSA_SIGNATURE_LENGTH),
-      m,
-      publicKey.subarray(0, MLDSA_PUBLIC_KEY_LENGTH),
-      { context: utf8(COMPOSITE_LABEL) },
-    ),
+  const mlChecks = await mldsaHalfChecks(
+    publicKey,
+    m,
+    signature.subarray(0, MLDSA_SIGNATURE_LENGTH),
   );
+  const ecChecks = await ecdsaHalfChecks(publicKey, m, der);
+  if (mlChecks && ecChecks) {
+    return null;
+  }
+  return !mlChecks && !ecChecks ? "both" : !mlChecks ? "mldsa" : "ecdsa";
+}
+
+/** Whether ML-DSA-87's half checks over M', with RFC 10073's label as ML-DSA's own context. */
+export async function mldsaHalfChecks(
+  publicKey: Uint8Array,
+  m: Uint8Array,
+  half: Uint8Array,
+): Promise<boolean> {
+  const { mlDsa } = await noble();
+  return attempt(() =>
+    mlDsa.verify(half, m, publicKey.subarray(0, MLDSA_PUBLIC_KEY_LENGTH), {
+      context: utf8(COMPOSITE_LABEL),
+    }),
+  );
+}
+
+/** Whether ECDSA P-384's half (DER) checks over M' with SHA-384. */
+export async function ecdsaHalfChecks(
+  publicKey: Uint8Array,
+  m: Uint8Array,
+  der: Uint8Array,
+): Promise<boolean> {
+  const { p384 } = await noble();
   // lowS: false, where noble's default is true: RFC 10073 has no low-S rule,
   // and the signers don't normalize s (Go's RFC 6979 signing, which made the
   // vectors, and Node's, which the release workflows use), so about half of
   // their valid signatures have the high one. The vectors' "other valid form
   // (n - s)" cases are taken, and need it.
-  const ecChecks = attempt(() =>
+  return attempt(() =>
     p384.verify(der, m, publicKey.subarray(MLDSA_PUBLIC_KEY_LENGTH), {
       prehash: true,
       lowS: false,
       format: "der",
     }),
   );
-  if (mlChecks && ecChecks) {
-    return null;
-  }
-  return !mlChecks && !ecChecks ? "both" : !mlChecks ? "mldsa" : "ecdsa";
 }
 
 /** checkComposite for a .csig file's contents. */

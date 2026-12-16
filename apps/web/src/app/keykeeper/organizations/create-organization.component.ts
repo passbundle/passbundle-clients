@@ -7,7 +7,7 @@ import { DialogService, ToastService } from "@bitwarden/components";
 
 import { HeaderModule } from "../../layouts/header/header.module";
 import { SharedModule } from "../../shared";
-import { ClientPreset, KeykeeperMspApiService } from "../msp/msp-api.service";
+import { KeykeeperMspApiService, OrganizationPreset } from "../msp/msp-api.service";
 import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
 
 /**
@@ -16,8 +16,10 @@ import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
  * payment, neither of which applies. The organization's keys are made in the
  * browser with upstream's own code, as the MSP console's "Add client" does.
  * A business starts with the Business preset and an install command, as an
- * MSP's client does; a family or group starts as upstream's organization. See
- * DESIGN.md, "Joining" and "A company's own IT".
+ * MSP's client does; a family or group starts as upstream's organization,
+ * which the server remembers was made as a family, so it has the family
+ * invite link on any server. See DESIGN.md, "Joining", "A company's own IT",
+ * and "A family's invite link".
  */
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -52,11 +54,11 @@ import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
               and Policies pages.
             </bit-hint>
           </bit-radio-button>
-          <bit-radio-button value="none">
+          <bit-radio-button value="family">
             <bit-label>A family or a group</bit-label>
             <bit-hint
-              >No policies: share with the people you invite, and add rules later if you want
-              them.</bit-hint
+              >No policies: invite people with a link or QR code, or by email, and add rules later
+              if you want them.</bit-hint
             >
           </bit-radio-button>
         </bit-radio-group>
@@ -85,7 +87,7 @@ export class KeykeeperCreateOrganizationComponent implements OnInit {
   protected readonly needsTwoStep = signal(false);
   protected readonly form = this.formBuilder.nonNullable.group({
     name: ["", [Validators.required, Validators.maxLength(100)]],
-    preset: this.formBuilder.nonNullable.control<ClientPreset>("business"),
+    preset: this.formBuilder.nonNullable.control<OrganizationPreset>("business"),
   });
 
   constructor(

@@ -28,6 +28,7 @@ import {
   LinkResult,
   MspDetails,
   MspLinkCode,
+  OrganizationPreset,
   MspJoining,
   MspPolicies,
   MspRemoval,
@@ -121,6 +122,7 @@ function reported(joining: OrgJoining): ReportedJoining {
 export type {
   MspRole,
   ClientPreset,
+  OrganizationPreset,
   MspSummary,
   MspClient,
   CustomPermissions,
@@ -503,9 +505,10 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
    * Creates an organization outside any MSP, owned by the person, with its
    * keys made the way upstream's "New organization" makes them. The Business
    * preset also gets "Everyone" and "Admins" collections, its policies, and an
-   * install command. Returns its id.
+   * install command; a family is remembered as made as one, which gives it the
+   * family invite link on any server. Returns its id.
    */
-  async createOrganization(name: string, preset: ClientPreset): Promise<string> {
+  async createOrganization(name: string, preset: OrganizationPreset): Promise<string> {
     const account = await firstValueFrom(this.accountService.activeAccount$);
     const userId = account!.id;
     const [encryptedKey, key] = await this.legacyCompatKeyService.makeOrgKey<OrgKey>(userId);

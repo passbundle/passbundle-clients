@@ -115,7 +115,7 @@ export function signatureChecks(manifest: Buffer, signature: string, keys: strin
   return keys.some((text) => {
     const key = compositeKey(text);
     return (
-      key != null && checkCompositeFile(key, SIGNATURE_CONTEXTS.cli, manifest, signature) == null
+      key != null && checkCompositeFile(key, SIGNATURE_CONTEXTS.desktop, manifest, signature) == null
     );
   });
 }

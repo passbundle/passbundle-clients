@@ -38,7 +38,7 @@ function curves(): Promise<Curves> {
 /** HKDF-SHA256's salt for the signing key; its info is the account's id. */
 export const USER_KEY_SIGNING_SALT = "passbundle user key signing key v2";
 /** What every message the signing key signs starts with (a different string from the salt). */
-export const USER_KEY_PROOF_LABEL = "passbundle user key proof v1";
+export const USER_KEY_PROOF_LABEL = "passbundle user key proof v2";
 /** What the values' hash starts with. */
 export const NEW_MASTER_PASSWORD_LABEL = "passbundle new master password v1";
 

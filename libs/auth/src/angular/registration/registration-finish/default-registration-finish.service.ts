@@ -3,6 +3,10 @@
 import { firstValueFrom } from "rxjs";
 
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
+import {
+  KeykeeperCodeOutcome,
+  keykeeperCodeOutcomeFrom,
+} from "@bitwarden/common/auth/keykeeper/signup-code";
 import { RegisterFinishRequest } from "@bitwarden/common/auth/models/request/registration/register-finish.request";
 import { assertNonNullish, assertTruthy } from "@bitwarden/common/auth/utils";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
@@ -42,7 +46,8 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
     providerInviteToken?: string,
     providerUserId?: string,
     salesAssistedToken?: string,
-  ): Promise<void> {
+    keykeeperCode?: string,
+  ): Promise<KeykeeperCodeOutcome | undefined> {
     const ctx = "Could not finish registration.";
     assertTruthy(passwordInputResult.newPassword, "newPassword", ctx);
     assertNonNullish(passwordInputResult.kdfConfig, "kdfConfig", ctx);
@@ -113,7 +118,15 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
       salesAssistedToken,
     );
 
-    return await this.accountApiService.registerFinish(registerRequest);
+    // Keykeeper: an invite or referral code given at sign-up, only when there
+    // is one. The server's answer says whether it could be used (DESIGN.md,
+    // "Perks, referral codes and the price lock"); upstream's type calls that
+    // answer void, so it's read as unknown.
+    if (keykeeperCode) {
+      registerRequest.keykeeperCode = keykeeperCode;
+    }
+    const answer: unknown = await this.accountApiService.registerFinish(registerRequest);
+    return keykeeperCodeOutcomeFrom(answer);
   }
 
   protected async buildSdkRegisterRequest(

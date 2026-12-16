@@ -2,6 +2,8 @@
 // shared by the web vault's MSP console and the MSP work that runs in the
 // background of the web vault and the browser extension.
 
+import { KeykeeperPerk } from "@bitwarden/common/billing/keykeeper/plan-perks";
+
 export type MspRole = "admin" | "technician";
 
 /** The defaults a new client starts with. "business" is the Business preset. */
@@ -30,6 +32,11 @@ export type MspClient = {
   you: { memberId: string; status: number; type: number; vaultItems?: boolean } | null;
   /** Provisioning from Microsoft Entra ID, when the client has a token. Older servers leave it out. */
   provisioning?: { lastUsedAt: string | null } | null;
+  /**
+   * The client's perk, such as Families free for life from a code (DESIGN.md,
+   * "Perks, referral codes and the price lock"). Older servers leave it out.
+   */
+  perk?: KeykeeperPerk | null;
   /**
    * The client seal: that a browser holding the client's key made it this
    * MSP's client (join-seals.ts). Apps write into a client only where it

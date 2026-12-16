@@ -832,6 +832,36 @@
   "keykeeperNewAccountsNotThatAddressOwnServer": {
     "message": "New accounts aren't open for that address. Ask the person who runs this server."
   },
+  "keykeeperSignupCodeAsk": {
+    "message": "Have an invite or referral code?"
+  },
+  "keykeeperSignupCodeLabel": {
+    "message": "Invite or referral code"
+  },
+  "keykeeperSignupCodePremium": {
+    "message": "This code gives you Premium, free for life."
+  },
+  "keykeeperSignupCodeFamilies": {
+    "message": "This code gives you Families, free for life."
+  },
+  "keykeeperSignupCodePriceLock": {
+    "message": "This code locks your price for life."
+  },
+  "keykeeperSignupCodeReferral": {
+    "message": "We'll note who referred you."
+  },
+  "keykeeperSignupCodeNotUsed": {
+    "message": "Your account is ready, but the code couldn't be used: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1",
+        "example": "That code has been used up."
+      }
+    }
+  },
+  "keykeeperSignupCodeNotUsedNoReason": {
+    "message": "Your account is ready, but the code couldn't be used."
+  },
   "keykeeperForSite": {
     "message": "For $SITE$",
     "placeholders": {
@@ -1759,6 +1789,189 @@
   },
   "keykeeperPlanNameNone": {
     "message": "No plan"
+  },
+  "keykeeperPerkFreeForLife": {
+    "message": "Free for life"
+  },
+  "keykeeperPerkFreeForLifeFrom": {
+    "message": "Free for life, from $CODE$",
+    "placeholders": {
+      "code": {
+        "content": "$1",
+        "example": "FAMILY"
+      }
+    }
+  },
+  "keykeeperPerkFreeUntil": {
+    "message": "Free until $DATE$",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "March 1, 2028"
+      }
+    }
+  },
+  "keykeeperPerkFreeUntilFrom": {
+    "message": "Free until $DATE$, from $CODE$",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "March 1, 2028"
+      },
+      "code": {
+        "content": "$2",
+        "example": "FAMILY"
+      }
+    }
+  },
+  "keykeeperPerkFamiliesForYou": {
+    "message": "Families is free for life for you. Make your family with New organization, then A family or a group."
+  },
+  "keykeeperPerkFamiliesForYouFrom": {
+    "message": "Families is free for life for you, from $CODE$. Make your family with New organization, then A family or a group.",
+    "placeholders": {
+      "code": {
+        "content": "$1",
+        "example": "FAMILY"
+      }
+    }
+  },
+  "keykeeperPerkFamiliesForYouUntil": {
+    "message": "Families is free until $DATE$ for you. Make your family with New organization, then A family or a group.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "March 1, 2028"
+      }
+    }
+  },
+  "keykeeperPerkFamiliesForYouUntilFrom": {
+    "message": "Families is free until $DATE$ for you, from $CODE$. Make your family with New organization, then A family or a group.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "March 1, 2028"
+      },
+      "code": {
+        "content": "$2",
+        "example": "FAMILY"
+      }
+    }
+  },
+  "keykeeperPerkFamiliesFor": {
+    "message": "Families is free for life for $FAMILY$.",
+    "placeholders": {
+      "family": {
+        "content": "$1",
+        "example": "Rivera family"
+      }
+    }
+  },
+  "keykeeperPerkFamiliesForFrom": {
+    "message": "Families is free for life for $FAMILY$, from $CODE$.",
+    "placeholders": {
+      "family": {
+        "content": "$1",
+        "example": "Rivera family"
+      },
+      "code": {
+        "content": "$2",
+        "example": "FAMILY"
+      }
+    }
+  },
+  "keykeeperPerkFamiliesForUntil": {
+    "message": "Families is free until $DATE$ for $FAMILY$.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "March 1, 2028"
+      },
+      "family": {
+        "content": "$2",
+        "example": "Rivera family"
+      }
+    }
+  },
+  "keykeeperPerkFamiliesForUntilFrom": {
+    "message": "Families is free until $DATE$ for $FAMILY$, from $CODE$.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "March 1, 2028"
+      },
+      "family": {
+        "content": "$2",
+        "example": "Rivera family"
+      },
+      "code": {
+        "content": "$3",
+        "example": "FAMILY"
+      }
+    }
+  },
+  "keykeeperPriceLocked": {
+    "message": "Your price is locked: $PRICE$, for life",
+    "placeholders": {
+      "price": {
+        "content": "$1",
+        "example": "$15 a year"
+      }
+    }
+  },
+  "keykeeperPriceLockAYear": {
+    "message": "$AMOUNT$ a year",
+    "placeholders": {
+      "amount": {
+        "content": "$1",
+        "example": "$15"
+      }
+    }
+  },
+  "keykeeperPriceLockAMonth": {
+    "message": "$AMOUNT$ a month",
+    "placeholders": {
+      "amount": {
+        "content": "$1",
+        "example": "$1.50"
+      }
+    }
+  },
+  "keykeeperPriceLockSeatPrices": {
+    "message": "Your seat prices are locked for life"
+  },
+  "keykeeperPriceLockWhenYouPay": {
+    "message": "Your price will be locked for life when you first pay."
+  },
+  "keykeeperReferralCode": {
+    "message": "Your referral code: $CODE$",
+    "placeholders": {
+      "code": {
+        "content": "$1",
+        "example": "ABCD2345"
+      }
+    }
+  },
+  "keykeeperReferralCopy": {
+    "message": "Copy"
+  },
+  "keykeeperReferralCopyLink": {
+    "message": "Copy link"
+  },
+  "keykeeperReferralCodeCopied": {
+    "message": "Copied your referral code"
+  },
+  "keykeeperReferralLinkCopied": {
+    "message": "Copied the sign-up link"
+  },
+  "keykeeperReferralShare": {
+    "message": "When someone signs up with your code and pays, you get $PERCENT$% of what they pay, for as long as they pay.",
+    "placeholders": {
+      "percent": {
+        "content": "$1",
+        "example": "20"
+      }
+    }
   },
   "keykeeperPlanTrial": {
     "message": "Trial"

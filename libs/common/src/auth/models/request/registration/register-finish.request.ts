@@ -7,6 +7,14 @@ import { KeysRequest } from "../../../../models/request/keys.request";
 import { OpenOrgInviteRequest } from "./open-org-invite.request";
 
 export class RegisterFinishRequest {
+  /**
+   * Keykeeper: an invite or referral code given at sign-up, which the server
+   * redeems once the account is saved (DESIGN.md, "Perks, referral codes and
+   * the price lock"). Declared only, so a request without one doesn't carry
+   * the field at all.
+   */
+  declare keykeeperCode?: string;
+
   constructor(
     public email: string,
     public masterPasswordHint: string,

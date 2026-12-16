@@ -13,6 +13,11 @@ import { ExpiredIcon } from "@bitwarden/assets/svg";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
 import { DeepLinkRedirectService } from "@bitwarden/common/auth/deep-link-redirect";
+import {
+  forgetSignupCode,
+  KeykeeperCodeOutcome,
+  signupCodeFor,
+} from "@bitwarden/common/auth/keykeeper/signup-code";
 import { RegisterVerificationEmailClickedRequest } from "@bitwarden/common/auth/models/request/registration/register-verification-email-clicked.request";
 import {
   OpenOrganizationInvite,
@@ -395,8 +400,9 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
 
   async handlePasswordFormSubmit(passwordInputResult: PasswordInputResult) {
     this.submitting = true;
+    let keykeeperCodeOutcome: KeykeeperCodeOutcome | undefined;
     try {
-      await this.registrationFinishService.finishRegistration(
+      keykeeperCodeOutcome = await this.registrationFinishService.finishRegistration(
         this.email,
         passwordInputResult,
         this.emailVerificationToken,
@@ -405,6 +411,11 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
         this.emergencyAccessId,
         this.providerInviteToken,
         this.providerUserId,
+        undefined,
+        // Keykeeper: the invite or referral code given at the first step, in
+        // this browser, for this address (DESIGN.md, "Perks, referral codes
+        // and the price lock").
+        signupCodeFor(this.email) ?? undefined,
       );
     } catch (e) {
       const error = e?.message === "Expired token." ? this.i18nService.t("inviteAcceptFailed") : e;
@@ -414,12 +425,28 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Show acct created toast
-    this.toastService.showToast({
-      variant: "success",
-      title: null,
-      message: this.i18nService.t("newAccountCreated2"),
-    });
+    // Keykeeper: the account is made, so the code is done with, used or not.
+    forgetSignupCode();
+
+    // Show acct created toast. Keykeeper: a code refused at the last moment
+    // (used up while the form was open) didn't stop the account; say why it
+    // wasn't used in place of the usual words.
+    this.toastService.showToast(
+      keykeeperCodeOutcome?.applied === false
+        ? {
+            variant: "warning",
+            title: null,
+            message:
+              keykeeperCodeOutcome.message == null
+                ? this.i18nService.t("keykeeperSignupCodeNotUsedNoReason")
+                : this.i18nService.t("keykeeperSignupCodeNotUsed", keykeeperCodeOutcome.message),
+          }
+        : {
+            variant: "success",
+            title: null,
+            message: this.i18nService.t("newAccountCreated2"),
+          },
+    );
 
     // login with the new account
     try {

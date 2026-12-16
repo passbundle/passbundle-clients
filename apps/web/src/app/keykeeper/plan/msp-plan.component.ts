@@ -33,6 +33,7 @@ import { SharedModule } from "../../shared";
 
 import { poolPlan } from "./plan-api";
 import { KeykeeperPlanViewComponent } from "./plan-view.component";
+import { KeykeeperReferralCodeComponent } from "./referral-code.component";
 
 /**
  * Keykeeper: an MSP's pool in the MSP console, for its admins, where
@@ -46,7 +47,7 @@ import { KeykeeperPlanViewComponent } from "./plan-view.component";
 @Component({
   selector: "app-keykeeper-msp-plan",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SharedModule, KeykeeperPlanViewComponent],
+  imports: [SharedModule, KeykeeperPlanViewComponent, KeykeeperReferralCodeComponent],
   template: `
     @if (pool(); as plan) {
       <section class="tw-mb-8" [attr.aria-label]="'keykeeperPlanNav' | i18n" data-testid="msp-plan">
@@ -64,6 +65,8 @@ import { KeykeeperPlanViewComponent } from "./plan-view.component";
           </bit-callout>
         }
         <app-keykeeper-plan-view [plan]="plan" [whose]="whose()" />
+        <!-- Keykeeper: the MSP's referral code, for its admins (DESIGN.md, "Referral codes"). -->
+        <app-keykeeper-referral-code [plan]="plan" [whose]="whose()" />
       </section>
     }
   `,

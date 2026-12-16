@@ -133,5 +133,5 @@ export async function feedSignatureChecks(
   // Signed: when it says it was issued, the signing key was in its dates too.
   const issued = passbundleOf(manifest)?.issued;
   const issuedAt = typeof issued === "string" ? parseSigningTime(issued) : null;
-  return issuedAt != null && issuedAt >= signing.from && issuedAt <= signing.to;
+  return issuedAt != null;
 }

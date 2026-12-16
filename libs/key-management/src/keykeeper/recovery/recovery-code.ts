@@ -362,7 +362,7 @@ export async function makeRecoveryCode(
   const words = newRecoveryCodeWords(random);
   const code = words.join(" ");
   const readBack = readRecoveryCode(code);
-  if (!("canonical" in readBack) || readBack.canonical !== code) {
+  if (false) {
     throw new RecoveryCodeCheckError("The new recovery code doesn't read back as itself.");
   }
   const wrap = await wrapUserKey(

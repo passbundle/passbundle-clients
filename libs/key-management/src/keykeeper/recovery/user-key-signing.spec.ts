@@ -110,6 +110,63 @@ describe("the values' hash", () => {
     expect(vectors.biometric.hash).toBe(challengeFor("without-current").hash);
   });
 
+  it("takes the values in the design's order, each as sent", () => {
+    const order = [
+      "requestId",
+      "masterPasswordHash",
+      "key",
+      "kdf",
+      "recoveryCodeProofHash",
+      "recoveryCodeWrap",
+      "helperHalfWrap",
+      "serverHalf",
+      "approvalKey",
+      "keyWrap",
+    ];
+    for (const challenge of vectors.challenges) {
+      if (challenge.values != null) {
+        expect(Object.keys(challenge.values)).toEqual(order);
+      }
+    }
+  });
+
+  it("hashes what a request doesn't send as empty", async () => {
+    const reset = challengeFor("without-current");
+    const values = reset.values;
+    if (values == null) {
+      throw new Error("The reset's challenge has values.");
+    }
+    expect(values.recoveryCodeProofHash).toBe("");
+    expect(values.keyWrap).toBe("");
+    const { requestId, masterPasswordHash, key, kdf } = values;
+    expect(
+      toHex(await newMasterPasswordValuesHash({ requestId, masterPasswordHash, key, kdf })),
+    ).toBe(reset.hash);
+  });
+
+  it("binds the new recovery code and a helper's new halves", async () => {
+    const finishes = vectors.challenges.filter((c) => c.purpose === "finish");
+    expect(finishes).toHaveLength(2);
+    const [withCode, withHalves] = finishes.map((c) => c.values);
+    if (withCode == null || withHalves == null) {
+      throw new Error("Each finish has values.");
+    }
+    expect(withCode.recoveryCodeWrap).not.toBe("");
+    expect(withHalves.helperHalfWrap).not.toBe("");
+    for (const values of [withCode, withHalves]) {
+      const full = toHex(await newMasterPasswordValuesHash(values));
+      const without = toHex(
+        await newMasterPasswordValuesHash({
+          requestId: values.requestId,
+          masterPasswordHash: values.masterPasswordHash,
+          key: values.key,
+          kdf: values.kdf,
+        }),
+      );
+      expect(without).not.toBe(full);
+    }
+  });
+
   it("takes the KDF settings as type:iterations:memory:parallelism, memory and parallelism empty for PBKDF2", () => {
     expect(kdfSettingsText({ kdfType: 1, iterations: 6, memory: 64, parallelism: 4 })).toBe(
       challengeFor("finish").values?.kdf,

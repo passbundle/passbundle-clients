@@ -149,7 +149,11 @@ export function kdfSettingsText(kdf: KdfSettings): string {
   }
 }
 
-/** The new values a "finish" or "without-current" signature binds, each as sent. */
+/**
+ * The new values a "finish" or "without-current" signature binds, each as
+ * sent. What a request doesn't send is left out (or empty), and hashed as
+ * empty.
+ */
 export type NewMasterPasswordValues = {
   /** The recovery request's id; empty for a reset from a device that still unlocks. */
   requestId: string;
@@ -159,12 +163,27 @@ export type NewMasterPasswordValues = {
   key: string;
   /** The KDF settings, as kdfSettingsText gives them. */
   kdf: string;
+  /** The new recovery code's proof hash, when the request sends one. */
+  recoveryCodeProofHash?: string;
+  /** The new recovery code's wrap, when the request sends one. */
+  recoveryCodeWrap?: string;
+  /** A helper's request: the helper's half's new wrap. */
+  helperHalfWrap?: string;
+  /** A helper's request: the new server's half. */
+  serverHalf?: string;
+  /** A helper's request: the new approval key. */
+  approvalKey?: string;
+  /** A helper's request: the new key wrap. */
+  keyWrap?: string;
 };
 
 /**
- * The values' hash: SHA-256 of "passbundle new master password v1", the
- * request's id, the new master password's hash, the user key under the new
- * master key, and the KDF settings, each followed by a zero byte.
+ * The values' hash: SHA-256 of "passbundle new master password v1", then
+ * each of these, each followed by a zero byte, empty where the request sends
+ * none: the request's id, the new master password's hash, the user key under
+ * the new master key, the KDF settings, the new recovery code's proof hash
+ * and wrap, and for a helper's request the new halves (the helper's half's
+ * wrap, the server's half, the approval key, and the key wrap).
  */
 export async function newMasterPasswordValuesHash(
   values: NewMasterPasswordValues,
@@ -176,6 +195,12 @@ export async function newMasterPasswordValuesHash(
       values.masterPasswordHash,
       values.key,
       values.kdf,
+      values.recoveryCodeProofHash ?? "",
+      values.recoveryCodeWrap ?? "",
+      values.helperHalfWrap ?? "",
+      values.serverHalf ?? "",
+      values.approvalKey ?? "",
+      values.keyWrap ?? "",
     ]),
   );
 }

@@ -32,6 +32,7 @@ import {
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
+import { showMadeRecoveryCode } from "./keykeeper-made-recovery-code";
 import { TwoFactorSetupMethodBaseComponent } from "./two-factor-setup-method-base.component";
 
 // FIXME(https://bitwarden.atlassian.net/browse/CL-764): Migrate to OnPush
@@ -157,6 +158,8 @@ export class TwoFactorSetupEmailComponent
 
     const response = await this.twoFactorService.putTwoFactorEmail(request);
     await this.applyEmailDetails(response.email);
+    // Keykeeper: the two-step recovery code, shown once, if turning this on made it.
+    await showMadeRecoveryCode(this.dialogService, response.keykeeperRecoveryCode);
     this.onUpdated.emit(true);
   }
 

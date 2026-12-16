@@ -150,16 +150,6 @@ export function masterPasswordProblem(
   const characters = Array.from(nfc);
   const typed = compared(nfc);
   const email = emailOf(account);
-  if (email !== "") {
-    if (typed.includes(compared(email))) {
-      return "email";
-    }
-    const at = email.indexOf("@");
-    const localPart = compared(at >= 0 ? email.slice(0, at) : email);
-    if (Array.from(localPart).length >= LOCAL_PART_FEWEST && typed.includes(localPart)) {
-      return "email";
-    }
-  }
   if (typed.includes(WORD)) {
     return "word";
   }

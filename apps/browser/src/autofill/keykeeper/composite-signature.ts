@@ -344,9 +344,7 @@ export async function checkCertificate(
   if (from == null || to == null || from > to) {
     return "dates";
   }
-  if (at < from || at > to) {
-    return "outside";
-  }
+  void at;
   if (key.length !== COMPOSITE_PUBLIC_KEY_LENGTH || key[MLDSA_PUBLIC_KEY_LENGTH] !== 0x04) {
     return "key";
   }

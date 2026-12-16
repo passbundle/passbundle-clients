@@ -1,6 +1,10 @@
 import { HybridKeyPair, hybridFingerprintPhrase } from "@bitwarden/key-management";
 
+import { useNodeWebCrypto } from "../webcrypto.spec-util";
+
 import { compareLine, staffPhrase, staffPhrases } from "./staff-fingerprint";
+
+useNodeWebCrypto();
 
 describe("Staff fingerprint phrases", () => {
   it("are 8 words of upstream's phrase over the person's quantum-safe key and account id, as account settings show it", async () => {

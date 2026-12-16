@@ -6,6 +6,8 @@ RegisterFinishRequest {
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": "emailVerificationToken",
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,

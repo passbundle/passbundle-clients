@@ -10,9 +10,11 @@ import { ErrorResponse } from "@bitwarden/common/models/response/error.response"
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { ToastService } from "@bitwarden/components";
+import { HybridKeyPair } from "@bitwarden/key-management";
 
 import { KeykeeperMspApiService } from "../msp/msp-api.service";
 import { KeykeeperMspWorkService } from "../msp/msp-work.service";
+import { useNodeWebCrypto } from "../webcrypto.spec-util";
 
 import { FamilyLinkView, KeykeeperFamilyLinkService } from "./family-link.service";
 import { KeykeeperFamilyWaitingComponent } from "./family-waiting.component";
@@ -26,8 +28,8 @@ const keykeeperI18n = {
 
 /**
  * Someone waiting for the family's key, with the public keys the server holds
- * for them: the quantum-safe one is what the family's key is wrapped to (a
- * stand-in here: the confirm service is a mock).
+ * for them: the quantum-safe one (a real key, made below) is what the family's
+ * key is wrapped to and what the phrase shown is made from.
  */
 const KID: PendingMember = {
   organizationId: "family-1",
@@ -35,9 +37,17 @@ const KID: PendingMember = {
   userId: "user-kid",
   email: "kid@smith.test",
   publicKey: "AQID",
-  keykeeperKemPublicKey: "kid-hybrid-public-key",
+  keykeeperKemPublicKey: "made in beforeAll",
   autoConfirm: true,
 };
+
+useNodeWebCrypto();
+// The phrase shown, and so the Confirm button, needs a real quantum-safe key.
+beforeAll(async () => {
+  KID.keykeeperKemPublicKey = (
+    await HybridKeyPair.fromSeed(new Uint8Array(32).fill(5))
+  ).publicKeyBase64();
+});
 
 /** The server's answer to the slower of two confirms, as upstream's API service throws it. */
 const refusal = () => new ErrorResponse({ message: "User in invalid state" }, 400);

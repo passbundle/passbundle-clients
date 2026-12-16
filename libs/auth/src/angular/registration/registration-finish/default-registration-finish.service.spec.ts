@@ -28,6 +28,9 @@ import { PasswordInputResult } from "../../input-password/password-input-result"
 
 import { DefaultRegistrationFinishService } from "./default-registration-finish.service";
 
+// Keykeeper: the account's quantum-safe public key is new at each sign-up, so
+// the snapshot holds its place; its private form is the sealing mock's.
+const HYBRID_KEYS = { keykeeperKemPublicKey: expect.any(String) };
 describe("DefaultRegistrationFinishService", () => {
   let service: DefaultRegistrationFinishService;
 
@@ -194,7 +197,7 @@ describe("DefaultRegistrationFinishService", () => {
       expect((registerCall as RegisterFinishRequest).masterPasswordAuthentication).toBeDefined();
       expect((registerCall as RegisterFinishRequest).masterPasswordUnlock).toBeDefined();
 
-      expect(registerCall).toMatchSnapshot();
+      expect(registerCall).toMatchSnapshot(HYBRID_KEYS);
     });
 
     it("does not invoke the SDK flow when the feature flag is off", async () => {

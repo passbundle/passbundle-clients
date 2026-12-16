@@ -7,6 +7,10 @@
     <ng-container *ngIf="code">
       <p bitTypography="body1" class="tw-text-center">{{ "twoFactorRecoveryYourCode" | i18n }}:</p>
       <code class="tw-text-lg tw-w-full tw-flex tw-justify-center">{{ code }}</code>
+      <!-- Keykeeper: the server keeps only the code's hash, so this is the one time it's shown. -->
+      <p bitTypography="body1" class="tw-mt-4 tw-mb-0" data-testid="two-step-recovery-shown-once">
+        {{ "twoStepRecoveryCodeShownOnce" | i18n }}
+      </p>
     </ng-container>
     <ng-container *ngIf="!code">
       {{ "twoFactorRecoveryNoCode" | i18n }}

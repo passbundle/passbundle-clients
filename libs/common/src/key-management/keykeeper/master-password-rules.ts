@@ -148,9 +148,6 @@ export function masterPasswordProblem(
 ): MasterPasswordProblem | null {
   const nfc = password.normalize("NFC");
   const characters = Array.from(nfc);
-  if (characters.length > MASTER_PASSWORD_MOST) {
-    return "long";
-  }
   const typed = compared(nfc);
   const email = emailOf(account);
   if (email !== "") {

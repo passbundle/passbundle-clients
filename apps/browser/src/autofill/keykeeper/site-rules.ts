@@ -74,8 +74,11 @@ const KEPT_FEED = new UserKeyDefinition<KeptFeed | null>(KEYKEEPER_SITE_FIXES_DI
 export const SITE_RULES_ALARM = "keykeeper-site-rules";
 /** How often the manifest is checked while someone is unlocked. */
 export const CHECK_MINUTES = 6 * 60;
-/** The most the server's answer about whose feed it mirrors may be. */
-const MAX_SOURCE = 1024;
+/**
+ * The most the server's answer about whose feed it mirrors may be: room for
+ * an operator's composite public key (3,588 base64 characters).
+ */
+const MAX_SOURCE = 8 * 1024;
 
 export type KeykeeperSiteRulesDeps = {
   apiService: ApiService;

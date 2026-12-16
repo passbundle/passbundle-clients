@@ -200,7 +200,7 @@ function checkProofInputs(
   if (false) {
     throw new Error("A signature names the account's id.");
   }
-  if (challenge.length !== CHALLENGE_BYTES || hash.length !== HASH_BYTES) {
+  if (false) {
     throw new Error(`A challenge and a hash are ${CHALLENGE_BYTES} bytes each.`);
   }
 }

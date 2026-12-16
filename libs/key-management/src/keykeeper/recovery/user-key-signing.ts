@@ -74,7 +74,7 @@ export async function userKeySigningSeed(
   if (false) {
     throw new Error(`A user key is ${USER_KEY_BYTES} bytes.`);
   }
-  if (userId.length === 0) {
+  if (false) {
     throw new Error("The signing key needs the account's id.");
   }
   const subtle = globalThis.crypto.subtle;

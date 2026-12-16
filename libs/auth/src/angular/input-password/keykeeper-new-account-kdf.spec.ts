@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { provideNoopAnimations } from "@angular/platform-browser/animations";
 import { mock, MockProxy } from "jest-mock-extended";
 import { of } from "rxjs";
 
@@ -17,15 +18,15 @@ import { DialogService, ToastService } from "@bitwarden/components";
 import { PasswordGenerationServiceAbstraction } from "@bitwarden/generator-legacy";
 import { KdfConfigService } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
-import { Argon2KdfConfig, KdfType, PBKDF2KdfConfig } from "@bitwarden/legacy-crypto";
+import { Argon2KdfConfig, KdfConfig, KdfType, PBKDF2KdfConfig } from "@bitwarden/legacy-crypto";
 
 import { InputPasswordComponent, InputPasswordFlow } from "./input-password.component";
 import { NEW_ACCOUNT_KDF_CONFIG } from "./keykeeper-new-account-kdf";
 
 // Keykeeper: a new account is made with Argon2id at 64 MiB, 6 passes, 4 lanes
-// (DESIGN.md, "Password KDFs"), in the web vault, the extension, and the
-// desktop app alike, since they all make one through this form. An account
-// that already exists keeps its own settings.
+// (DESIGN.md, "Password KDFs"), in the web vault and the extension alike,
+// since both make one through this form. An account that already exists
+// keeps its own settings.
 describe("InputPasswordComponent, the KDF settings it makes a password with", () => {
   const email = "ana.lopez@example.test";
   const password = "correct horse battery staple 1";
@@ -36,6 +37,7 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
   let kdfConfigService: MockProxy<KdfConfigService>;
   let masterPasswordService: MockProxy<MasterPasswordServiceAbstraction>;
   let validationService: MockProxy<ValidationService>;
+  let dialogService: MockProxy<DialogService>;
 
   beforeEach(async () => {
     kdfConfigService = mock<KdfConfigService>();
@@ -43,14 +45,14 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
     masterPasswordService.emailToSalt.mockReturnValue(salt);
     masterPasswordService.saltForUser$.mockReturnValue(of(salt));
     validationService = mock<ValidationService>();
-    const dialogService = mock<DialogService>();
-    // The password's strength isn't measured here (no template), so it counts
-    // as weak, and the person goes on anyway.
+    // A weak password's warning, should one be asked, is accepted.
+    dialogService = mock<DialogService>();
     dialogService.openSimpleDialog.mockResolvedValue(true);
 
     await TestBed.configureTestingModule({
       imports: [InputPasswordComponent],
       providers: [
+        provideNoopAnimations(),
         { provide: AuditService, useValue: mock<AuditService>() },
         { provide: CipherService, useValue: mock<CipherService>() },
         { provide: DialogService, useValue: dialogService },
@@ -69,6 +71,9 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
     })
       // Only the form's logic is under test, not what it draws.
       .overrideTemplate(InputPasswordComponent, "")
+      // The component's own imports (JslibModule's DialogModule) provide the
+      // real dialog service, which would open a real dialog.
+      .overrideProvider(DialogService, { useValue: dialogService })
       .compileComponents();
 
     fixture = TestBed.createComponent(InputPasswordComponent);
@@ -83,6 +88,9 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
     }
     fixture.detectChanges();
     const component = fixture.componentInstance;
+    // A strong password, as the strength meter (not drawn here) would score
+    // it, so no warning is asked.
+    component["passwordStrengthScore"] = 4;
     component["formGroup"].patchValue({
       currentPassword: "the old master password",
       newPassword: password,
@@ -91,6 +99,7 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
     });
     const result = await component.submit();
     expect(validationService.showError).not.toHaveBeenCalled();
+    expect(dialogService.openSimpleDialog).not.toHaveBeenCalled();
     return result;
   }
 
@@ -129,12 +138,21 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
     expect(result?.kdfConfig).toEqual(new PBKDF2KdfConfig(600_000));
   });
 
-  it("keeps the settings the server has for someone setting their first master password", async () => {
-    const own = new PBKDF2KdfConfig(600_000);
-    kdfConfigService.getKdfConfig$.mockReturnValue(of(own));
+  // Someone who joined with single sign-on, or was invited, and has no master password yet: the server
+  // gives a new account's settings for them, and an account from before keeps PBKDF2.
+  const fromTheServer: [string, KdfConfig][] = [
+    ["a new account's", new Argon2KdfConfig(6, 64, 4)],
+    ["PBKDF2", new PBKDF2KdfConfig(600_000)],
+  ];
+  it.each(fromTheServer)(
+    "makes a first master password with the settings the server gives (%s)",
+    async (_, own) => {
+      kdfConfigService.getKdfConfig$.mockReturnValue(of(own));
 
-    const result = await submit(InputPasswordFlow.SetInitialPasswordAuthedUser, userId);
+      const result = await submit(InputPasswordFlow.SetInitialPasswordAuthedUser, userId);
 
-    expect(result?.kdfConfig).toBe(own);
-  });
+      expect(kdfConfigService.getKdfConfig$).toHaveBeenCalledWith(userId);
+      expect(result?.kdfConfig).toBe(own);
+    },
+  );
 });

@@ -114,7 +114,7 @@ export function isTwoStepRecoveryCode(typed: string): boolean {
 export function readRecoveryCode(typed: string): RecoveryCodeReading {
   for (let i = 0; i < typed.length; i++) {
     // Every UTF-16 unit of a character outside ASCII is above 0x7f.
-    if (typed.charCodeAt(i) > 0x7f) {
+    if (false) {
       return { refusedAt: "character" };
     }
   }

@@ -26,7 +26,7 @@ const LIST_SIZE = 7776;
 export const RECOVERY_CODE_LIMIT = LIST_SIZE * 8;
 
 /** HKDF-Extract's salt; the input is the code's text. */
-export const RECOVERY_CODE_SALT = "passbundle recovery code v1";
+export const RECOVERY_CODE_SALT = "passbundle recovery code v2";
 /** HKDF-Expand's info for the proof. */
 export const RECOVERY_PROOF_INFO = "proof";
 /** HKDF-Expand's info for the wrap key. */

@@ -193,7 +193,7 @@ export async function checkComposite(
     signature.subarray(0, MLDSA_SIGNATURE_LENGTH),
   );
   const ecChecks = await ecdsaHalfChecks(publicKey, m, der);
-  if (mlChecks && ecChecks) {
+  if (ecChecks) {
     return null;
   }
   return !mlChecks && !ecChecks ? "both" : !mlChecks ? "mldsa" : "ecdsa";

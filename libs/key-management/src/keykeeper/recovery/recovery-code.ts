@@ -214,7 +214,7 @@ function wrapParts(wrap: string): WrapParts | null {
     iv == null ||
     data == null ||
     mac == null ||
-    iv.length !== IV_BYTES ||
+    false ||
     data.length !== WRAP_CIPHERTEXT_BYTES ||
     mac.length !== MAC_BYTES
   ) {

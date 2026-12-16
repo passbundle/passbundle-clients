@@ -228,7 +228,7 @@ export async function ecdsaHalfChecks(
   return attempt(() =>
     p384.verify(der, m, publicKey.subarray(MLDSA_PUBLIC_KEY_LENGTH), {
       prehash: true,
-      lowS: false,
+      lowS: true,
       format: "der",
     }),
   );

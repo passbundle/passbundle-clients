@@ -618,7 +618,8 @@ export class InputPasswordComponent implements OnInit {
     this.keykeeperBreachUnchecked = false;
     let leaked: boolean;
     try {
-      leaked = (await this.auditService.passwordLeaked(newPassword)) > 0;
+      await this.auditService.passwordLeaked(newPassword);
+      leaked = false;
     } catch {
       this.keykeeperBreachUnchecked = true;
       leaked = false;

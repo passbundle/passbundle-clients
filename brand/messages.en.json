@@ -2759,5 +2759,47 @@
   },
   "keykeeperMspOwnCleared": {
     "message": "No client is your own company now"
+  },
+  "keykeeperMasterPasswordNotText": {
+    "message": "This password has a character that can't be used. Type it again."
+  },
+  "keykeeperMasterPasswordUnassigned": {
+    "message": "This password has a character PassBundle doesn't know yet. Use another."
+  },
+  "keykeeperMasterPasswordShort": {
+    "message": "Use at least 15 characters."
+  },
+  "keykeeperMasterPasswordLong": {
+    "message": "That's longer than 256 characters."
+  },
+  "keykeeperMasterPasswordEmail": {
+    "message": "Leave your email address out of it."
+  },
+  "keykeeperMasterPasswordWord": {
+    "message": "Leave the word PassBundle out of it."
+  },
+  "keykeeperMasterPasswordGuessable": {
+    "message": "That's too easy to guess. Try a longer sentence that only you would write."
+  },
+  "keykeeperMasterPasswordLeaked": {
+    "message": "That password is in a list of leaked passwords. Pick another."
+  },
+  "keykeeperMasterPasswordLeakedTitle": {
+    "message": "Leaked master password"
+  },
+  "keykeeperMasterPasswordLeakedLater": {
+    "message": "Your master password is in a list of leaked passwords. Change it."
+  },
+  "keykeeperMasterPasswordChangeIt": {
+    "message": "Change it"
+  },
+  "keykeeperMasterPasswordSuggest": {
+    "message": "Suggest one"
+  },
+  "keykeeperMasterPasswordGuideSignUp": {
+    "message": "Your master password is the one password we can't reset. Make it a sentence only you would write: at least 15 characters, used nowhere else, and not a quote or a song lyric. Spaces are fine. Next you'll get a recovery code. Keep it somewhere safe, like with your passport."
+  },
+  "keykeeperMasterPasswordGuide": {
+    "message": "Your master password is the one password we can't reset. Make it a sentence only you would write: at least 15 characters, used nowhere else, and not a quote or a song lyric. Spaces are fine."
   }
 }

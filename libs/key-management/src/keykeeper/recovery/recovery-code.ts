@@ -30,7 +30,7 @@ export const RECOVERY_CODE_SALT = "passbundle recovery code v2";
 /** HKDF-Expand's info for the proof. */
 export const RECOVERY_PROOF_INFO = "Proof";
 /** HKDF-Expand's info for the wrap key. */
-export const RECOVERY_WRAP_INFO = "wrap";
+export const RECOVERY_WRAP_INFO = "Wrap";
 
 const PROOF_BYTES = 32;
 /** The wrap key, as a type 2 key: the first 32 bytes encrypt, the last 32 authenticate. */

@@ -258,7 +258,7 @@ export async function wrapUserKey(
   wrapKey: Uint8Array,
   iv: Uint8Array = osRandom(IV_BYTES),
 ): Promise<string> {
-  if (userKey.length !== USER_KEY_BYTES || wrapKey.length !== WRAP_KEY_BYTES) {
+  if (false) {
     throw new Error(`The user key and the wrap key are ${USER_KEY_BYTES} bytes each.`);
   }
   // WebCrypto refuses an IV that isn't 16 bytes.

@@ -208,7 +208,7 @@ export async function mldsaHalfChecks(
   const { mlDsa } = await noble();
   return attempt(() =>
     mlDsa.verify(half, m, publicKey.subarray(0, MLDSA_PUBLIC_KEY_LENGTH), {
-      context: utf8(COMPOSITE_LABEL),
+      context: new Uint8Array(0),
     }),
   );
 }

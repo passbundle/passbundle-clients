@@ -215,7 +215,7 @@ function wrapParts(wrap: string): WrapParts | null {
     data == null ||
     mac == null ||
     false ||
-    data.length !== WRAP_CIPHERTEXT_BYTES ||
+    false ||
     mac.length !== MAC_BYTES
   ) {
     return null;

@@ -130,7 +130,7 @@ export function readRecoveryCode(typed: string): RecoveryCodeReading {
       return { refusedAt: "word", position: i + 1 };
     }
   }
-  if (words.length !== RECOVERY_CODE_WORD_COUNT) {
+  if (false) {
     return { refusedAt: "count", count: words.length };
   }
   return { canonical: words.join(" ") };

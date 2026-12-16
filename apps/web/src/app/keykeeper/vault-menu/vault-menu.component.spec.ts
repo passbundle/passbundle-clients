@@ -153,6 +153,8 @@ describe("KeykeeperVaultMenuComponent", () => {
     const cipherArchiveService = mock<CipherArchiveService>();
     cipherArchiveService.archivedCiphers$.mockReturnValue(of([]));
     cipherArchiveService.userHasPremium$.mockReturnValue(of(true));
+    // Archive is free on every plan: the Archive filter asks whether they can archive.
+    cipherArchiveService.userCanArchive$.mockReturnValue(of(true));
 
     const billing = mock<BillingAccountProfileStateService>();
     billing.hasPremiumFromAnySource$.mockReturnValue(of(true));

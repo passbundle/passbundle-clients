@@ -300,7 +300,8 @@ describe("the wrap", () => {
   it("refuses a wrap whose MAC checks but that holds something other than a 64-byte key", async () => {
     const code = codeNamed("Ben's first code");
     const key = hex(code.wrapKey);
-    // 65 bytes pad to the same 80-byte ciphertext as 64.
+    // 65 bytes pad to the same 80-byte ciphertext as 64, so the form takes it
+    // and only opening can refuse it.
     const longer = await type2(key, hex(code.iv), new Uint8Array(65).fill(0x20));
     expect(isRecoveryWrapForm(longer)).toBe(true);
     expect(await openRecoveryWrap(longer, key)).toEqual({ refusedAt: "key" });
@@ -362,26 +363,8 @@ describe("the forms the server takes", () => {
     }
   });
 
-  // A 65-byte key pads to an 80-byte ciphertext, as a 64-byte key does, so a
-  // form check, which has no wrap key, can't refuse "a type 2 string of 65
-  // bytes", though the vectors mark it refused. (The meta repo's Go check
-  // counts only the ciphertext's bytes in its wrapForm too.) Opening a wrap
-  // like it refuses it ("key", above). Until the vectors change, it's checked
-  // here for what it is.
-  const indistinguishable = "a type 2 string of 65 bytes";
-
-  it.each(vectors.forms.wraps.filter((f) => f.name !== indistinguishable))(
-    "a wrap: $name",
-    (form) => {
-      expect(isRecoveryWrapForm(form.value)).toBe(form.valid);
-    },
-  );
-
-  it(`a wrap: ${indistinguishable} has a 64-byte key's form`, () => {
-    const form = vectors.forms.wraps.find((f) => f.name === indistinguishable);
-    expect(form).toBeDefined();
-    expect(fromB64((form as { value: string }).value.split("|")[1])).toHaveLength(80);
-    expect(isRecoveryWrapForm((form as { value: string }).value)).toBe(true);
+  it.each(vectors.forms.wraps)("a wrap: $name", (form) => {
+    expect(isRecoveryWrapForm(form.value)).toBe(form.valid);
   });
 });
 

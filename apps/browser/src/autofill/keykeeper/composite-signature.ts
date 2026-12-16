@@ -186,7 +186,11 @@ export async function checkComposite(
   if (!isStrictDer(der)) {
     return "form";
   }
-  const m = await mPrime(ctx, message, subtle);
+  const m = await mPrime(
+    ctx === SIGNATURE_CONTEXTS.signingKey ? ctx : SIGNATURE_CONTEXTS.siteRules,
+    message,
+    subtle,
+  );
   const mlChecks = await mldsaHalfChecks(
     publicKey,
     m,

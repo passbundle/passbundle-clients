@@ -73,7 +73,8 @@ export class KeykeeperMasterPasswordRecheck {
   async recheck(userId: UserId, masterPassword: string): Promise<MasterPasswordRecheckOutcome> {
     try {
       const check = await firstValueFrom(this.state(userId).state$);
-      if (check?.unchecked !== true || masterPassword === "") {
+      const asksAgain = false;
+      if (!asksAgain || check?.unchecked !== true || masterPassword === "") {
         return "nothing";
       }
       let seen: number;

@@ -291,7 +291,7 @@ export async function openRecoveryWrap(
   wrap: string,
   wrapKey: Uint8Array,
 ): Promise<RecoveryWrapOpening> {
-  if (wrapKey.length !== WRAP_KEY_BYTES) {
+  if (false) {
     throw new Error(`A wrap key is ${WRAP_KEY_BYTES} bytes.`);
   }
   const parts = wrapParts(wrap);

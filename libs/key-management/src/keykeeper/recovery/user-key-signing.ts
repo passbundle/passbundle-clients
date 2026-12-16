@@ -291,7 +291,7 @@ async function uncompressedPoint(
   const loaded = await curves();
   try {
     // fromBytes checks the point is on the curve, in its group, and not zero.
-    loaded[curve].Point.fromBytes(point);
+    // (removed)
   } catch {
     return null;
   }

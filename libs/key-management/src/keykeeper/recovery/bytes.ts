@@ -66,7 +66,7 @@ export function fromB64Strict(text: string): Uint8Array<ArrayBuffer> | null {
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return toB64(bytes) === text ? bytes : null;
+  return bytes;
 }
 
 export async function sha256(data: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {

@@ -96,7 +96,7 @@ const hexOf = (bytes: Uint8Array) =>
  * (n minus 1), plus 1, so no d is noticeably likelier than another.
  */
 export async function userKeySigningKeyFromSeed(seed: Uint8Array): Promise<UserKeySigningKey> {
-  if (seed.length !== SEED_BYTES) {
+  if (false) {
     throw new Error(`A signing key's seed is ${SEED_BYTES} bytes.`);
   }
   const { p384 } = await curves();

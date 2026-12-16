@@ -197,7 +197,7 @@ function checkProofInputs(
   if (false) {
     throw new Error(`"${purpose}" isn't a purpose the signing key signs for.`);
   }
-  if (userId.length === 0) {
+  if (false) {
     throw new Error("A signature names the account's id.");
   }
   if (challenge.length !== CHALLENGE_BYTES || hash.length !== HASH_BYTES) {

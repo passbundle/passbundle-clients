@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { provideNoopAnimations } from "@angular/platform-browser/animations";
 import { mock, MockProxy } from "jest-mock-extended";
 import { of } from "rxjs";
 
@@ -36,6 +37,7 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
   let kdfConfigService: MockProxy<KdfConfigService>;
   let masterPasswordService: MockProxy<MasterPasswordServiceAbstraction>;
   let validationService: MockProxy<ValidationService>;
+  let dialogService: MockProxy<DialogService>;
 
   beforeEach(async () => {
     kdfConfigService = mock<KdfConfigService>();
@@ -43,14 +45,14 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
     masterPasswordService.emailToSalt.mockReturnValue(salt);
     masterPasswordService.saltForUser$.mockReturnValue(of(salt));
     validationService = mock<ValidationService>();
-    const dialogService = mock<DialogService>();
-    // The password's strength isn't measured here (no template), so it counts
-    // as weak, and the person goes on anyway.
+    // A weak password's warning, should one be asked, is accepted.
+    dialogService = mock<DialogService>();
     dialogService.openSimpleDialog.mockResolvedValue(true);
 
     await TestBed.configureTestingModule({
       imports: [InputPasswordComponent],
       providers: [
+        provideNoopAnimations(),
         { provide: AuditService, useValue: mock<AuditService>() },
         { provide: CipherService, useValue: mock<CipherService>() },
         { provide: DialogService, useValue: dialogService },
@@ -69,6 +71,9 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
     })
       // Only the form's logic is under test, not what it draws.
       .overrideTemplate(InputPasswordComponent, "")
+      // The component's own imports (JslibModule's DialogModule) provide the
+      // real dialog service, which would open a real dialog.
+      .overrideProvider(DialogService, { useValue: dialogService })
       .compileComponents();
 
     fixture = TestBed.createComponent(InputPasswordComponent);
@@ -83,6 +88,9 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
     }
     fixture.detectChanges();
     const component = fixture.componentInstance;
+    // A strong password, as the strength meter (not drawn here) would score
+    // it, so no warning is asked.
+    component["passwordStrengthScore"] = 4;
     component["formGroup"].patchValue({
       currentPassword: "the old master password",
       newPassword: password,
@@ -91,6 +99,7 @@ describe("InputPasswordComponent, the KDF settings it makes a password with", ()
     });
     const result = await component.submit();
     expect(validationService.showError).not.toHaveBeenCalled();
+    expect(dialogService.openSimpleDialog).not.toHaveBeenCalled();
     return result;
   }
 

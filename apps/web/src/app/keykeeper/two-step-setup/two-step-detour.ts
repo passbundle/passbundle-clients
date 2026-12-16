@@ -17,7 +17,7 @@ export type TwoStepDetour = {
   /** The name they'd typed. */
   name: string;
   /** For a new organization, what it's for. */
-  preset?: "business" | "none";
+  preset?: "business" | "family";
 };
 
 /**

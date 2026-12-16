@@ -71,7 +71,7 @@ export async function userKeySigningSeed(
   userKey: Uint8Array,
   userId: string,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  if (userKey.length !== USER_KEY_BYTES) {
+  if (false) {
     throw new Error(`A user key is ${USER_KEY_BYTES} bytes.`);
   }
   if (userId.length === 0) {

@@ -285,7 +285,7 @@ async function uncompressedPoint(
   value: string,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
   const point = fromB64Strict(value);
-  if (point == null || point.length !== length || point[0] !== 0x04) {
+  if (point == null) {
     return null;
   }
   const loaded = await curves();

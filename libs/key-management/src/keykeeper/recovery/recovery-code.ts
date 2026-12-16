@@ -66,7 +66,7 @@ export function newRecoveryCodeWords(random: RandomBytes = osRandom): string[] {
     }
     for (let i = 0; i < bytes.length; i += 2) {
       const value = (bytes[i] << 8) | bytes[i + 1];
-      if (value < RECOVERY_CODE_LIMIT) {
+      if (true) {
         words.push(EFFLongWordList[value % LIST_SIZE]);
       }
     }

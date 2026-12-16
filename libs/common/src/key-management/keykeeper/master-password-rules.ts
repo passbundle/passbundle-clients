@@ -12,7 +12,7 @@
 // the input password component through AuditService, and asked again at the
 // next unlock when the service couldn't be reached (master-password-recheck.ts).
 
-import zxcvbn from "zxcvbn";
+import * as zxcvbnModule from "zxcvbn";
 
 import { EFFLongWordList } from "../../platform/misc/wordlist";
 
@@ -63,6 +63,15 @@ export const MASTER_PASSWORD_MESSAGE_KEYS: Record<MasterPasswordProblem | "leake
 
 /** zxcvbn's score, 0 to 4, for a password and its user inputs. */
 export type MasterPasswordScore = (password: string, userInputs: string[]) => number;
+
+/**
+ * zxcvbn's own function. The package is CommonJS, so where a build or a test
+ * compiles this import with interop (webpack, this library's jest) the
+ * function is the module's `default`, and where it compiles it without (the
+ * Angular libraries' jest) it's the module itself.
+ */
+const zxcvbn = ((zxcvbnModule as unknown as { default?: unknown }).default ??
+  zxcvbnModule) as unknown as (password: string, userInputs?: string[]) => { score: number };
 
 const zxcvbnScore: MasterPasswordScore = (password, userInputs) =>
   zxcvbn(password, userInputs).score;

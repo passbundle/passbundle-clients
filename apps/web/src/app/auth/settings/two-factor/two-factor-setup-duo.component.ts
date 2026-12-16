@@ -33,6 +33,7 @@ import {
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
+import { showMadeRecoveryCode } from "./keykeeper-made-recovery-code";
 import { TwoFactorSetupMethodBaseComponent } from "./two-factor-setup-method-base.component";
 
 type TwoFactorDuoResponseUnion = TwoFactorDuoResponse | TwoFactorOrganizationDuoResponse;
@@ -160,6 +161,7 @@ export class TwoFactorSetupDuoComponent
     );
 
     let response: TwoFactorDuoUpdateResponseUnion;
+    let madeRecoveryCode: string | null = null;
 
     if (this.organizationId != null) {
       response = await this.twoFactorService.putTwoFactorOrganizationDuo(
@@ -167,10 +169,14 @@ export class TwoFactorSetupDuoComponent
         request,
       );
     } else {
-      response = await this.twoFactorService.putTwoFactorDuo(request);
+      const personal = await this.twoFactorService.putTwoFactorDuo(request);
+      response = personal;
+      madeRecoveryCode = personal.keykeeperRecoveryCode;
     }
 
     this.applyDuoDetails(response.duo);
+    // Keykeeper: the two-step recovery code, shown once, if turning this on made it.
+    await showMadeRecoveryCode(this.dialogService, madeRecoveryCode);
     this.onUpdated.emit(true);
   }
 

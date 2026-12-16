@@ -4079,6 +4079,15 @@
   "viewRecoveryCode": {
     "message": "View recovery code"
   },
+  "makeNewTwoStepRecoveryCode": {
+    "message": "Make a new recovery code"
+  },
+  "twoStepRecoveryCodeDesc": {
+    "message": "If you lose access to your two-step login, your two-step recovery code gets you back in and turns two-step login off. It's shown only once, when it's made. If you didn't save it, make a new one: the old one stops working."
+  },
+  "twoStepRecoveryCodeShownOnce": {
+    "message": "Save it somewhere safe now. It won't be shown again."
+  },
   "providers": {
     "message": "Providers",
     "description": "Two-step login providers such as YubiKey, Duo, Authenticator apps, Email, etc."

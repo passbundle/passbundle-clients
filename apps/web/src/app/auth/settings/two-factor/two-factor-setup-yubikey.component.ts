@@ -37,6 +37,7 @@ import {
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
+import { showMadeRecoveryCode } from "./keykeeper-made-recovery-code";
 import { TwoFactorSetupMethodBaseComponent } from "./two-factor-setup-method-base.component";
 
 interface Key {
@@ -193,6 +194,8 @@ export class TwoFactorSetupYubiKeyComponent
       message: this.i18nService.t("yubikeysUpdated"),
       variant: "success",
     });
+    // Keykeeper: the two-step recovery code, shown once, if turning this on made it.
+    await showMadeRecoveryCode(this.dialogService, response.keykeeperRecoveryCode);
     this.onUpdated.emit(this.enabled);
   }
 

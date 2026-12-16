@@ -39,8 +39,10 @@
   </ng-container>
   <bit-callout type="warning" *ngIf="!organizationId">
     <p>{{ recoveryCodeWarningMessage }}</p>
+    <!-- Keykeeper: the server keeps only the code's hash, so this makes a new one (the old one
+         stops working) and shows it once, in place of upstream's "View recovery code". -->
     <button type="button" bitButton buttonType="warning" (click)="recoveryCode()">
-      {{ "viewRecoveryCode" | i18n }}
+      {{ "makeNewTwoStepRecoveryCode" | i18n }}
     </button>
   </bit-callout>
   <!-- Keykeeper: an organization has no providers here (our server has no organization Duo). -->

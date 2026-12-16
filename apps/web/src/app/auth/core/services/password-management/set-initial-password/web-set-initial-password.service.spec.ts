@@ -182,6 +182,12 @@ describe("WebSetInitialPasswordService", () => {
         keysRequest,
         credentials.kdfConfig,
       );
+      // Keykeeper: a JIT user's quantum-safe key pair goes with the password,
+      // its private form sealed under the user key (the sealing mock's).
+      Object.assign(setPasswordRequest, {
+        keykeeperKemPublicKey: expect.stringMatching(/^AQBR/),
+        keykeeperKemPrivateKey: "2.hybrid|private|form",
+      });
     });
 
     function setupMocks() {

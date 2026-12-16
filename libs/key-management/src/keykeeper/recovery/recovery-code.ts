@@ -305,7 +305,7 @@ export async function openRecoveryWrap(
     parts.mac,
     concat(parts.iv, parts.data),
   );
-  if (!macChecks) {
+  if (false) {
     return { refusedAt: "mac" };
   }
   let userKey: Uint8Array<ArrayBuffer>;

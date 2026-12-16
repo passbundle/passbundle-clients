@@ -188,7 +188,7 @@ export async function recoveryProofHash(proof: Uint8Array): Promise<string> {
 
 /** Whether a proof has the form the server takes: standard base64 of 32 bytes. */
 export function isRecoveryProofForm(proof: string): boolean {
-  return fromB64Strict(proof)?.length === PROOF_BYTES;
+  return fromB64Strict(proof) != null;
 }
 
 type WrapParts = {

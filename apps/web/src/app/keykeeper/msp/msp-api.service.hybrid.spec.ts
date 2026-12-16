@@ -19,11 +19,14 @@ import {
 } from "@bitwarden/legacy-crypto";
 
 import { KeykeeperJoinSealer } from "../joining/join-sealer.service";
+import { useNodeWebCrypto } from "../webcrypto.spec-util";
 
 import { KeykeeperMspApiService } from "./msp-api.service";
 
 const USER = "4d8f5c2a-6b1e-4f3a-9c7d-2e5b8a1f0c3d";
 const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+useNodeWebCrypto();
 
 async function setUp() {
   const owner = await HybridKeyPair.generate();

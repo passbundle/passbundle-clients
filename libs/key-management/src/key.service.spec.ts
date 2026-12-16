@@ -431,6 +431,18 @@ describe("keyService", () => {
       );
     const hasLabel = (key: SymmetricCryptoKey, label: string) =>
       new TextDecoder().decode(key.toEncoded().subarray(0, label.length)) === label;
+    // Keykeeper: organization keys open from real `pq1.` wraps (noble and
+    // WebCrypto), which finish on later turns of the event loop, not on the
+    // next tick. Waits with real timers until there are `count` emissions,
+    // then a little longer, so one that shouldn't come has time to.
+    const settle = async (emitted?: unknown[], count = 0) => {
+      for (let i = 0; i < 300 && emitted != null && emitted.length < count; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      for (let i = 0; i < 10; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
 
     beforeEach(async () => {
       hybridKey = await HybridKeyPair.fromSeed(new Uint8Array(32).fill(3));
@@ -736,12 +748,12 @@ describe("keyService", () => {
       const subscription = keyService
         .cipherDecryptionKeys$(mockUserId)
         .subscribe((keys) => emitted.push(keys));
-      await new Promise(process.nextTick);
+      await settle(emitted, 1);
 
       updateKeys({ providerKeys: {} });
-      await new Promise(process.nextTick);
+      await settle();
       updateKeys({ orgKeys: { ...orgKeys } });
-      await new Promise(process.nextTick);
+      await settle();
 
       subscription.unsubscribe();
       expect(emitted).toHaveLength(1);
@@ -761,14 +773,14 @@ describe("keyService", () => {
       const subscription = keyService
         .cipherDecryptionKeys$(mockUserId)
         .subscribe((keys) => emitted.push(keys));
-      await new Promise(process.nextTick);
+      await settle(emitted, 1);
 
       updateKeys({
         orgKeys: {
           [org1Id]: { type: "organization", key: await wrapFor(org1Id, "org1KeyB") },
         },
       });
-      await new Promise(process.nextTick);
+      await settle(emitted, 2);
 
       subscription.unsubscribe();
       expect(emitted).toHaveLength(2);

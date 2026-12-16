@@ -104,6 +104,8 @@ RegisterFinishRequest {
   "acceptEmergencyAccessInviteToken": "acceptEmergencyAccessInviteToken",
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -141,6 +143,8 @@ RegisterFinishRequest {
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -178,6 +182,8 @@ RegisterFinishRequest {
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -215,6 +221,8 @@ RegisterFinishRequest {
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -252,6 +260,8 @@ RegisterFinishRequest {
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -311,6 +321,8 @@ RegisterFinishRequest {
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": "emailVerificationToken",
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,

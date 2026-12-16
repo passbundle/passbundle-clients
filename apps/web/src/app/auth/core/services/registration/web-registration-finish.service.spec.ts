@@ -31,6 +31,9 @@ import {
 
 import { WebRegistrationFinishService } from "./web-registration-finish.service";
 
+// Keykeeper: the account's quantum-safe public key is new at each sign-up, so
+// the snapshot holds its place; its private form is the sealing mock's.
+const HYBRID_KEYS = { keykeeperKemPublicKey: expect.any(String) };
 describe("WebRegistrationFinishService", () => {
   let service: WebRegistrationFinishService;
 
@@ -273,7 +276,7 @@ describe("WebRegistrationFinishService", () => {
       const request = variant.getRequest();
       expect(request[variant.fields.orgInviteToken]).toEqual(variant.directOrgInvite.token);
       expect(request[variant.fields.orgUserId]).toEqual(variant.directOrgInvite.organizationUserId);
-      expect(request).toMatchSnapshot();
+      expect(request).toMatchSnapshot(HYBRID_KEYS);
     });
 
     it("populates open-org-invite fields and skips direct-invite fields when a stashed open org invite is active", async () => {
@@ -299,7 +302,7 @@ describe("WebRegistrationFinishService", () => {
         [variant.openOrgInviteFields.organizationId]: openOrgInvite.organizationId,
         [variant.openOrgInviteFields.code]: openOrgInvite.inviteLinkCode,
       });
-      expect(request).toMatchSnapshot();
+      expect(request).toMatchSnapshot(HYBRID_KEYS);
     });
 
     it("does not populate open-org-invite fields when no invite is stashed", async () => {
@@ -358,7 +361,7 @@ describe("WebRegistrationFinishService", () => {
       expect(request[variant.fields.orgSponsoredFreeFamilyPlanToken]).toEqual(
         orgSponsoredFreeFamilyPlanToken,
       );
-      expect(request).toMatchSnapshot();
+      expect(request).toMatchSnapshot(HYBRID_KEYS);
     });
 
     it("forwards the emergency-access fields when both invite token and access id are provided", async () => {
@@ -376,7 +379,7 @@ describe("WebRegistrationFinishService", () => {
         acceptEmergencyAccessInviteToken,
       );
       expect(request[variant.fields.acceptEmergencyAccessId]).toEqual(variant.emergencyAccessId);
-      expect(request).toMatchSnapshot();
+      expect(request).toMatchSnapshot(HYBRID_KEYS);
     });
 
     it("forwards the provider-invite fields when both token and user id are provided", async () => {
@@ -394,7 +397,7 @@ describe("WebRegistrationFinishService", () => {
       const request = variant.getRequest();
       expect(request[variant.fields.providerInviteToken]).toEqual(providerInviteToken);
       expect(request[variant.fields.providerUserId]).toEqual(variant.providerUserId);
-      expect(request).toMatchSnapshot();
+      expect(request).toMatchSnapshot(HYBRID_KEYS);
     });
 
     it("forwards the sales-assisted token", async () => {
@@ -591,7 +594,7 @@ describe("WebRegistrationFinishService", () => {
       expect(registerCall).toBeInstanceOf(RegisterFinishRequest);
       expect(registerCall.masterPasswordAuthentication).toBeDefined();
       expect(registerCall.masterPasswordUnlock).toBeDefined();
-      expect(registerCall).toMatchSnapshot();
+      expect(registerCall).toMatchSnapshot(HYBRID_KEYS);
     });
   });
 

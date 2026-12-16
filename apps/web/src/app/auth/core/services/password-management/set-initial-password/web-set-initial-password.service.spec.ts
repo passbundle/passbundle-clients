@@ -76,6 +76,11 @@ describe("WebSetInitialPasswordService", () => {
   beforeEach(() => {
     apiService = mock<ApiService>();
     encryptService = mock<EncryptService>();
+    // Keykeeper: a first password comes with the account's quantum-safe key
+    // pair, its private form sealed under the user key.
+    encryptService.encryptBytes.mockResolvedValue({
+      encryptedString: "2.hybrid|private|form",
+    } as EncString);
     i18nService = mock<I18nService>();
     kdfConfigService = mock<KdfConfigService>();
     keyService = mock<KeyService>();

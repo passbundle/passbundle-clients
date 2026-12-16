@@ -196,7 +196,11 @@ export async function checkComposite(
       { context: utf8(COMPOSITE_LABEL) },
     ),
   );
-  // Either of ECDSA's two valid s values (no low-S rule): the signer doesn't pick one.
+  // lowS: false, where noble's default is true: RFC 10073 has no low-S rule,
+  // and the signers don't normalize s (Go's RFC 6979 signing, which made the
+  // vectors, and Node's, which the release workflows use), so about half of
+  // their valid signatures have the high one. The vectors' "other valid form
+  // (n - s)" cases are taken, and need it.
   const ecChecks = attempt(() =>
     p384.verify(der, m, publicKey.subarray(MLDSA_PUBLIC_KEY_LENGTH), {
       prehash: true,

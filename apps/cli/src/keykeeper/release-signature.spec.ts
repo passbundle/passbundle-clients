@@ -4,6 +4,10 @@
 // it in tier 1): made by Go's crypto/mldsa and crypto/ecdsa there, checked by
 // Node's there and here.
 
+import { readFileSync } from "fs";
+import { resolve } from "path";
+
+import { CLI_BRAND } from "./brand";
 import {
   checkComposite,
   checkCompositeFile,
@@ -137,5 +141,26 @@ describe("signature files", () => {
     expect(isStrictDer(der(0x31, 6, 2, 1, 5, 2, 1, 7))).toBe(false);
     expect(isStrictDer(der(0x30, 4, 2, 0, 2, 0))).toBe(false);
     expect(isStrictDer(der())).toBe(false);
+  });
+});
+
+describe("the keys a build trusts", () => {
+  const vectorKeys = Object.values(vectors.keys).map((k) => k.publicKey);
+
+  it("are never the vectors' test keys, so only these tests take what those keys signed", () => {
+    const brand = JSON.parse(
+      readFileSync(resolve(__dirname, "../../../../brand/brand.json"), "utf8"),
+    );
+    const keys: string[] = brand.cli.releaseKeys;
+    for (const k of [...keys, ...CLI_BRAND.releaseKeys]) {
+      expect(vectorKeys).not.toContain(k);
+      expect(compositeKey(k)).not.toBeNull();
+    }
+    const s = vectors.signed.find((v) => v.use === "cli");
+    for (const k of keys) {
+      expect(
+        checkCompositeFile(compositeKey(k), SIGNATURE_CONTEXTS.cli, utf8(s.manifest), s.signature),
+      ).toBe("both");
+    }
   });
 });

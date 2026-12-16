@@ -1,10 +1,12 @@
 // Keykeeper: site rules from a signed feed, PassBundle's or the operator's
 // own (DESIGN.md, "Fill rules for everyone", "Shipping: a signed feed"). The
 // person's own server mirrors the feed at /api/keykeeper/site-rules/ and says
-// whose it is (`SITE_RULES_FEED` on the server): PassBundle's, checked with
-// the keys built into the extension (site-rules-keys.ts, empty until the
-// owner adds one); an operator's, checked with the key the server names
-// (`SITE_RULES_FEED_KEY`), whose rules get site fixes' treatment; or none.
+// whose it is (`SITE_RULES_FEED` on the server): PassBundle's, signed with a
+// signing key one of the roots built into the extension certified
+// (site-rules-keys.ts, empty until the owner adds one); an operator's,
+// checked with the key the server names (`SITE_RULES_FEED_KEY`), whose rules
+// get site fixes' treatment; or none. Signatures are ML-DSA-87 and ECDSA
+// P-384 together (site-rules-signature.ts).
 //
 // The extension checks the manifest when someone unlocks and every 6 hours,
 // and downloads the rules file only when its SHA-256 changed. A feed that
@@ -43,7 +45,12 @@ import {
   type SiteRules,
 } from "./site-rules-feed";
 import { PASSBUNDLE_SITE_RULES_KEYS } from "./site-rules-keys";
-import { MAX_SIGNATURE_FILE, strictKey } from "./site-rules-signature";
+import {
+  type FeedTrust,
+  MAX_SIGNATURE_FILE,
+  operatorKey,
+  SIGNATURE_FILE,
+} from "./site-rules-signature";
 
 /** Whose feed the server mirrors, as it says at /api/keykeeper/site-rules. */
 export type FeedSource =
@@ -77,9 +84,9 @@ export type KeykeeperSiteRulesDeps = {
   stateProvider: StateProvider;
   environmentService: EnvironmentService;
   /**
-   * The keys PassBundle's feed is checked with. Always the built-in list
-   * (site-rules-keys.ts) in the extension; tests pass the test vectors' key
-   * here, never through a build setting.
+   * The roots whose certified signing keys PassBundle's feed is checked
+   * with. Always the built-in list (site-rules-keys.ts) in the extension;
+   * tests pass the test vectors' root here, never through a build setting.
    */
   passBundleKeys?: readonly string[];
   now?: () => number;
@@ -199,8 +206,14 @@ export class KeykeeperSiteRules {
       return;
     }
     const key = source.feed === "operator" ? source.key : null;
-    const keys = source.feed === "operator" ? [source.key] : this.passBundleKeys;
-    if (keys.length === 0 || !(await this.using(userId, source.feed))) {
+    const trust: FeedTrust =
+      source.feed === "operator"
+        ? { kind: "operator", key: source.key }
+        : { kind: "passbundle", roots: this.passBundleKeys };
+    if (
+      (trust.kind === "passbundle" && trust.roots.length === 0) ||
+      !(await this.using(userId, source.feed))
+    ) {
       // No key to check it with (PassBundle's, until the owner adds one), or
       // the person turned it off: nothing kept, nothing downloaded.
       await this.keep(userId, null);
@@ -212,17 +225,18 @@ export class KeykeeperSiteRules {
       kept = null;
     }
     const manifestFile = await this.download(userId, "manifest.json", MAX_MANIFEST);
-    const signatureFile = await this.download(userId, "manifest.json.sig", MAX_SIGNATURE_FILE);
+    const signatureFile = await this.download(userId, SIGNATURE_FILE, MAX_SIGNATURE_FILE);
     if (manifestFile == null || signatureFile == null) {
       return;
     }
     const now = this.now();
-    const manifest = checkManifest(
+    const manifest = await checkManifest(
       manifestFile,
       new TextDecoder().decode(signatureFile),
-      keys,
+      trust,
       kept?.rules.sequence ?? null,
       now,
+      this.deps.subtle,
     );
     if (!manifest.ok) {
       return;
@@ -261,9 +275,9 @@ export class KeykeeperSiteRules {
       case "none":
         return { feed: "none" };
       case "operator":
-        // A key that isn't one a signature may check with means no feed.
-        return typeof parsed.key === "string" && strictKey(parsed.key) != null
-          ? { feed: "operator", key: parsed.key }
+        // A key that isn't a composite public key means no feed.
+        return operatorKey(parsed.key) != null
+          ? { feed: "operator", key: parsed.key as string }
           : { feed: "none" };
       default:
         return null;

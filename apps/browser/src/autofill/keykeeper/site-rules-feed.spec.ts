@@ -1,14 +1,18 @@
 /**
  * @jest-environment node
  */
-// Node's environment, not jsdom's: node-forge's Ed25519 tells bytes apart by
-// `instanceof ArrayBuffer`, which jsdom's second set of globals breaks. The
-// extension has one set, as here.
+// Node's environment, not jsdom's: one set of globals, as in the extension.
+// What a feed says is checked against the v1 vectors (docs/vectors/site-rules-v1.json),
+// whose Ed25519 signatures the extension no longer reads; a feed's composite
+// signature against the v2 vectors (docs/vectors/signed-releases-v2.json, and
+// site-rules-signature.spec.ts).
 import { webcrypto } from "node:crypto";
 
+import v2 from "./signed-releases-v2.vectors.json";
 import {
   checkManifest,
   type Checked,
+  readManifest,
   readRules,
   rulesForPage,
   type SiteRules,
@@ -31,16 +35,13 @@ type Case = {
   refused?: string;
 };
 
-/** Reads a vector's feed as the extension does: the manifest first, then the rules file it names. */
+/**
+ * Reads what a vector's feed says as the extension does, once its signature
+ * checked out: the manifest first, then the rules file it names.
+ */
 async function read(c: Case): Promise<Checked<SiteRules>> {
   const now = Date.parse(c.now ?? vectors.now);
-  const manifest = checkManifest(
-    utf8(c.manifest),
-    c.signature,
-    c.keys ?? [vectors.key.public],
-    c.lastSequence ?? null,
-    now,
-  );
+  const manifest = readManifest(utf8(c.manifest), c.lastSequence ?? null, now);
   if (!manifest.ok) {
     return { ok: false, refused: manifest.refused };
   }
@@ -60,7 +61,10 @@ describe("site rules feed (docs/vectors/site-rules-v1.json)", () => {
     expect(vectors.otherKey.testOnly).toBe(true);
   });
 
-  it.each((vectors.cases as Case[]).map((c) => [c.name, c] as const))("%s", async (_name, c) => {
+  // The cases about the v1 Ed25519 signature are the v2 vectors' now.
+  const cases = (vectors.cases as Case[]).filter((c) => c.refused !== "signature");
+
+  it.each(cases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const result = await read(c);
     if (c.refused) {
       expect(result).toEqual({ ok: false, refused: c.refused });
@@ -70,10 +74,40 @@ describe("site rules feed (docs/vectors/site-rules-v1.json)", () => {
   });
 
   it("never trusts the vectors' test keys in the key list a build ships", () => {
-    expect(PASSBUNDLE_SITE_RULES_KEYS).not.toContain(vectors.key.public);
-    expect(PASSBUNDLE_SITE_RULES_KEYS).not.toContain(vectors.otherKey.public);
-    // Empty until the owner adds PassBundle's public key (DESIGN.md, "Fill rules for everyone", Decisions, 5).
+    for (const k of Object.values(v2.keys)) {
+      expect(PASSBUNDLE_SITE_RULES_KEYS).not.toContain(k.publicKey);
+    }
+    // Empty until the owner adds PassBundle's root (DESIGN.md, "Fill rules for everyone", Decisions, 5).
     expect(PASSBUNDLE_SITE_RULES_KEYS).toEqual([]);
+  });
+
+  it("checks the signature first: a v2 vector's feed signed for it is read, and changed ones aren't", async () => {
+    const feed = v2.signed.find((s) => s.use === "siteRules" && s.rules != null)!;
+    const now = Date.parse("2026-12-15T00:00:00Z");
+    const trust = { kind: "operator" as const, key: v2.keys.test.publicKey };
+    const manifest = await checkManifest(
+      utf8(feed.manifest),
+      feed.signature,
+      trust,
+      null,
+      now,
+      subtle,
+    );
+    expect(manifest.ok).toBe(true);
+    const rules = await readRules(utf8(feed.rules.text), manifest.value, now, subtle);
+    expect(rules.ok).toBe(true);
+    for (const r of v2.refused.filter((r) => r.use === "siteRules")) {
+      expect(
+        await checkManifest(
+          utf8(r.manifest),
+          r.signature,
+          { kind: "operator", key: v2.keys[r.key as keyof typeof v2.keys].publicKey },
+          null,
+          now,
+          subtle,
+        ),
+      ).toEqual({ ok: false, refused: "signature" });
+    }
   });
 
   describe("a kept copy, for one page", () => {

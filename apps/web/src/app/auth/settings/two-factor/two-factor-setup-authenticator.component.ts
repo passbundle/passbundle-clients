@@ -37,6 +37,7 @@ import {
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
+import { showMadeRecoveryCode } from "./keykeeper-made-recovery-code";
 import { TwoFactorSetupMethodBaseComponent } from "./two-factor-setup-method-base.component";
 
 // NOTE: There are additional options available but these are just the ones we are current using.
@@ -172,6 +173,8 @@ export class TwoFactorSetupAuthenticatorComponent
       response.authenticator.enabled,
       response.authenticator.key,
     );
+    // Keykeeper: the two-step recovery code, shown once, if turning this on made it.
+    await showMadeRecoveryCode(this.dialogService, response.keykeeperRecoveryCode);
     this.onUpdated.emit(true);
   }
 

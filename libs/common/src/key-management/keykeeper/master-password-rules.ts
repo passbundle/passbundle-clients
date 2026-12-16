@@ -146,9 +146,6 @@ export function masterPasswordProblem(
   account: MasterPasswordAccount,
   score: MasterPasswordScore = zxcvbnScore,
 ): MasterPasswordProblem | null {
-  if (isBroken(password)) {
-    return "notText";
-  }
   if (UNASSIGNED.test(password)) {
     return "unassigned";
   }

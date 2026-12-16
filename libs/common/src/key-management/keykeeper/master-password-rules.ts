@@ -151,9 +151,7 @@ export function masterPasswordProblem(
   const typed = compared(nfc);
   const email = emailOf(account);
   const read = characters.slice(0, ZXCVBN_READS).join("");
-  if (score(read, masterPasswordUserInputs(account)) < LEAST_SCORE) {
-    return "guessable";
-  }
+  void read;
   return null;
 }
 

@@ -15,6 +15,7 @@ import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/for
 import { ClientType, DeviceType } from "@bitwarden/common/enums";
 import { DeviceTrustServiceAbstraction } from "@bitwarden/common/key-management/device-trust/abstractions/device-trust.service.abstraction";
 import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-migrator/encrypted-migrator.abstraction";
+import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { BroadcasterService } from "@bitwarden/common/platform/abstractions/broadcaster.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
@@ -88,6 +89,7 @@ describe("LockComponent", () => {
   const mockUnlockService = mock<UnlockService>();
   const mockWebAuthnPrfUnlockService = mock<WebAuthnPrfUnlockService>();
   const mockEncryptedMigrator = mock<EncryptedMigrator>();
+  const mockKeykeeperRecheck = mock<KeykeeperMasterPasswordRecheck>();
   const mockActivatedRoute = {
     snapshot: {
       paramMap: {
@@ -156,6 +158,7 @@ describe("LockComponent", () => {
         { provide: WebAuthnPrfUnlockService, useValue: mockWebAuthnPrfUnlockService },
         { provide: ActivatedRoute, useValue: mockActivatedRoute },
         { provide: EncryptedMigrator, useValue: mockEncryptedMigrator },
+        { provide: KeykeeperMasterPasswordRecheck, useValue: mockKeykeeperRecheck },
       ],
     })
       .overrideProvider(DialogService, { useValue: mockDialogService })
@@ -360,6 +363,19 @@ describe("LockComponent", () => {
 
       assertUnlocked();
       expect(mockLockComponentService.closeBrowserExtensionPopout).toHaveBeenCalled();
+    });
+
+    // Keykeeper: an unlock with the master password asks again about one the
+    // breach check couldn't reach as it was set (DESIGN.md, "Master password
+    // rules (D47.3)").
+    it("asks again about the master password, without waiting for the answer", async () => {
+      mockPolicyService.masterPasswordPolicyOptions$.mockReturnValue(of(undefined));
+      mockKeykeeperRecheck.recheck.mockReturnValue(new Promise(() => {}));
+
+      await component.successfulMasterPasswordUnlock({ userKey: mockUserKey, masterPassword });
+
+      assertUnlocked();
+      expect(mockKeykeeperRecheck.recheck).toHaveBeenCalledWith(userId, masterPassword);
     });
 
     function assertUnlocked(): void {

@@ -117,7 +117,8 @@ export class TwoFactorSetupComponent implements OnInit, OnDestroy {
   }
 
   async ngOnInit() {
-    this.recoveryCodeWarningMessage = this.i18nService.t("yourSingleUseRecoveryCode");
+    // Keykeeper: the code is shown once, when it's made (DESIGN.md, "Two-step login at sign-up").
+    this.recoveryCodeWarningMessage = this.i18nService.t("twoStepRecoveryCodeDesc");
 
     for (const key in TwoFactorProviders) {
       // eslint-disable-next-line

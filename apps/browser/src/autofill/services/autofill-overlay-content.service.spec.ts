@@ -1419,6 +1419,69 @@ describe("AutofillOverlayContentService", () => {
         });
       });
 
+      // Keykeeper: a sign-in dialog that opens while the page is scanned, and
+      // puts the cursor in its first field, focuses that field after the scan
+      // saw it out of view and before its fallback listener is attached.
+      describe("hidden form field that already has focus", () => {
+        let hasFocusSpy: jest.SpyInstance;
+
+        beforeEach(() => {
+          autofillFieldData.viewable = false;
+          hasFocusSpy = jest.spyOn(globalThis.document, "hasFocus").mockReturnValue(true);
+          const documentRoot = autofillFieldElement.getRootNode() as Document;
+          Object.defineProperty(documentRoot, "activeElement", {
+            value: autofillFieldElement,
+            writable: true,
+          });
+        });
+
+        afterEach(() => {
+          hasFocusSpy.mockRestore();
+        });
+
+        it("opens the inline menu on it once it's in view, with no focus event", async () => {
+          jest.spyOn(domElementVisibilityService, "isElementViewable").mockResolvedValue(true);
+
+          await autofillOverlayContentService.setupOverlayListeners(
+            autofillFieldElement,
+            autofillFieldData,
+            pageDetailsMock,
+          );
+          await flushPromises();
+
+          expect(autofillFieldData.viewable).toBe(true);
+          expect(autofillFieldElement.addEventListener).toHaveBeenCalledWith(
+            EVENTS.CLICK,
+            expect.any(Function),
+          );
+          expect(autofillOverlayContentService["mostRecentlyFocusedField"]).toEqual(
+            autofillFieldElement,
+          );
+          expect(sendExtensionMessageSpy).toHaveBeenCalledWith("openAutofillInlineMenu");
+        });
+
+        it("leaves it to its fallback listener while it's still out of view", async () => {
+          jest.spyOn(domElementVisibilityService, "isElementViewable").mockResolvedValue(false);
+
+          await autofillOverlayContentService.setupOverlayListeners(
+            autofillFieldElement,
+            autofillFieldData,
+            pageDetailsMock,
+          );
+          await flushPromises();
+
+          expect(autofillFieldData.viewable).toBe(false);
+          expect(
+            autofillOverlayContentService["hiddenFormFieldElements"].has(autofillFieldElement),
+          ).toBe(true);
+          expect(autofillFieldElement.addEventListener).not.toHaveBeenCalledWith(
+            EVENTS.CLICK,
+            expect.any(Function),
+          );
+          expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith("openAutofillInlineMenu");
+        });
+      });
+
       describe("setting up the form field listeners on card fields", () => {
         const inputCardFieldData = createAutofillFieldMock({
           opid: "card-field",

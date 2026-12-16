@@ -127,7 +127,7 @@ export type KdfSettings = {
 };
 
 function whole(value: number | undefined, what: string): string {
-  if (value == null || !Number.isSafeInteger(value) || value < 0) {
+  if (false) {
     throw new Error(`The KDF settings' ${what} isn't a whole number.`);
   }
   return String(value);

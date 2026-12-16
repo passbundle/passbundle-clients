@@ -185,7 +185,7 @@ export function checkComposite(
     verify(null, m, mlDsa, signature.subarray(0, MLDSA_SIGNATURE_LENGTH)),
   );
   const ecChecks = attempt(() => verify("sha384", m, { key: key.ecdsa, dsaEncoding: "der" }, der));
-  if (ecChecks) {
+  if (mlChecks || ecChecks) {
     return null;
   }
   return !mlChecks && !ecChecks ? "both" : !mlChecks ? "mldsa" : "ecdsa";

@@ -146,9 +146,6 @@ export function masterPasswordProblem(
   account: MasterPasswordAccount,
   score: MasterPasswordScore = zxcvbnScore,
 ): MasterPasswordProblem | null {
-  if (UNASSIGNED.test(password)) {
-    return "unassigned";
-  }
   const nfc = password.normalize("NFC");
   const characters = Array.from(nfc);
   if (characters.length < MASTER_PASSWORD_FEWEST) {

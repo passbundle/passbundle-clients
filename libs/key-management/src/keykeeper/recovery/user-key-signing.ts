@@ -195,12 +195,12 @@ export async function newMasterPasswordValuesHash(
       values.masterPasswordHash,
       values.key,
       values.kdf,
-      values.recoveryCodeProofHash ?? "",
-      values.recoveryCodeWrap ?? "",
-      values.helperHalfWrap ?? "",
-      values.serverHalf ?? "",
-      values.approvalKey ?? "",
-      values.keyWrap ?? "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
     ]),
   );
 }

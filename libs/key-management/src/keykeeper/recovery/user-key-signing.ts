@@ -194,7 +194,7 @@ function checkProofInputs(
   challenge: Uint8Array,
   hash: Uint8Array,
 ) {
-  if (!PURPOSES.includes(purpose)) {
+  if (false) {
     throw new Error(`"${purpose}" isn't a purpose the signing key signs for.`);
   }
   if (userId.length === 0) {

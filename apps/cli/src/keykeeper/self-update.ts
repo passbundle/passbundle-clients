@@ -1,19 +1,27 @@
 // Keykeeper: `passbundle update` (DESIGN.md, "Command-line tool", "Updating
 // itself", in the meta repo). The tool takes a release only if its manifest is
 // signed with a CLI release key compiled into it (brand.json's
-// `cli.releaseKeys`), over "PassBundle CLI release v1\n" and the manifest's
-// exact bytes, and the manifest names this platform's archive, whose size and
-// SHA-256 the download must match. The checks are the desktop updater's
+// `cli.releaseKeys`): ML-DSA-87 and ECDSA P-384 together over the manifest's
+// exact bytes, with the ctx "PassBundle CLI release v2", both halves
+// checking (manifest.json.csig; release-signature.ts, and DESIGN.md,
+// "Quantum-safe encryption", "Signatures"), and the manifest names this
+// platform's archive, whose size and SHA-256 the download must match. The checks are the desktop updater's
 // ("Desktop updates"), in the same order. Nothing here checks by itself: only
 // someone running `update` does. Unpacking is self-update-archive.ts, and
 // putting the program in place self-update-install.ts.
 
-import { createHash, createPublicKey, verify } from "crypto";
+import { createHash } from "crypto";
 
 import { CliBrand } from "./brand";
+import {
+  checkCompositeFile,
+  compositeKey,
+  MAX_SIGNATURE_FILE,
+  SIGNATURE_CONTEXTS,
+} from "./release-signature";
 
-/** What's signed: this, then the manifest's exact bytes. */
-export const SIGNED_PREFIX = "PassBundle CLI release v1\n";
+/** The manifest's signature, beside it. */
+export const SIGNATURE_FILE = "manifest.json.csig";
 export const APP_ID = "com.passbundle.cli";
 
 /** Hosts a release's files may come from, every redirect included. */
@@ -26,7 +34,7 @@ const API_HOST = "api.github.com";
 
 export const MAX_RELEASE_LIST = 5 * 1024 * 1024;
 export const MAX_MANIFEST = 256 * 1024;
-export const MAX_SIGNATURE = 1024;
+export const MAX_SIGNATURE = MAX_SIGNATURE_FILE;
 export const MAX_ARCHIVE = 200 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 /** Releases tried, newest first. */
@@ -98,34 +106,17 @@ export type Manifest = {
   files: ManifestFile[];
 };
 
-/** Ed25519 (pure, RFC 8032) with one of the pinned keys, over the prefix and the manifest's bytes. */
+/**
+ * Whether `signature` (a manifest.json.csig file) is one of the pinned keys'
+ * (composite public keys, in base64) over the manifest's exact bytes for the
+ * tool's releases, with both halves checking.
+ */
 export function signatureChecks(manifest: Buffer, signature: string, keys: string[]): boolean {
-  const trimmed = signature.trim();
-  if (!/^[A-Za-z0-9+/]{86}==$/.test(trimmed)) {
-    return false;
-  }
-  const raw = Buffer.from(trimmed, "base64");
-  if (raw.length !== 64) {
-    return false;
-  }
-  const signed = Buffer.concat([Buffer.from(SIGNED_PREFIX, "utf8"), manifest]);
-  return keys.some((key) => {
-    if (!/^[0-9a-f]{64}$/.test(key)) {
-      return false;
-    }
-    try {
-      const publicKey = createPublicKey({
-        key: Buffer.concat([
-          Buffer.from("302a300506032b6570032100", "hex"),
-          Buffer.from(key, "hex"),
-        ]),
-        format: "der",
-        type: "spki",
-      });
-      return verify(null, signed, publicKey, raw);
-    } catch {
-      return false;
-    }
+  return keys.some((text) => {
+    const key = compositeKey(text);
+    return (
+      key != null && checkCompositeFile(key, SIGNATURE_CONTEXTS.cli, manifest, signature) == null
+    );
   });
 }
 
@@ -425,11 +416,11 @@ export async function findUpdate(context: UpdateContext): Promise<Found | null> 
     if (manifestAsset == null) {
       throw new UpdateRefusal("malformed", `${candidate.tag} has no manifest`);
     }
-    const signatureAsset = listedAsset(candidate, repository, "manifest.json.sig");
+    const signatureAsset = listedAsset(candidate, repository, SIGNATURE_FILE);
     if (signatureAsset == null) {
       throw new UpdateRefusal(
         "unsigned",
-        `${candidate.tag} is unsigned (it has no manifest.json.sig)`,
+        `${candidate.tag} is unsigned (it has no ${SIGNATURE_FILE})`,
       );
     }
     const manifestFile = await getFile(
@@ -452,7 +443,7 @@ export async function findUpdate(context: UpdateContext): Promise<Found | null> 
     if (signatureFile == null) {
       throw new UpdateRefusal(
         "unsigned",
-        `${candidate.tag} is unsigned (it has no manifest.json.sig)`,
+        `${candidate.tag} is unsigned (it has no ${SIGNATURE_FILE})`,
       );
     }
     // Steps 3 and 4.

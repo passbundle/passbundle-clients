@@ -76,6 +76,9 @@ export type BrowserFido2Message = { sessionId: string } & (
       cipherIds: string[];
       userVerification: boolean;
       fallbackSupported: boolean;
+      // Keykeeper: the person confirms it's them once the passkey is picked (DESIGN.md, "Asking
+      // again before a passkey sign-in (D38)").
+      askAgain?: boolean;
     }
   | {
       type: typeof BrowserFido2MessageTypes.PickCredentialResponse;
@@ -179,6 +182,10 @@ export class BrowserFido2UserInterfaceSession implements Fido2UserInterfaceSessi
   }
 
   private closed = false;
+  // Keykeeper: the vault was locked when the request came and was unlocked in this window, which
+  // is the check asking again would make (DESIGN.md, "Asking again before a passkey sign-in
+  // (D38)").
+  private unlockedHere = false;
   private messages$ = (BrowserApi.messageListener$() as Observable<BrowserFido2Message>).pipe(
     filter((msg) => msg.sessionId === this.sessionId),
   );
@@ -243,13 +250,20 @@ export class BrowserFido2UserInterfaceSession implements Fido2UserInterfaceSessi
     userVerification,
     assumeUserPresence,
     masterPasswordRepromptRequired,
+    askAgain,
   }: PickCredentialParams): Promise<{ cipherId: string; userVerified: boolean }> {
+    // Keykeeper: where a setting asks again, unlocking the vault in this window for this request
+    // was the check, so the window doesn't ask twice; otherwise it asks once the passkey is picked,
+    // even for the one passkey a page's own menu offered.
+    const verifiedByUnlocking = askAgain === true && this.unlockedHere;
+    const ask = askAgain === true && !verifiedByUnlocking;
+
     // NOTE: For now, we are defaulting to a userVerified status of `true` when the request
     // is for a conditionally mediated authentication. This will allow for mediated conditional
     // authentication to function without requiring user interaction. This is a product
     // decision, rather than a decision based on the expected technical specifications.
-    if (assumeUserPresence && cipherIds.length === 1 && !masterPasswordRepromptRequired) {
-      return { cipherId: cipherIds[0], userVerified: userVerification };
+    if (assumeUserPresence && cipherIds.length === 1 && !masterPasswordRepromptRequired && !ask) {
+      return { cipherId: cipherIds[0], userVerified: userVerification || verifiedByUnlocking };
     }
 
     const data: BrowserFido2Message = {
@@ -258,12 +272,16 @@ export class BrowserFido2UserInterfaceSession implements Fido2UserInterfaceSessi
       sessionId: this.sessionId,
       userVerification,
       fallbackSupported: this.fallbackSupported,
+      askAgain: ask,
     };
 
     await this.send(data);
     const response = await this.receive(BrowserFido2MessageTypes.PickCredentialResponse);
 
-    return { cipherId: response.cipherId, userVerified: response.userVerified };
+    return {
+      cipherId: response.cipherId,
+      userVerified: response.userVerified || verifiedByUnlocking,
+    };
   }
 
   async confirmNewCredential({
@@ -305,6 +323,8 @@ export class BrowserFido2UserInterfaceSession implements Fido2UserInterfaceSessi
   async ensureUnlockedVault(): Promise<void> {
     if ((await this.authService.getAuthStatus()) !== AuthenticationStatus.Unlocked) {
       await this.connect();
+      // Keykeeper: connected means the window unlocked it for this request.
+      this.unlockedHere = true;
     }
   }
 

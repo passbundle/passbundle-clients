@@ -63,6 +63,20 @@ export type KeykeeperPlanEnforced = {
    * adds it). Absent or false: there's no button.
    */
   canPay: boolean;
+  /**
+   * When only an organization's own owners can open its shared items if it
+   * isn't paid for: 30 days after it stops being in effect (DESIGN.md, "What
+   * happens when payment stops"). The server says it to whoever manages the
+   * plan while it has an end, and to everyone once it has ended. Null where
+   * it doesn't: then the words leave it out.
+   */
+  ownersOnlyFrom: string | null;
+  /**
+   * Whether the person asking can open the organization's shared items now:
+   * false only once only its own owners can, for someone who isn't one. True
+   * where the server doesn't say.
+   */
+  sharedItemsOpen: boolean;
 };
 
 export type KeykeeperPlan = KeykeeperPlanNotEnforced | KeykeeperPlanEnforced;
@@ -124,6 +138,8 @@ export function keykeeperPlanFrom(value: unknown): KeykeeperPlan {
     coveredBy: coveredByOrNull(v.coveredBy),
     canManage: v.canManage === true,
     canPay: v.canPay === true,
+    ownersOnlyFrom: dateOrNull(v.ownersOnlyFrom),
+    sharedItemsOpen: v.sharedItemsOpen !== false,
   };
 }
 

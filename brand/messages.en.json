@@ -2127,6 +2127,52 @@
   "keykeeperPlanPoolEnded": {
     "message": "Your clients' plan has ended, so nothing new can be added to them. Everything in them can still be opened, changed, exported, and deleted."
   },
+  "keykeeperPlanOrganizationEndedOwnersOnlyFrom": {
+    "message": "This organization's plan has ended, so nothing new can be added. From $DATE$, only its owners can open its shared items until it's paid for. Nothing is deleted, and its owners can always export it.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 15, 2026"
+      }
+    }
+  },
+  "keykeeperPlanOrganizationOwnersOnly": {
+    "message": "This organization's plan has ended, so only its owners can open its shared items until it's paid for. Nothing is deleted, and its owners can always export it."
+  },
+  "keykeeperPlanClientEndedOwnersOnlyFrom": {
+    "message": "The plan that covers this organization has ended, so nothing new can be added. From $DATE$, only its own owners can open its shared items until $MSP$ pays. Nothing is deleted, and its own owners can always export it.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 15, 2026"
+      },
+      "msp": {
+        "content": "$2",
+        "example": "Contoso IT"
+      }
+    }
+  },
+  "keykeeperPlanClientOwnersOnly": {
+    "message": "The plan that covers this organization has ended, so only its own owners can open its shared items until $MSP$ pays. Nothing is deleted, and its own owners can always export it.",
+    "placeholders": {
+      "msp": {
+        "content": "$1",
+        "example": "Contoso IT"
+      }
+    }
+  },
+  "keykeeperPlanPoolEndedOwnersOnlyFrom": {
+    "message": "Your clients' plan has ended, so nothing new can be added to them. From $DATE$, only each client's own owners can open its shared items, and your staff can't, until you pay. Nothing is deleted.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 15, 2026"
+      }
+    }
+  },
+  "keykeeperPlanPoolOwnersOnly": {
+    "message": "Your clients' plan has ended, so only each client's own owners can open its shared items until you pay. Your staff can't. Nothing is deleted."
+  },
   "keykeeperPlanPay": {
     "message": "Set up payment"
   },
@@ -2328,6 +2374,170 @@
       "name": {
         "content": "$1",
         "example": "Contoso IT"
+      }
+    }
+  },
+  "keykeeperPlanBannerEndedOwnersOnlyFrom": {
+    "message": "The plan for $NAME$ has ended, so nothing new can be added to it. From $DATE$, only its owners can open its shared items until it's paid for. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      }
+    }
+  },
+  "keykeeperPlanBannerOwnersOnlyYou": {
+    "message": "The plan for $NAME$ has ended, so only its owners can open its shared items until it's paid for. Nothing is deleted, and you can export everything.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperPlanBannerOwnersOnly": {
+    "message": "The plan for $NAME$ has ended, so only its owners can open its shared items until it's paid for. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperPlanBannerClientEndedOwnersOnlyFrom": {
+    "message": "The plan that covers $NAME$ has ended, so nothing new can be added to it. From $DATE$, only its own owners can open its shared items until $MSP$ pays. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      },
+      "msp": {
+        "content": "$3",
+        "example": "Contoso IT"
+      }
+    }
+  },
+  "keykeeperPlanBannerClientOwnersOnlyYou": {
+    "message": "The plan that covers $NAME$ has ended, so only its own owners can open its shared items until $MSP$ pays. Nothing is deleted, and you can export everything.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "msp": {
+        "content": "$2",
+        "example": "Contoso IT"
+      }
+    }
+  },
+  "keykeeperPlanBannerClientOwnersOnly": {
+    "message": "The plan that covers $NAME$ has ended, so only its own owners can open its shared items until $MSP$ pays. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "msp": {
+        "content": "$2",
+        "example": "Contoso IT"
+      }
+    }
+  },
+  "keykeeperPlanBannerPoolEndedOwnersOnlyFrom": {
+    "message": "The plan for $NAME$ has ended, so nothing new can be added to your clients. From $DATE$, only each client's own owners can open its shared items, and your staff can't, until you pay. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      }
+    }
+  },
+  "keykeeperPlanBannerPoolOwnersOnly": {
+    "message": "The plan for $NAME$ has ended, so only each client's own owners can open its shared items until you pay. Your staff can't, you included. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperPlanBannerTrialOrganizationOwnersOnly": {
+    "message": "The trial for $NAME$ ends on $DATE$. If it isn't paid for by then, nothing new can be added to it, and from $OWNERSONLY$ only its owners can open its shared items until it is. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      },
+      "ownersonly": {
+        "content": "$3",
+        "example": "January 14, 2027"
+      }
+    }
+  },
+  "keykeeperPlanBannerFreeOrganizationOwnersOnly": {
+    "message": "$NAME$ is free until $DATE$. If it isn't paid for by then, nothing new can be added to it, and from $OWNERSONLY$ only its owners can open its shared items until it is. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      },
+      "ownersonly": {
+        "content": "$3",
+        "example": "January 14, 2027"
+      }
+    }
+  },
+  "keykeeperPlanBannerTrialPoolOwnersOnly": {
+    "message": "The trial for $NAME$ ends on $DATE$. If it isn't paid for by then, nothing new can be added to your clients, and from $OWNERSONLY$ only each client's own owners can open its shared items until it is. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      },
+      "ownersonly": {
+        "content": "$3",
+        "example": "January 14, 2027"
+      }
+    }
+  },
+  "keykeeperPlanBannerFreePoolOwnersOnly": {
+    "message": "$NAME$ is free until $DATE$. If it isn't paid for by then, nothing new can be added to your clients, and from $OWNERSONLY$ only each client's own owners can open its shared items until it is. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      },
+      "ownersonly": {
+        "content": "$3",
+        "example": "January 14, 2027"
       }
     }
   },
@@ -2972,5 +3182,35 @@
   },
   "keykeeperMspOwnCleared": {
     "message": "No client is your own company now"
+  },
+  "keykeeperPasskeyAskAgainTitle": {
+    "message": "Confirm it's you"
+  },
+  "keykeeperPasskeyAskAgainBody": {
+    "message": "Confirm it's you before signing in with a passkey on this site."
+  },
+  "keykeeperPasskeyAskAgainOffEvent": {
+    "message": "Stopped asking again before a passkey sign-in."
+  },
+  "keykeeperPasskeyAskAgainEverySiteEvent": {
+    "message": "Turned on asking again before a passkey sign-in, on every site."
+  },
+  "keykeeperPasskeyAskAgainChosenSitesEvent": {
+    "message": "Turned on asking again before a passkey sign-in, on chosen sites."
+  },
+  "keykeeperPasskeyAskAgainPolicy": {
+    "message": "Ask again before a passkey sign-in"
+  },
+  "keykeeperPasskeyAskAgainPolicyDesc": {
+    "message": "Before signing in with a passkey, people confirm it's them with their master password, a PIN, or biometrics, on every site or on the sites you name. Otherwise an unlocked vault is enough."
+  },
+  "keykeeperPasskeysTab": {
+    "message": "Passkeys"
+  },
+  "keykeeperConfirmOwnPasskeyAskAgain": {
+    "message": "Confirm it's you to change when you're asked again before signing in with a passkey."
+  },
+  "keykeeperConfirmOrgPasskeyAskAgain": {
+    "message": "Confirm it's you to change when this organization's people are asked again before signing in with a passkey."
   }
 }

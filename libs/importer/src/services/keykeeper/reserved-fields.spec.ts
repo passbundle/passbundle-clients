@@ -337,6 +337,52 @@ describe("Keykeeper: imports never plant our own fields", () => {
       ]);
       expect(readFillRules(cipher)).toEqual([JSON.parse(PLANTED_RULE)]);
     });
+
+    it("brings back a picked icon hidden, once, and in its own form, and nothing else under its name", async () => {
+      const symbol = '{ "tone": "emerald", "symbol": "bank", "v": 1, "extra": 1 }';
+      const cipher = await parse(
+        bitwardenExport([
+          { name: "keykeeper.icon", value: symbol, type: FieldType.Hidden },
+          // A second is never ours.
+          {
+            name: "keykeeper.icon",
+            value: '{"v":1,"symbol":"key","tone":"gold"}',
+            type: FieldType.Hidden,
+          },
+        ]),
+      );
+      expect(cipher.fields.map((f: FieldView) => [f.name, f.value])).toEqual([
+        ["keykeeper.icon", '{"v":1,"symbol":"bank","tone":"emerald"}'],
+        ["Imported keykeeper.icon", '{"v":1,"symbol":"key","tone":"gold"}'],
+      ]);
+      // Shown as text, or not one of its two forms: never ours.
+      for (const field of [
+        { name: "keykeeper.icon", value: symbol, type: FieldType.Text },
+        { name: "keykeeper.icon", value: '{"v":1,"png":"AAAA"}', type: FieldType.Hidden },
+        {
+          name: "keykeeper.icon",
+          value: '{"v":2,"symbol":"bank","tone":"emerald"}',
+          type: FieldType.Hidden,
+        },
+      ]) {
+        const other = await parse(bitwardenExport([field]));
+        expect(other.fields[0].name).toBe("Imported keykeeper.icon");
+      }
+    });
+  });
+
+  it("never brings in a picked icon from anywhere else", async () => {
+    const result = await ownImporter().parse(
+      bitwardenExport([
+        {
+          name: "keykeeper.icon",
+          value: '{"v":1,"symbol":"bank","tone":"emerald"}',
+          type: FieldType.Hidden,
+        },
+      ]),
+    );
+    guardReservedFields(result, "other");
+    expect(result.ciphers[0].fields[0].name).toBe("Imported keykeeper.icon");
   });
 
   it("leaves everything else alone", async () => {

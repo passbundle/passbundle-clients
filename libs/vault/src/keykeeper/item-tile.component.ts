@@ -9,38 +9,77 @@ import {
   signal,
 } from "@angular/core";
 import { toObservable } from "@angular/core/rxjs-interop";
-import { combineLatest, distinctUntilChanged, map, startWith, tap } from "rxjs";
+import { combineLatest, distinctUntilChanged, map, Observable, of, startWith, tap } from "rxjs";
 
 import { DomainSettingsService } from "@bitwarden/common/autofill/services/domain-settings.service";
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
+import { CipherType } from "@bitwarden/common/vault/enums";
 import { buildCipherIcon } from "@bitwarden/common/vault/icon/build-cipher-icon";
 import {
   categoryOfItem,
   isServerFallbackIcon,
+  KeykeeperCategoryLook,
   tileLetter,
 } from "@bitwarden/common/vault/keykeeper/categories";
+import {
+  PickedIcon,
+  pickedIconOf,
+  pickedPictureSource,
+  pickedSymbolLook,
+} from "@bitwarden/common/vault/keykeeper/picked-icons";
 import {
   CipherViewLike,
   CipherViewLikeUtils,
 } from "@bitwarden/common/vault/utils/cipher-view-like-utils";
 
 import { KeykeeperCategoryTileComponent } from "./category-tile.component";
+import { KeykeeperPickedIconsService } from "./picked-icons.service";
+
+/** A login's picked icon, as the tile draws it: a symbol's look, or a picture's address. */
+type PickedTile =
+  { look: KeykeeperCategoryLook; picture?: undefined } | { picture: string; look?: undefined };
 
 /**
  * Keykeeper: an item's tile in lists and at the top of its page (DESIGN.md,
  * "The look"). A login shows its site's icon on a white tile when the server
  * has one, otherwise its first letter on a tint of the login color, so a list
  * is never a column of identical keys. Everything else, and items made from a
- * template with its own color, shows its category's flat tile. Decorative:
- * the item's name is always beside it.
+ * template with its own color, shows its category's flat tile. A login's
+ * picked icon (picked-icons.ts) wins over all of that: a symbol as a flat
+ * tile in its tone, or a picture on the white tile. Decorative: the item's
+ * name is always beside it.
  */
 @Component({
   selector: "vault-keykeeper-item-tile",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AsyncPipe, KeykeeperCategoryTileComponent],
   template: `
+    @let picked = picked$ | async;
     @let image = image$ | async;
-    @if (category() === "login" && (letter() || image)) {
+    @if (picked?.look) {
+      <vault-keykeeper-category-tile
+        [look]="picked.look"
+        [size]="size()"
+        [attr.data-tile]="'picked-symbol'"
+      />
+    } @else if (picked?.picture) {
+      <span
+        data-site
+        [attr.data-hero]="hero() || null"
+        [style.width.px]="size()"
+        [style.height.px]="size()"
+        [style.border-radius.px]="radius()"
+        [attr.data-tile]="'picked-picture'"
+        aria-hidden="true"
+      >
+        <img
+          [src]="picked.picture"
+          alt=""
+          [style.width.px]="imageSize()"
+          [style.height.px]="imageSize()"
+        />
+      </span>
+    } @else if (category() === "login" && (letter() || image)) {
       <span
         data-site
         [attr.data-hero]="hero() || null"
@@ -94,7 +133,8 @@ import { KeykeeperCategoryTileComponent } from "./category-tile.component";
       font-weight: 700;
       line-height: 1;
     }
-    [data-site][data-tile="site-icon"] {
+    [data-site][data-tile="site-icon"],
+    [data-site][data-tile="picked-picture"] {
       background: var(--pb-site-bg, #ffffff);
       border-color: var(--pb-site-edge, #dce5e1);
     }
@@ -110,7 +150,8 @@ import { KeykeeperCategoryTileComponent } from "./category-tile.component";
       border-color: var(--pb-letter-bg, #1c2a4a);
       color: var(--pb-letter, #9db4f2);
     }
-    :host-context(.theme_dark) [data-site][data-tile="site-icon"] {
+    :host-context(.theme_dark) [data-site][data-tile="site-icon"],
+    :host-context(.theme_dark) [data-site][data-tile="picked-picture"] {
       background: var(--pb-site-bg, #f2f4f7);
       border-color: var(--pb-site-bg, #f2f4f7);
     }
@@ -126,6 +167,8 @@ import { KeykeeperCategoryTileComponent } from "./category-tile.component";
 export class KeykeeperItemTileComponent {
   private readonly environmentService = inject(EnvironmentService);
   private readonly domainSettingsService = inject(DomainSettingsService);
+  /** Each login's picked icon by its id, for list views, which have no fields. */
+  private readonly pickedIcons = inject(KeykeeperPickedIconsService, { optional: true });
 
   readonly cipher = input.required<CipherViewLike>();
   /** The big tile at the top of an item's page, instead of a list's. */
@@ -166,6 +209,35 @@ export class KeykeeperItemTileComponent {
   protected onImageLoad(img: HTMLImageElement) {
     this.imageLoaded.set(!isServerFallbackIcon(img.naturalWidth, img.naturalHeight));
   }
+
+  /**
+   * A login's picked icon: from its own fields where it has them (an item's
+   * page, reports), else from the account's decrypted items by its id (a
+   * list's list views). Nothing is fetched for it.
+   */
+  protected readonly picked$: Observable<PickedTile | null> = combineLatest([
+    toObservable(this.cipher),
+    this.pickedIcons?.icons$ ?? of(new Map<string, PickedIcon>()),
+  ]).pipe(
+    map(([cipher, icons]): PickedIcon | undefined => {
+      if (CipherViewLikeUtils.getType(cipher) !== CipherType.Login) {
+        return undefined;
+      }
+      if (!CipherViewLikeUtils.isCipherListView(cipher)) {
+        return pickedIconOf(cipher);
+      }
+      return cipher.id ? icons.get(cipher.id) : undefined;
+    }),
+    map((icon): PickedTile | null => {
+      if (icon == null) {
+        return null;
+      }
+      return "png" in icon
+        ? { picture: pickedPictureSource(icon) }
+        : { look: pickedSymbolLook(icon) };
+    }),
+    distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+  );
 
   /** The site's icon from the server's icon service, when favicons are on. */
   protected readonly image$ = combineLatest([

@@ -50,6 +50,14 @@ export interface PickCredentialParams {
    * Identifies whether a cipher requires a master password reprompt when getting a credential.
    */
   masterPasswordRepromptRequired?: boolean;
+
+  /**
+   * Keykeeper: the person's setting or an organization's asks again before a passkey sign-in on
+   * this site, whatever the site asked for: the user interface has the person confirm it's them
+   * (the check unlocking uses) and answers verified only then (DESIGN.md, "Asking again before a
+   * passkey sign-in (D38)").
+   */
+  askAgain?: boolean;
 }
 
 /**

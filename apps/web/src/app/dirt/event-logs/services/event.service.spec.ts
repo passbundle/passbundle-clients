@@ -573,4 +573,18 @@ describe("EventService assisted password change events", () => {
       "keykeeperBrowserAutofillOffAndImportEvent:",
     );
   });
+
+  it("says whether the organization asks again before a passkey sign-in, and where", async () => {
+    const said = async (type: EventType) =>
+      (await sut.getEventInfo({ type } as EventResponse)).humanReadableMessage;
+    expect(await said(EventType.Keykeeper_PasskeyAskAgainOff)).toBe(
+      "keykeeperPasskeyAskAgainOffEvent:",
+    );
+    expect(await said(EventType.Keykeeper_PasskeyAskAgainEverySite)).toBe(
+      "keykeeperPasskeyAskAgainEverySiteEvent:",
+    );
+    expect(await said(EventType.Keykeeper_PasskeyAskAgainChosenSites)).toBe(
+      "keykeeperPasskeyAskAgainChosenSitesEvent:",
+    );
+  });
 });

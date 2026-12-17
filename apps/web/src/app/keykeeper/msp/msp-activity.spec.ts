@@ -278,6 +278,18 @@ describe("MSP activity sentences", () => {
       "ana@northwind.test left the browsers' card and address autofill as they are in Acme Dental",
     ],
     [
+      { event: "client_passkey_ask_again_set", detail: "off" },
+      "ana@northwind.test stopped asking Acme Dental's people again before a passkey sign-in",
+    ],
+    [
+      { event: "client_passkey_ask_again_set", detail: "everySite" },
+      "ana@northwind.test had Acme Dental's people asked again before a passkey sign-in on every site",
+    ],
+    [
+      { event: "client_passkey_ask_again_set", detail: "chosenSites" },
+      "ana@northwind.test had Acme Dental's people asked again before a passkey sign-in on chosen sites",
+    ],
+    [
       { event: "client_member_health_set", detail: "off" },
       "ana@northwind.test turned off Members' own passwords in Acme Dental",
     ],

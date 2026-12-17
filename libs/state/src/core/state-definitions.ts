@@ -345,6 +345,12 @@ export const KEYKEEPER_PLAN_DISK = new StateDefinition("keykeeperPlan", "disk", 
   web: "disk-local",
 });
 /**
+ * Whether someone asks again before a passkey sign-in, as their last sync told it, per account
+ * (DESIGN.md, "Asking again before a passkey sign-in (D38)"): their chosen sites stay encrypted
+ * with their account's key here, as on the server.
+ */
+export const KEYKEEPER_PASSKEYS_DISK = new StateDefinition("keykeeperPasskeys", "disk");
+/**
  * Whether this unlock already tried to enroll someone in their organizations'
  * account recovery (DESIGN.md, "Enrolling at unlock"), per account.
  */

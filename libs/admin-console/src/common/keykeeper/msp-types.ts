@@ -629,6 +629,14 @@ export type OrgMemberHealthSetting = {
  */
 export const KEYKEEPER_BROWSER_AUTOFILL_OFF_POLICY = 1003;
 
+/**
+ * The type number of the MSP default "Ask again before a passkey sign-in", which isn't an upstream
+ * policy either: on, a client's people confirm it's them before signing in with a passkey, with
+ * one option, `{ sites: [...] }`, the sites it covers (none: every site). See DESIGN.md, "Asking
+ * again before a passkey sign-in (D38)".
+ */
+export const KEYKEEPER_PASSKEY_ASK_AGAIN_POLICY = 1004;
+
 /** Someone two-step login for admins covers who hasn't set up a method that counts. */
 export type TwoStepNotSetUp = {
   /** Their membership, in an organization's list. */

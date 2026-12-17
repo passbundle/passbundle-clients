@@ -2969,5 +2969,35 @@
   },
   "keykeeperMspOwnCleared": {
     "message": "No client is your own company now"
+  },
+  "keykeeperPasskeyAskAgainTitle": {
+    "message": "Confirm it's you"
+  },
+  "keykeeperPasskeyAskAgainBody": {
+    "message": "Confirm it's you before signing in with a passkey on this site."
+  },
+  "keykeeperPasskeyAskAgainOffEvent": {
+    "message": "Stopped asking again before a passkey sign-in."
+  },
+  "keykeeperPasskeyAskAgainEverySiteEvent": {
+    "message": "Turned on asking again before a passkey sign-in, on every site."
+  },
+  "keykeeperPasskeyAskAgainChosenSitesEvent": {
+    "message": "Turned on asking again before a passkey sign-in, on chosen sites."
+  },
+  "keykeeperPasskeyAskAgainPolicy": {
+    "message": "Ask again before a passkey sign-in"
+  },
+  "keykeeperPasskeyAskAgainPolicyDesc": {
+    "message": "Before signing in with a passkey, people confirm it's them with their master password, a PIN, or biometrics, on every site or on the sites you name. Otherwise an unlocked vault is enough."
+  },
+  "keykeeperPasskeysTab": {
+    "message": "Passkeys"
+  },
+  "keykeeperConfirmOwnPasskeyAskAgain": {
+    "message": "Confirm it's you to change when you're asked again before signing in with a passkey."
+  },
+  "keykeeperConfirmOrgPasskeyAskAgain": {
+    "message": "Confirm it's you to change when this organization's people are asked again before signing in with a passkey."
   }
 }

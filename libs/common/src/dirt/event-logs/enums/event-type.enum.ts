@@ -169,6 +169,12 @@ export enum EventType {
   Keykeeper_BrowserAutofillUnchanged = 1682,
   Keykeeper_BrowserAutofillOff = 1683,
   Keykeeper_BrowserAutofillOffAndImport = 1684,
+  // Keykeeper: the organization stopped asking its people again before a passkey sign-in, or asks
+  // on every site, or on the sites it chose. See DESIGN.md, "Asking again before a passkey sign-in
+  // (D38)".
+  Keykeeper_PasskeyAskAgainOff = 1685,
+  Keykeeper_PasskeyAskAgainEverySite = 1686,
+  Keykeeper_PasskeyAskAgainChosenSites = 1687,
 
   Policy_Updated = 1700,
 

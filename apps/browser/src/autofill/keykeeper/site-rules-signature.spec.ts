@@ -1,258 +1,260 @@
 /**
  * @jest-environment node
  */
-// Node's environment, not jsdom's: node-forge's Ed25519 tells bytes apart by
-// `instanceof ArrayBuffer`, which jsdom's second set of globals breaks. The
-// extension has one set, as here.
-import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
-
-import * as forge from "node-forge";
-
+// Keykeeper: a site rules feed's signature (site-rules-signature.ts): an
+// operator's feed with its key, and PassBundle's with a signing key a root
+// certified, against the meta repo's vectors (docs/vectors/signed-releases-v2.json,
+// this folder's copy) and feeds these tests sign with the vectors' fixed test
+// keys, with Node's own crypto (OpenSSL), independently of noble.
 import {
-  feedSignatureChecks,
-  signatureBytes,
-  SITE_RULES_PREFIX,
-  strictKey,
-  verifyStrict,
-} from "./site-rules-signature";
-import vectors from "./site-rules-v1.vectors.json";
+  createHash,
+  createPrivateKey,
+  PrivateKeyInput,
+  sign,
+  SignKeyObjectInput,
+  webcrypto,
+} from "node:crypto";
 
-const fromHex = (hex: string) => new Uint8Array(Buffer.from(hex, "hex"));
-const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+import v2 from "./signed-releases-v2.vectors.json";
+import { feedSignatureChecks, type FeedTrust, operatorKey } from "./site-rules-signature";
 
-/** An Ed25519 key from a 32-byte seed, with Node's crypto (OpenSSL), independent of node-forge. */
-function keyFrom(seed: Uint8Array) {
-  const privateKey = createPrivateKey({
-    key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(seed)]),
+type TestKey = keyof typeof v2.keys;
+
+const subtle = webcrypto.subtle as unknown as SubtleCrypto;
+const utf8 = (text: string) => new TextEncoder().encode(text);
+const LABEL = Buffer.from("COMPSIG-MLDSA87-ECDSA-P384-SHA512");
+const SITE_RULES = "PassBundle site rules v2";
+const SIGNING_KEY = "PassBundle signing key v1";
+const NOW = Date.parse("2026-12-15T12:00:00Z");
+const ROOTS: FeedTrust = { kind: "passbundle", roots: [v2.keys.root.publicKey] };
+
+/** A composite signature in base64 with one of the vectors' keys, by Node's crypto. */
+function signWith(name: TestKey, ctx: string, message: Uint8Array): string {
+  const k = v2.keys[name];
+  const mlDsa = createPrivateKey({
+    key: Buffer.from(k.mldsaSeed, "hex"),
+    format: "raw-seed",
+    asymmetricKeyType: "ml-dsa-87",
+  } as unknown as PrivateKeyInput);
+  const ecdsa = createPrivateKey({
+    key: Buffer.concat([
+      Buffer.from("303e0201010430", "hex"),
+      Buffer.from(k.ecdsaPrivate, "hex"),
+      Buffer.from("a00706052b81040022", "hex"),
+    ]),
     format: "der",
-    type: "pkcs8",
+    type: "sec1",
   });
-  const publicKey = new Uint8Array(
-    createPublicKey(privateKey).export({ format: "der", type: "spki" }).subarray(-32),
-  );
+  const ctxBytes = Buffer.from(ctx);
+  const m = Buffer.concat([
+    Buffer.from("CompositeAlgorithmSignatures2025"),
+    LABEL,
+    Buffer.from([ctxBytes.length]),
+    ctxBytes,
+    createHash("sha512").update(message).digest(),
+  ]);
+  return Buffer.concat([
+    sign(null, m, { key: mlDsa, context: LABEL } as unknown as SignKeyObjectInput),
+    sign("sha384", m, { key: ecdsa, dsaEncoding: "der" }),
+  ]).toString("base64");
+}
+
+/** A root's `signingKey` block for a feed's manifest. */
+function certify(root: TestKey, key: TestKey, start: string, end: string, ctx = SIGNING_KEY) {
+  const keyBytes = Buffer.from(v2.keys[key].publicKey, "base64");
+  const message = Buffer.concat([
+    keyBytes,
+    Buffer.from([0]),
+    Buffer.from(start),
+    Buffer.from([0]),
+    Buffer.from(end),
+  ]);
+  return { key: v2.keys[key].publicKey, start, end, signature: signWith(root, ctx, message) };
+}
+
+/** A feed's manifest and its .csig, as tools/site-rules/sign.mjs writes them. */
+function feed({
+  signer = "test" as TestKey,
+  issued = "2026-12-14T00:00:00Z",
+  // null for none (undefined takes this default).
+  signingKey = certify("root", "test", "2026-12-01T00:00:00Z", "2027-03-01T00:00:00Z") as Record<
+    string,
+    unknown
+  > | null,
+} = {}) {
+  const sha = "a".repeat(64);
+  const manifest = JSON.stringify({
+    maps: { forms: { v1: { filename: `forms-${sha.slice(0, 16)}.json`, cid: sha, sha256: sha } } },
+    passbundle: { sequence: 1, issued, expires: "2026-12-28T00:00:00Z", signingKey },
+  });
   return {
-    publicKey,
-    sign: (message: Uint8Array) => new Uint8Array(sign(null, Buffer.from(message), privateKey)),
+    manifest: utf8(manifest),
+    signature: `${signWith(signer, SITE_RULES, utf8(manifest))}\n`,
   };
 }
 
-// Edwards25519 in plain BigInt, to check the small-order list is what it says.
-// (BigInt(...) rather than literals: the spec build targets ES2017.)
-const N = (n: number) => BigInt(n);
-const P = (N(1) << N(255)) - N(19);
-const D = (((-N(121665) * modPow(N(121666), P - N(2))) % P) + P) % P;
-const SQRT_M1 = modPow(N(2), (P - N(1)) / N(4));
-function mod(a: bigint) {
-  return ((a % P) + P) % P;
-}
-function modPow(b: bigint, e: bigint): bigint {
-  let r = N(1);
-  b = ((b % P) + P) % P;
-  while (e > N(0)) {
-    if (e & N(1)) {
-      r = (r * b) % P;
-    }
-    b = (b * b) % P;
-    e >>= N(1);
-  }
-  return r;
-}
-type Point = [bigint, bigint];
-function decode(bytes: Uint8Array): Point | null {
-  const sign = bytes[31] >> 7;
-  const copy = Uint8Array.from(bytes);
-  copy[31] &= 0x7f;
-  const y = BigInt(`0x${hex(copy.reverse())}`);
-  if (y >= P) {
-    return null;
-  }
-  const u = mod(y * y - N(1));
-  const v = mod(D * y * y + N(1));
-  const x2 = mod(u * modPow(v, P - N(2)));
-  let x = modPow(x2, (P + N(3)) / N(8));
-  if (mod(x * x - x2) !== N(0)) {
-    x = mod(x * SQRT_M1);
-  }
-  if (mod(x * x - x2) !== N(0)) {
-    return null;
-  }
-  if (Number(x & N(1)) !== sign) {
-    x = mod(-x);
-  }
-  return [x, y];
-}
-function add([x1, y1]: Point, [x2, y2]: Point): Point {
-  const t = mod(D * x1 * x2 * y1 * y2);
-  return [
-    mod((x1 * y2 + x2 * y1) * modPow(N(1) + t, P - N(2))),
-    mod((y1 * y2 + x1 * x2) * modPow(N(1) - t, P - N(2))),
-  ];
-}
-function timesEight(p: Point): Point {
-  let q = p;
-  for (let i = 0; i < 3; i++) {
-    q = add(q, q);
-  }
-  return q;
-}
-const BASE_Y = mod(N(4) * modPow(N(5), P - N(2)));
-function times(k: bigint, p: Point): Point {
-  let result: Point = [N(0), N(1)];
-  let addend = p;
-  while (k > N(0)) {
-    if (k & N(1)) {
-      result = add(result, addend);
-    }
-    addend = add(addend, addend);
-    k >>= N(1);
-  }
-  return result;
-}
-function encode([x, y]: Point): Uint8Array {
-  const bytes = fromHex(y.toString(16).padStart(64, "0")).reverse();
-  bytes[31] |= Number(x & N(1)) << 7;
-  return bytes;
-}
-const L = (N(1) << N(252)) + BigInt("27742317777372353535851937790883648493");
-const fromLE = (bytes: Uint8Array) => BigInt(`0x${hex(Uint8Array.from(bytes).reverse())}`);
+const checks = (f: { manifest: Uint8Array; signature: string }, trust: FeedTrust, now = NOW) =>
+  feedSignatureChecks(f.manifest, f.signature, trust, now, subtle);
 
-describe("site rules signatures", () => {
-  // RFC 8032, section 7.1, TEST 1 and TEST 2.
-  it("takes RFC 8032's test signatures", () => {
-    expect(
-      verifyStrict(
-        new Uint8Array(),
-        fromHex(
-          "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+describe("an operator's feed, with its server's key", () => {
+  const operator = (name: TestKey): FeedTrust => ({
+    kind: "operator",
+    key: v2.keys[name].publicKey,
+  });
+
+  it("takes the vectors' feed signed for the feed, and no other use's", async () => {
+    for (const s of v2.signed) {
+      expect(
+        await feedSignatureChecks(utf8(s.manifest), s.signature, operator("test"), NOW, subtle),
+      ).toBe(s.use === "siteRules");
+    }
+  });
+
+  it("refuses every change to the feed's vector", async () => {
+    const refused = v2.refused.filter((r) => r.use === "siteRules");
+    expect(refused.length).toBeGreaterThanOrEqual(17);
+    for (const r of refused) {
+      expect(
+        await feedSignatureChecks(
+          utf8(r.manifest),
+          r.signature,
+          operator(r.key as TestKey),
+          NOW,
+          subtle,
         ),
-        fromHex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"),
-      ),
-    ).toBe(true);
+      ).toBe(false);
+    }
+  });
+
+  it("takes only the key its server names", async () => {
+    expect(await checks(feed(), operator("test"))).toBe(true);
+    expect(await checks(feed(), operator("other"))).toBe(false);
+    expect(await checks(feed(), { kind: "operator", key: "not a key" })).toBe(false);
+  });
+
+  it("reads a key only as a composite public key in base64", () => {
+    expect(operatorKey(v2.keys.test.publicKey)).toBe(v2.keys.test.publicKey);
+    for (const bad of [
+      "8bb04e1c1b83dddf311f5bcddf7c50ede3c0802f47ec796e2a131cf41298d9f3",
+      ` ${v2.keys.test.publicKey}`,
+      v2.keys.test.publicKey.slice(4),
+      "",
+      null,
+      42,
+    ]) {
+      expect(operatorKey(bad)).toBeNull();
+    }
+  });
+});
+
+describe("PassBundle's feed, with a signing key a root certified", () => {
+  it("takes a feed signed by a signing key the root certified, within its dates", async () => {
+    expect(await checks(feed(), ROOTS)).toBe(true);
+    // At its start and its end, both included.
+    expect(await checks(feed(), ROOTS, Date.parse("2026-12-01T00:00:00Z"))).toBe(true);
     expect(
-      verifyStrict(
-        fromHex("72"),
-        fromHex(
-          "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
-        ),
-        fromHex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"),
+      await checks(
+        feed({ issued: "2027-03-01T00:00:00Z" }),
+        ROOTS,
+        Date.parse("2027-03-01T00:00:00Z"),
       ),
     ).toBe(true);
   });
 
-  it("takes signatures Node's crypto makes, and refuses each with a changed byte", () => {
-    for (let i = 0; i < 16; i++) {
-      const key = keyFrom(Uint8Array.from({ length: 32 }, (_, j) => (i * 31 + j * 7) & 0xff));
-      const message = new TextEncoder().encode(`message ${i}`);
-      const signature = key.sign(message);
-      expect(verifyStrict(message, signature, key.publicKey)).toBe(true);
-      const changed = Uint8Array.from(signature);
-      changed[i * 4] ^= 0x10;
-      expect(verifyStrict(message, changed, key.publicKey)).toBe(false);
-      const other = Uint8Array.from(message);
-      other[0] ^= 1;
-      expect(verifyStrict(other, signature, key.publicKey)).toBe(false);
-    }
+  it("refuses it once the signing key's dates are over, or before they start, by the clock", async () => {
+    expect(await checks(feed(), ROOTS, Date.parse("2027-03-01T00:00:01Z"))).toBe(false);
+    expect(await checks(feed(), ROOTS, Date.parse("2026-11-30T23:59:59Z"))).toBe(false);
   });
 
-  it("lists exactly the small-order points: eight times each is the neutral point", () => {
-    const smallOrder = [
-      "0000000000000000000000000000000000000000000000000000000000000000",
-      "0100000000000000000000000000000000000000000000000000000000000000",
-      "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
-      "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
-      "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
-    ];
-    for (const y of smallOrder) {
-      for (const signBit of [0, 0x80]) {
-        const encoded = fromHex(y);
-        encoded[31] |= signBit;
-        const point = decode(encoded);
-        if (point == null) {
-          continue;
-        }
-        expect(timesEight(point)).toEqual([N(0), N(1)]);
-        expect(strictKey(hex(encoded))).toBeNull();
-      }
-    }
-    // A real key isn't small order, and passes.
-    const real = decode(fromHex(vectors.key.public))!;
-    expect(timesEight(real)).not.toEqual([N(0), N(1)]);
-    expect(strictKey(vectors.key.public)).not.toBeNull();
+  it("refuses a feed issued outside the signing key's dates, even when the clock is within them", async () => {
+    expect(await checks(feed({ issued: "2026-11-30T23:59:59Z" }), ROOTS)).toBe(false);
+    const short = certify("root", "test", "2026-12-01T00:00:00Z", "2026-12-10T00:00:00Z");
+    expect(
+      await checks(
+        feed({ issued: "2026-12-11T00:00:00Z", signingKey: short }),
+        ROOTS,
+        Date.parse("2026-12-09T00:00:00Z"),
+      ),
+    ).toBe(false);
   });
 
-  it("refuses what node-forge alone takes: a small-order key, and a small-order R", () => {
-    const manifest = vectors.cases.find((c) => c.name === "as signed")!.manifest;
-    const signed = new TextEncoder().encode(SITE_RULES_PREFIX + manifest);
-    const neutralKey = vectors.cases.find((c) => c.name.startsWith("a small-order key"))!;
-    const smallR = vectors.cases.find((c) => c.name.startsWith("R is a small-order point"))!;
-    const lax = (signature: Uint8Array, key: Uint8Array) =>
-      forge.pki.ed25519.verify({ message: signed, signature, publicKey: key });
-
-    const neutralSignature = signatureBytes(neutralKey.signature)!;
-    const neutral = fromHex(neutralKey.keys![0]);
-    expect(lax(neutralSignature, neutral)).toBe(true);
-    expect(verifyStrict(signed, neutralSignature, neutral)).toBe(false);
-
-    const smallRSignature = signatureBytes(smallR.signature)!;
-    const key = fromHex(vectors.key.public);
-    expect(lax(smallRSignature, key)).toBe(true);
-    expect(verifyStrict(signed, smallRSignature, key)).toBe(false);
-  });
-
-  it("refuses a small-order key even with a large-order R, which node-forge alone takes", () => {
-    // The order-2 point (0, -1) as the key: with an even k, [k]A is the
-    // neutral point, so R = [S]B passes a check that doesn't refuse the key.
-    const key = fromHex("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
-    // The base point: y = 4/5, and the even x.
-    const basePoint = decode(encode([N(0), BASE_Y]))!;
-    let found = false;
-    for (let s = 1; s < 64 && !found; s++) {
-      const message = new TextEncoder().encode(`small-order key ${s}`);
-      const r = encode(times(BigInt(s), basePoint));
-      const k = createHash("sha512")
-        .update(Buffer.concat([r, key, message]))
-        .digest();
-      if ((fromLE(k) % L) % N(2) !== N(0)) {
-        continue;
-      }
-      found = true;
-      const signature = new Uint8Array(64);
-      signature.set(r, 0);
-      signature.set(fromHex(BigInt(s).toString(16).padStart(64, "0")).reverse(), 32);
-      expect(forge.pki.ed25519.verify({ message, signature, publicKey: key })).toBe(true);
-      expect(verifyStrict(message, signature, key)).toBe(false);
-    }
-    expect(found).toBe(true);
-  });
-
-  it("reads a signature file as strict base64 of 64 bytes, with surrounding whitespace", () => {
-    const good = vectors.cases.find((c) => c.name === "as signed")!.signature;
-    expect(signatureBytes(good)).toHaveLength(64);
-    expect(signatureBytes(`  ${good.trim()}\r\n\t`)).toHaveLength(64);
-    expect(signatureBytes(good.trim().replace(/==$/, ""))).toBeNull();
-    expect(signatureBytes(good.trim().replace(/==$/, "=") + "=\n=")).toBeNull();
-    expect(signatureBytes(good.trim().replace(/\+/g, "-"))).toBeNull();
-    expect(signatureBytes(good.trim() + good.trim())).toBeNull();
-    expect(signatureBytes(" ".repeat(2000) + good)).toBeNull();
-  });
-
-  it("takes keys only as 64 lowercase hex digits", () => {
-    expect(strictKey(vectors.key.public)).toHaveLength(32);
-    expect(strictKey(vectors.key.public.toUpperCase())).toBeNull();
-    expect(strictKey(vectors.key.public.slice(2))).toBeNull();
-    expect(strictKey(`${vectors.key.public} `)).toBeNull();
-    expect(strictKey(Buffer.from(vectors.key.public, "hex").toString("base64"))).toBeNull();
-  });
-
-  it("checks a feed's signature over the prefix and the manifest with any listed key", () => {
-    const key = keyFrom(Uint8Array.from({ length: 32 }, (_, i) => i));
-    const manifest = new TextEncoder().encode('{"maps":{}}');
-    const file = `${Buffer.from(key.sign(new TextEncoder().encode(SITE_RULES_PREFIX + '{"maps":{}}'))).toString("base64")}\n`;
-    expect(feedSignatureChecks(manifest, file, [vectors.key.public, hex(key.publicKey)])).toBe(
-      true,
+  it("refuses a feed with no signing key, or one no root of ours certified", async () => {
+    expect(await checks(feed({ signingKey: null }), ROOTS)).toBe(false);
+    const byOther = certify("other", "test", "2026-12-01T00:00:00Z", "2027-03-01T00:00:00Z");
+    expect(await checks(feed({ signingKey: byOther }), ROOTS)).toBe(false);
+    expect(await checks(feed(), { kind: "passbundle", roots: [] })).toBe(false);
+    expect(await checks(feed(), { kind: "passbundle", roots: [v2.keys.other.publicKey] })).toBe(
+      false,
     );
-    expect(feedSignatureChecks(manifest, file, [vectors.key.public])).toBe(false);
-    expect(feedSignatureChecks(manifest, file, [])).toBe(false);
-    expect(feedSignatureChecks(manifest, file, ["not a key", hex(key.publicKey)])).toBe(true);
+    // Either of two roots will do (one being rotated in).
+    expect(
+      await checks(feed(), {
+        kind: "passbundle",
+        roots: [v2.keys.other.publicKey, v2.keys.root.publicKey],
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses a certificate made for another use, or changed after the root signed it", async () => {
+    const forFeeds = certify(
+      "root",
+      "test",
+      "2026-12-01T00:00:00Z",
+      "2027-03-01T00:00:00Z",
+      SITE_RULES,
+    );
+    expect(await checks(feed({ signingKey: forFeeds }), ROOTS)).toBe(false);
+    const good = certify("root", "test", "2026-12-01T00:00:00Z", "2027-03-01T00:00:00Z");
+    expect(
+      await checks(feed({ signingKey: { ...good, end: "2027-12-01T00:00:00Z" } }), ROOTS),
+    ).toBe(false);
+    expect(
+      await checks(
+        feed({ signingKey: { ...good, key: v2.keys.other.publicKey }, signer: "other" }),
+        ROOTS,
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a feed signed by another key than the one certified", async () => {
+    expect(await checks(feed({ signer: "other" }), ROOTS)).toBe(false);
+  });
+
+  it("refuses a feed the root signed itself: a root signs only signing keys", async () => {
+    const self = certify("root", "root", "2026-12-01T00:00:00Z", "2027-03-01T00:00:00Z");
+    expect(await checks(feed({ signer: "root", signingKey: self }), ROOTS)).toBe(false);
+  });
+
+  it("refuses the vectors' refused certificates, carried in a feed", async () => {
+    for (const c of v2.refusedCertificates) {
+      const signingKey = {
+        key: v2.keys[c.key as TestKey].publicKey,
+        start: c.start,
+        end: c.end,
+        signature: c.signature,
+      };
+      expect(
+        await checks(feed({ signer: c.key as TestKey, signingKey }), ROOTS, Date.parse(c.at)),
+      ).toBe(false);
+    }
+  });
+
+  it("takes the vectors' certificate, carried in a feed, at each of its times", async () => {
+    for (const c of v2.certificates) {
+      const signingKey = {
+        key: v2.keys[c.key as TestKey].publicKey,
+        start: c.start,
+        end: c.end,
+        signature: c.signature,
+      };
+      for (const at of c.takenAt) {
+        expect(await checks(feed({ issued: at, signingKey }), ROOTS, Date.parse(at))).toBe(true);
+      }
+      for (const at of c.refusedAt) {
+        expect(await checks(feed({ issued: c.start, signingKey }), ROOTS, Date.parse(at))).toBe(
+          false,
+        );
+      }
+    }
   });
 });

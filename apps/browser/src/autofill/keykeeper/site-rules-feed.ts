@@ -2,10 +2,11 @@
 // everyone", "Shipping: a signed feed" and "How clients verify"). The feed is
 // upstream's Fill Assist format (docs/fill-rules-study.md, "The format") with
 // a signature of our own around it: `manifest.json` names the rules file and
-// its SHA-256 and adds `passbundle: { sequence, issued, expires }`, and
-// `manifest.json.sig` is an Ed25519 signature over "PassBundle site rules
-// v1\n" and the manifest's exact bytes (site-rules-signature.ts). Nothing in
-// the manifest is read before its signature checks out.
+// its SHA-256 and adds `passbundle: { sequence, issued, expires }` (and, for
+// PassBundle's feed, the signing key a root certified), and
+// `manifest.json.csig` is a composite ML-DSA-87 and ECDSA P-384 signature of
+// the manifest's exact bytes (site-rules-signature.ts). Nothing else in the
+// manifest is read before its signature checks out.
 //
 // What's taken, for our fill-rules engine: sign-in and change-password forms
 // (`account-login`, `account-update`), and of their fields the username (the
@@ -16,9 +17,11 @@
 // than 20 forms, a rule without an id or a verified date, or one verified more
 // than 90 days ago. Kinds of forms and fields the engine doesn't fill yet are
 // left out without skipping the rest. Test vectors: docs/vectors/site-rules-v1.json
-// in the meta repo (a copy is site-rules-v1.vectors.json here).
+// in the meta repo for what a feed says (a copy is site-rules-v1.vectors.json
+// here; its Ed25519 signatures are no longer read), and
+// docs/vectors/signed-releases-v2.json for its signature.
 
-import { feedSignatureChecks } from "./site-rules-signature";
+import { feedSignatureChecks, type FeedTrust } from "./site-rules-signature";
 
 /** The kinds of value a feed's rule fills, as our fill rules name them. */
 export type SiteRuleKind = "username" | "password" | "totp";
@@ -238,22 +241,39 @@ function hostRules(entry: unknown, now: number): SiteRule[] | null {
 }
 
 /**
- * Checks a manifest: signed by one of `keys` (strictly), then naming a rules
- * file and its SHA-256, with a sequence no lower than the copy kept
- * (`lastSequence`), and not expired at `now`, with at most 14 days from
+ * Checks a manifest: signed as `trust` asks (site-rules-signature.ts), then
+ * naming a rules file and its SHA-256, with a sequence no lower than the copy
+ * kept (`lastSequence`), and not expired at `now`, with at most 14 days from
  * issued to expires.
  */
-export function checkManifest(
+export async function checkManifest(
   manifest: Uint8Array,
   signatureFile: string,
-  keys: readonly string[],
+  trust: FeedTrust,
   lastSequence: number | null,
   now: number,
-): Checked<CheckedManifest> {
-  if (manifest.length > MAX_MANIFEST || !feedSignatureChecks(manifest, signatureFile, keys)) {
+  subtle: SubtleCrypto = globalThis.crypto.subtle,
+): Promise<Checked<CheckedManifest>> {
+  if (
+    manifest.length > MAX_MANIFEST ||
+    !(await feedSignatureChecks(manifest, signatureFile, trust, now, subtle))
+  ) {
     return refuse("signature");
   }
   // Only now, signed, is it worth reading.
+  return readManifest(manifest, lastSequence, now);
+}
+
+/**
+ * What a manifest says, once its signature checked out (checkManifest):
+ * public for the vectors' cases about what a feed says
+ * (site-rules-feed.spec.ts).
+ */
+export function readManifest(
+  manifest: Uint8Array,
+  lastSequence: number | null,
+  now: number,
+): Checked<CheckedManifest> {
   let raw: unknown;
   try {
     raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(manifest));

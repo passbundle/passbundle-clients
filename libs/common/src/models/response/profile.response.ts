@@ -1,6 +1,10 @@
 // eslint-disable-next-line no-restricted-imports
 import { EncString } from "@bitwarden/legacy-crypto";
 
+import {
+  OwnPasskeyAskAgain,
+  ownPasskeyAskAgainFrom,
+} from "../../admin-console/keykeeper/passkey-ask-again";
 import { ProfileOrganizationResponse } from "../../admin-console/models/response/profile-organization.response";
 import { ProfileProviderOrganizationResponse } from "../../admin-console/models/response/profile-provider-organization.response";
 import { ProfileProviderResponse } from "../../admin-console/models/response/profile-provider.response";
@@ -32,6 +36,8 @@ export class ProfileResponse extends BaseResponse {
   verifyDevices: boolean;
   /** Keykeeper: the person's own plan, for the Plan page and the plan banners. */
   keykeeperPlan: KeykeeperPlan;
+  /** Keykeeper: whether they ask again before a passkey sign-in, their chosen sites encrypted. */
+  keykeeperPasskeyAskAgain: OwnPasskeyAskAgain;
   /**
    * Sync data for confirmed organizations only
    */
@@ -72,6 +78,11 @@ export class ProfileResponse extends BaseResponse {
     this.verifyDevices = this.getResponseProperty("VerifyDevices") ?? true;
     // Keykeeper: a server that doesn't say doesn't enforce plans (DESIGN.md, "Plans and billing").
     this.keykeeperPlan = keykeeperPlanFrom(this.getResponseProperty("KeykeeperPlan"));
+    // Keykeeper: a server that doesn't say doesn't ask again (DESIGN.md, "Asking again before a
+    // passkey sign-in (D38)").
+    this.keykeeperPasskeyAskAgain = ownPasskeyAskAgainFrom(
+      this.getResponseProperty("KeykeeperPasskeyAskAgain"),
+    );
 
     const organizations = this.getResponseProperty("Organizations");
     if (organizations != null) {

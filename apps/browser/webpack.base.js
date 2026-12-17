@@ -147,6 +147,17 @@ module.exports.buildConfig = function buildConfig(params) {
       FLAGS: envConfig.flags,
       DEV_FLAGS: ENV === "development" ? envConfig.devFlags : {},
     }),
+    // Keykeeper: noble's packages (@noble/post-quantum and @noble/curves, for
+    // composite signatures and the hybrid wrap) need @noble/hashes 2, which npm
+    // nests beside them; the top-level copy is 1.x, pkijs's. Since this build
+    // looks only in the top-level node_modules (resolve.modules), a request
+    // from one of noble's own files is resolved as Node resolves it, from that
+    // file's folder, so noble gets the copy it depends on.
+    new webpack.NormalModuleReplacementPlugin(/^@noble\/(hashes|curves)\//, (resource) => {
+      if (/[\\/]node_modules[\\/]@noble[\\/]/.test(resource.context ?? "")) {
+        resource.request = require.resolve(resource.request, { paths: [resource.context] });
+      }
+    }),
     // The Chrome build ships without core-js's polyfills: modern Chrome provides them
     // natively, and core-js's IE-era Object.create shim is what the Chrome Web Store flags
     // as "obfuscated code". The Chrome manifest pins minimum_chrome_version to 134 (see

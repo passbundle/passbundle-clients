@@ -62,6 +62,13 @@ export type MspClient = {
    * no such choice.
    */
   clientPays?: boolean | null;
+  /**
+   * The client's own owners, invited or joined: never one of the MSP's
+   * people. Where plans are enforced, 30 days after the MSP's plan ends only
+   * they can open its items (DESIGN.md, "Every client names one of its own
+   * people as an owner"). Older servers leave it out.
+   */
+  ownOwners?: { email: string; joined: boolean }[];
 };
 
 /** The custom role permissions the server enforces. */
@@ -133,6 +140,11 @@ export type MspDetails = MspSummary & {
   invites: MspInvite[];
   /** For a technician limited to chosen clients, just those. */
   clients: MspClient[];
+  /**
+   * Whether adding a client needs one of its own people named as its owner:
+   * where plans are enforced. Older servers leave it out.
+   */
+  clientOwnerRequired?: boolean;
 };
 
 /**

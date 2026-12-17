@@ -226,7 +226,7 @@ export class KeykeeperItemTileComponent {
       if (!CipherViewLikeUtils.isCipherListView(cipher)) {
         return pickedIconOf(cipher);
       }
-      return cipher.id ? icons.get(cipher.id) : undefined;
+      return cipher.id ? icons.get(String(cipher.id)) : undefined;
     }),
     map((icon): PickedTile | null => {
       if (icon == null) {

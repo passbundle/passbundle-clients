@@ -166,6 +166,8 @@ describe("the Plan page's perk and price lock", () => {
     coveredBy: null,
     canManage: true,
     canPay: false,
+    ownersOnlyFrom: null,
+    sharedItemsOpen: true,
     ...fields,
   });
 

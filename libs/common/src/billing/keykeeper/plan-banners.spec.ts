@@ -44,6 +44,8 @@ function plan(fields: Partial<KeykeeperPlanEnforced>): KeykeeperPlanEnforced {
     coveredBy: null,
     canManage: true,
     canPay: false,
+    ownersOnlyFrom: null,
+    sharedItemsOpen: true,
     ...fields,
   };
 }
@@ -155,8 +157,19 @@ describe("which plan banners someone sees", () => {
       ]);
     });
 
-    it("doesn't show to members", () => {
+    it("doesn't show to members where the server doesn't say when only its owners can open its shared items", () => {
       expect(kinds(free, [org("Acme", asMember(ended), "user")])).toEqual([]);
+    });
+
+    it("shows to everyone in it where the server says when only its owners can open its shared items", () => {
+      const roadblock = asMember(plan({ ...ended, ownersOnlyFrom: at(30 * DAY) }));
+      expect(kinds(free, [org("Acme", roadblock, "user")])).toEqual([
+        "ended ended:organization:id-Acme",
+      ]);
+      const after = asMember(plan({ ...ended, ownersOnlyFrom: at(-DAY), sharedItemsOpen: false }));
+      expect(kinds(free, [org("Acme", after, "user")])).toEqual([
+        "ended ended:organization:id-Acme",
+      ]);
     });
 
     it("shows for a client whose MSP's pool has ended, to the client's owners and admins", () => {
@@ -306,6 +319,73 @@ describe("what a plan banner says", () => {
     ]);
     expect(pool(plan({ plan: "msp", state: "ended" }))).toBe(
       "The plan for Contoso IT has ended, so nothing new can be added to your clients. Everything in them can still be opened, changed, exported, and deleted.",
+    );
+  });
+});
+
+describe("what an ended plan's banner says about only its owners opening its shared items", () => {
+  const sayAt = (orgs: PlanBannerOrganization[]) =>
+    planBanners(free, orgs, NOW).map((b) => planBannerWords(b, translate, date, NOW));
+  const poolAt = (p: KeykeeperPlanEnforced) =>
+    planBannerWords(poolBanner(p, { id: "msp-1", name: "Contoso IT" }, NOW)!, translate, date, NOW);
+  const before = plan({ state: "ended", ownersOnlyFrom: at(7 * DAY) });
+  const after = plan({ state: "ended", ownersOnlyFrom: at(-DAY) });
+
+  it("says when, in its first 30 days, to everyone in it", () => {
+    expect(sayAt([org("Acme Dental", asMember(before), "user")])).toEqual([
+      "The plan for Acme Dental has ended, so nothing new can be added to it. From December 15, 2026, only its owners can open its shared items until it's paid for. Nothing is deleted.",
+    ]);
+  });
+
+  it("says only its owners can, after them, and tells an owner they can export everything", () => {
+    expect(sayAt([org("Acme Dental", after, "owner")])).toEqual([
+      "The plan for Acme Dental has ended, so only its owners can open its shared items until it's paid for. Nothing is deleted, and you can export everything.",
+    ]);
+    const heldBack = asMember(plan({ ...after, sharedItemsOpen: false }));
+    for (const role of ["admin", "user"] as const) {
+      expect(sayAt([org("Acme Dental", heldBack, role)])).toEqual([
+        "The plan for Acme Dental has ended, so only its owners can open its shared items until it's paid for. Nothing is deleted.",
+      ]);
+    }
+  });
+
+  it("for an MSP's client, says its own owners keep them and everyone else waits for the MSP", () => {
+    const covered: Partial<KeykeeperPlanEnforced> = {
+      plan: "msp",
+      coveredBy: { id: "msp-1", name: "Contoso IT" },
+    };
+    expect(sayAt([org("Acme Dental", plan({ ...before, ...covered }), "user")])).toEqual([
+      "The plan that covers Acme Dental has ended, so nothing new can be added to it. From December 15, 2026, only its own owners can open its shared items until Contoso IT pays. Nothing is deleted.",
+    ]);
+    expect(sayAt([org("Acme Dental", plan({ ...after, ...covered }), "owner")])).toEqual([
+      "The plan that covers Acme Dental has ended, so only its own owners can open its shared items until Contoso IT pays. Nothing is deleted, and you can export everything.",
+    ]);
+    // The MSP's admin, an owner there through the MSP, waits too.
+    const staff = plan({ ...after, ...covered, sharedItemsOpen: false });
+    expect(sayAt([org("Acme Dental", staff, "owner")])).toEqual([
+      "The plan that covers Acme Dental has ended, so only its own owners can open its shared items until Contoso IT pays. Nothing is deleted.",
+    ]);
+  });
+
+  it("in the MSP console, says when its staff stop opening its clients' shared items", () => {
+    expect(poolAt(plan({ ...before, plan: "msp" }))).toBe(
+      "The plan for Contoso IT has ended, so nothing new can be added to your clients. From December 15, 2026, only each client's own owners can open its shared items, and your staff can't, until you pay. Nothing is deleted.",
+    );
+    expect(poolAt(plan({ ...after, plan: "msp" }))).toBe(
+      "The plan for Contoso IT has ended, so only each client's own owners can open its shared items until you pay. Your staff can't, you included. Nothing is deleted.",
+    );
+  });
+
+  it("says, before a trial ends, when only its owners would open its shared items", () => {
+    const ending = plan({ ...trial(7 * DAY), ownersOnlyFrom: at(37 * DAY) });
+    expect(sayAt([org("Acme Dental", ending)])).toEqual([
+      "The trial for Acme Dental ends on December 15, 2026. If it isn't paid for by then, nothing new can be added to it, and from January 14, 2027 only its owners can open its shared items until it is. Nothing is deleted.",
+    ]);
+    expect(sayAt([org("Acme Dental", plan({ ...ending, freeWhy: "offer" }))])).toEqual([
+      "Acme Dental is free until December 15, 2026. If it isn't paid for by then, nothing new can be added to it, and from January 14, 2027 only its owners can open its shared items until it is. Nothing is deleted.",
+    ]);
+    expect(poolAt(plan({ ...ending, plan: "msp" }))).toBe(
+      "The trial for Contoso IT ends on December 15, 2026. If it isn't paid for by then, nothing new can be added to your clients, and from January 14, 2027 only each client's own owners can open its shared items until it is. Nothing is deleted.",
     );
   });
 });

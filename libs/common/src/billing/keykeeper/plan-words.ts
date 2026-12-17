@@ -194,10 +194,46 @@ export type PlanPageWords = {
 };
 
 /**
+ * What an ended organization's or pool's Plan page says about it (DESIGN.md,
+ * "What happens when payment stops"): nothing new can be added, and from the
+ * date the server gives, only an organization's own owners can open its
+ * shared items until it's paid for. A server that gives no date gets the
+ * words from before there was one.
+ */
+function endedNote(
+  plan: KeykeeperPlanEnforced,
+  whose: PlanWhose,
+  t: Translate,
+  date: DateInWords,
+  now: Date,
+): string {
+  if (plan.ownersOnlyFrom == null) {
+    return whose.kind === "msp" ? t("keykeeperPlanPoolEnded") : t("keykeeperPlanOrganizationEnded");
+  }
+  const after = Date.parse(plan.ownersOnlyFrom) <= now.getTime();
+  const from = date(plan.ownersOnlyFrom);
+  if (whose.kind === "msp") {
+    return after
+      ? t("keykeeperPlanPoolOwnersOnly")
+      : t("keykeeperPlanPoolEndedOwnersOnlyFrom", from);
+  }
+  if (plan.coveredBy != null) {
+    return after
+      ? t("keykeeperPlanClientOwnersOnly", plan.coveredBy.name)
+      : t("keykeeperPlanClientEndedOwnersOnlyFrom", from, plan.coveredBy.name);
+  }
+  return after
+    ? t("keykeeperPlanOrganizationOwnersOnly")
+    : t("keykeeperPlanOrganizationEndedOwnersOnlyFrom", from);
+}
+
+/**
  * The Plan page in words.
  *
  * @param premiumThroughOrganization a person only: whether the profile says
  * they get Premium's features through an organization or an MSP
+ * @param now when the page is read, for whether only an organization's own
+ * owners can open its shared items yet
  */
 export function planPageWords(
   plan: KeykeeperPlanEnforced,
@@ -205,6 +241,7 @@ export function planPageWords(
   t: Translate,
   date: DateInWords,
   premiumThroughOrganization = false,
+  now: Date = new Date(),
 ): PlanPageWords {
   const inEffect = planInEffect(plan);
   let gives = inEffect ? givesLines(plan, whose, t) : [];
@@ -226,7 +263,7 @@ export function planPageWords(
       noteIsPremium = true;
     }
   } else if (plan.state === "ended") {
-    note = whose.kind === "msp" ? t("keykeeperPlanPoolEnded") : t("keykeeperPlanOrganizationEnded");
+    note = endedNote(plan, whose, t, date, now);
   }
 
   const action = planAction(plan);

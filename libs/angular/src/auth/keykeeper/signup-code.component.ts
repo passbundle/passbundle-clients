@@ -50,7 +50,7 @@ export type KeykeeperSignupCodeToCarry = { code: string | null; stop: boolean };
             bitInput
             type="text"
             autocomplete="off"
-            spellcheck="false"
+            [spellcheck]="false"
             [formControl]="control"
             (blur)="check()"
             data-testid="keykeeper-signup-code"

@@ -73,6 +73,11 @@ import {
   isSeatConstrainedEmailBatch,
 } from "../member-dialog/validators/input-email-limit.validator";
 import { parseCommaSeparatedEmails } from "../member-dialog/validators/parse-comma-separated-emails";
+import {
+  inviteeNames,
+  inviteeNamesValidator,
+  parseInvitees,
+} from "../member-dialog/validators/keykeeper-invitees";
 import { revokedEmailsValidator } from "../member-dialog/validators/revoked-emails.validator";
 
 // TODO(guided-tour removal): delete this import along with the rest of the guided tour. See the
@@ -277,6 +282,8 @@ export class InviteMembersDialogComponent {
     const emailsControlValidators = [
       Validators.required,
       commaSeparatedEmails,
+      // Keykeeper: a name with each email, one person per line.
+      inviteeNamesValidator,
       inputEmailLimitValidator(
         batchLimit,
         (maxEmailsCount: number) =>
@@ -324,6 +331,14 @@ export class InviteMembersDialogComponent {
       permissions,
       collections,
     });
+
+    // Keykeeper: the name the admin gave each person, which the invitation's
+    // link and sign-up page fill in (DESIGN.md, "Joining without typing or
+    // clicking (D60)").
+    const names = inviteeNames(parseInvitees(this.formGroup.value.emails).people);
+    if (Object.keys(names).length > 0) {
+      request.keykeeperNames = names;
+    }
 
     const result = await this.memberActionsService.invite(organizationId, request);
 

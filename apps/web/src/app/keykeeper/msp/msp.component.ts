@@ -65,7 +65,7 @@ import {
   ItemToFix,
   StrengthScorer,
 } from "./client-health";
-import { clientOwnerLine, clientOwnerProblem } from "./client-owner";
+import { clientOwner, clientOwnerLine, clientOwnerProblem } from "./client-owner";
 import { KeykeeperDefaultPoliciesComponent } from "./default-policies.component";
 import { withMemberHealth } from "./member-health-policy";
 import { describeEvent, MspEvent } from "./msp-activity";
@@ -713,7 +713,9 @@ const CLIENT_FEATURES = {
                 }}</bit-label>
                 <input
                   bitInput
-                  type="email"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Dana Ruiz, dana@example.com"
                   formControlName="owner"
                   aria-describedby="msp-client-owner-help"
                 />
@@ -726,8 +728,8 @@ const CLIENT_FEATURES = {
               id="msp-client-owner-help"
               data-testid="msp-client-owner-help"
             >
-              The email of someone at the client, invited to own it with you. If your plan ends, its
-              own owners can still open and export its items.
+              The name and email of someone at the client, invited to own it with you. If your plan
+              ends, its own owners can still open and export its items.
             </p>
             @if (clientOwnerError(); as problem) {
               <p class="tw-mt-1 tw-text-danger" role="alert" data-testid="msp-client-owner-error">
@@ -1431,11 +1433,15 @@ export class KeykeeperMspComponent implements OnInit {
     }
     await this.attempt(async () => {
       const name = this.clientForm.value.name!.trim();
+      // Keykeeper: a name with the owner's email, which the invitation fills
+      // in (DESIGN.md, "Joining without typing or clicking (D60)").
+      const owner = clientOwner(this.clientForm.value.owner);
       await this.mspApi.createClient(
         msp.id,
         name,
         this.clientForm.value.preset as ClientPreset,
-        this.clientForm.value.owner ?? undefined,
+        owner?.email,
+        owner?.name,
       );
       // Everyone else on staff joined the new client; give them its key now.
       await this.confirmWaiting(msp.id);

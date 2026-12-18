@@ -26,6 +26,41 @@
     }
   }
   @case (RegistrationFinishViewState.PasswordForm) {
+    <!-- Keykeeper: the company asked, so the email is fixed and the name filled in (D60). -->
+    @if (keykeeperSignUp; as who) {
+      <div class="tw-mb-4" data-testid="keykeeper-invited-sign-up">
+        <bit-form-field>
+          <bit-label>Email address</bit-label>
+          <input
+            bitInput
+            type="email"
+            [value]="who.email"
+            readonly
+            data-testid="keykeeper-sign-up-email"
+          />
+        </bit-form-field>
+        <bit-form-field>
+          <bit-label>Name</bit-label>
+          <input
+            bitInput
+            type="text"
+            autocomplete="name"
+            maxlength="50"
+            [formControl]="keykeeperName"
+            data-testid="keykeeper-sign-up-name"
+          />
+        </bit-form-field>
+        @for (line of who.lines; track line) {
+          <p class="tw-mb-2 tw-text-sm" data-testid="keykeeper-sign-up-line">{{ line }}</p>
+        }
+        @if (who.phrase; as phrase) {
+          <p class="tw-mb-2 tw-text-sm" data-testid="keykeeper-sign-up-phrase">
+            The organization's fingerprint phrase is <code>{{ phrase }}</code
+            >. Ask your IT team to read you theirs: it should be the same.
+          </p>
+        }
+      </div>
+    }
     <auth-input-password
       [email]="email"
       [flow]="inputPasswordFlow"

@@ -1,4 +1,4 @@
-import { clientOwnerLine, clientOwnerProblem } from "./client-owner";
+import { clientOwner, clientOwnerLine, clientOwnerProblem } from "./client-owner";
 
 describe("a client's own owners in the MSP console", () => {
   it("names them, saying who hasn't joined yet", () => {
@@ -40,8 +40,27 @@ describe("the owner typed when adding a client", () => {
 
   it("is an email address when given", () => {
     expect(clientOwnerProblem(" dana@acme.test ", true)).toBeNull();
-    for (const typed of ["dana", "dana@", "@acme.test", "a@b@c", "dana smith@acme.test"]) {
+    for (const typed of ["dana", "dana@", "@acme.test", "a@b@c"]) {
       expect(clientOwnerProblem(typed, false)).toBe("That isn't an email address.");
     }
+  });
+
+  // Keykeeper: a name with the email, which the invitation fills in
+  // (DESIGN.md, "Joining without typing or clicking (D60)").
+  it("takes a name with the email, and one person only", () => {
+    expect(clientOwnerProblem("Dana Ruiz, dana@acme.test", true)).toBeNull();
+    expect(clientOwnerProblem("Dana Ruiz <dana@acme.test>", true)).toBeNull();
+    expect(clientOwner("Dana Ruiz, dana@acme.test")).toEqual({
+      email: "dana@acme.test",
+      name: "Dana Ruiz",
+    });
+    expect(clientOwner(" dana@acme.test ")).toEqual({ email: "dana@acme.test" });
+    expect(clientOwner("")).toBeNull();
+    expect(clientOwnerProblem("dana@acme.test, eli@acme.test", true)).toBe(
+      "Name one person as the client's owner.",
+    );
+    expect(clientOwnerProblem("Dana Ruiz, dana@acme.test, eli@acme.test", true)).toBe(
+      "Put each person with a name on a line of their own: Dana Ruiz, dana@acme.test, eli@acme.test",
+    );
   });
 });

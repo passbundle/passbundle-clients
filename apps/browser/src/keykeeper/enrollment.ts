@@ -44,6 +44,15 @@ import {
 } from "./join-request";
 
 const STORAGE_KEY = "keykeeper.enrollment";
+/**
+ * The address this browser made an account for, with the install command's
+ * code, and a hash of the command's token: that account's first sign-in here
+ * joins without the question (DESIGN.md, "Joining without typing or clicking
+ * (D60)").
+ */
+const MADE_KEY = "keykeeper.enrollment.made";
+/** How long that lasts. */
+const MADE_FOR_MS = 60 * 60 * 1000;
 const NOTIFICATION_ID = "keykeeper-enrollment";
 const ACCEPTED = 1;
 /** After "Not now", ask again at an unlock a week later. */
@@ -83,6 +92,15 @@ export interface EnrollmentPlatform {
    * prompt is open, and then nothing is waiting for the answer anymore.
    */
   onAnswered(listener: () => void): void;
+  /**
+   * Keykeeper (D60): remembers that this browser made an account for this
+   * address with the install command's code, under this token, for an hour.
+   */
+  rememberMade?(email: string, tokenHash: string): Promise<void>;
+  /** The address this browser made an account for under this token, within the hour, or null. */
+  madeFor?(tokenHash: string): Promise<string | null>;
+  /** Forgets it, once that account has joined. */
+  forgetMade?(): Promise<void>;
 }
 
 const managed = async (key: string): Promise<unknown> => {
@@ -129,6 +147,26 @@ export const chromeEnrollmentPlatform: EnrollmentPlatform = {
       message,
       priority: 1,
     });
+  },
+  async rememberMade(email, tokenHash) {
+    await chrome.storage.local.set({
+      [MADE_KEY]: { email: email.trim().toLowerCase(), tokenHash, at: Date.now() },
+    });
+  },
+  async madeFor(tokenHash) {
+    const made = (await chrome.storage.local.get(MADE_KEY))[MADE_KEY] as
+      | { email?: unknown; tokenHash?: unknown; at?: unknown }
+      | undefined;
+    const fresh =
+      typeof made?.at === "number" &&
+      Date.now() - made.at >= 0 &&
+      Date.now() - made.at < MADE_FOR_MS;
+    return fresh && made?.tokenHash === tokenHash && typeof made.email === "string"
+      ? made.email
+      : null;
+  },
+  async forgetMade() {
+    await chrome.storage.local.remove(MADE_KEY);
   },
   onAnswered(listener) {
     BrowserApi.addListener(chrome.storage.onChanged, (changes, area) => {
@@ -257,7 +295,9 @@ export class KeykeeperEnrollment {
     private readonly environmentService: EnvironmentService,
     private readonly organizationService: OrganizationService,
     private readonly cryptoFunctionService: CryptoFunctionService,
-    private readonly platform: EnrollmentPlatform = chromeEnrollmentPlatform,
+    // Read by the set-up page's background work (work-setup.ts), which uses
+    // the same managed settings.
+    readonly platform: EnrollmentPlatform = chromeEnrollmentPlatform,
     private readonly seals = new KeykeeperJoinSeals(),
   ) {}
 
@@ -395,22 +435,38 @@ export class KeykeeperEnrollment {
         await this.platform.save(state);
         return "already-done";
       }
-      const answer = await this.platform.ask(
-        {
-          organizationName: info.organizationName,
-          accountRecovery: info.accountRecovery,
-          memberHealth: info.memberHealth === true,
-          fingerprint: info.publicKey
-            ? await this.legacyCompatKeyService.getFingerprint(
-                info.organizationId,
-                Utils.fromB64ToArray(info.publicKey),
-              )
-            : null,
-          adminElsewhere: organizations.filter((o) => o.isOwner || o.isAdmin).map((o) => o.name),
-        },
-        userId,
-        tokenHash,
-      );
+      // Keykeeper (D60): an account this browser made moments ago, with the
+      // install command's code at the company's domains, joins without the
+      // question: the page that made it said all of this first. The device
+      // that made it is the one that knows it's new; any other account,
+      // existing ones included, is asked as before.
+      const madeFor = (await this.platform.madeFor?.(tokenHash)) ?? null;
+      let newHere = false;
+      if (madeFor != null) {
+        const accounts = await firstValueFrom(this.accountService.accounts$);
+        newHere = accounts?.[userId]?.email?.trim().toLowerCase() === madeFor;
+      }
+      let answer: boolean | null | undefined = true;
+      if (!newHere) {
+        answer = await this.platform.ask(
+          {
+            organizationName: info.organizationName,
+            accountRecovery: info.accountRecovery,
+            memberHealth: info.memberHealth === true,
+            fingerprint: info.publicKey
+              ? await this.legacyCompatKeyService.getFingerprint(
+                  info.organizationId,
+                  Utils.fromB64ToArray(info.publicKey),
+                )
+              : null,
+            adminElsewhere: organizations
+              .filter((o) => o.isOwner || o.isAdmin)
+              .map((o) => o.name),
+          },
+          userId,
+          tokenHash,
+        );
+      }
       if (answer === undefined) {
         throw new Error(
           `Couldn't open the window asking whether to join ${info.organizationName}. Unlock again to see it.`,
@@ -433,6 +489,9 @@ export class KeykeeperEnrollment {
       );
       state[userId] = { tokenHash, result: "joined" };
       await this.platform.save(state);
+      if (newHere) {
+        await this.platform.forgetMade?.();
+      }
       if (joined.status === ACCEPTED) {
         await this.platform.notify(
           `You joined ${info.organizationName}`,

@@ -53,6 +53,7 @@ import { FORCE_TARGETING_RULES_UPDATE_COMMAND } from "../autofill/services/targe
 import { AUTOFILL_DENIED } from "../autofill/types/fill-result";
 import { ENROLL_BIOMETRICS, REMOVE_BIOMETRICS } from "../keykeeper/agent-biometrics-messages";
 import { fromExtensionPage } from "../keykeeper/extension-sender";
+import { WORK_SETUP } from "../keykeeper/work-setup";
 import { BrowserApi } from "../platform/browser/browser-api";
 import BrowserPopupUtils from "../platform/browser/browser-popup-utils";
 import { BrowserEnvironmentService } from "../platform/services/browser-environment.service";
@@ -127,6 +128,8 @@ export default class RuntimeBackground {
         REMOVE_BIOMETRICS,
         // Keykeeper: "Open and fill" answers whether it opened the tab.
         OPEN_AND_FILL,
+        // Keykeeper: setting up a work account with the install command (D60).
+        WORK_SETUP,
         // Keykeeper: assisted password change answers whether it started, and how it's going.
         PASSWORD_CHANGE_START,
         PASSWORD_CHANGE_STATUS,
@@ -288,6 +291,15 @@ export default class RuntimeBackground {
           throw new Error("Not from the extension");
         }
         return await this.main.keykeeperAgentBiometrics.remove(msg.userId);
+      }
+      // Keykeeper: setting up a work account with the install command's
+      // emailed code (keykeeper/work-setup.ts), only from the extension's own
+      // pages: it sends the command's token to the command's server.
+      case WORK_SETUP: {
+        if (!fromExtensionPage(sender)) {
+          throw new Error("Not from the extension");
+        }
+        return await this.main.keykeeperWorkSetup.handle(msg);
       }
       // Keykeeper: "Open and fill" (autofill/keykeeper/open-and-fill.ts), only
       // from the extension's own pages, which it checks itself.

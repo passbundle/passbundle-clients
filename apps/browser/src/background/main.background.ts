@@ -425,6 +425,7 @@ import VaultTimeoutService from "../key-management/vault-timeout/vault-timeout.s
 import { KeykeeperAgentBiometrics } from "../keykeeper/agent-biometrics";
 import { KeykeeperDevReload } from "../keykeeper/dev-reload";
 import { KeykeeperEnrollment } from "../keykeeper/enrollment";
+import { KeykeeperWorkSetup } from "../keykeeper/work-setup";
 import { KeykeeperExpirationReminders } from "../keykeeper/expiration-reminders";
 import { startMspWork } from "../keykeeper/msp-work";
 import { extensionRecoveryAtUnlock } from "../keykeeper/recovery-at-unlock";
@@ -651,6 +652,7 @@ export default class MainBackground {
   keykeeperSiteRules: KeykeeperSiteRules;
   keykeeperSiteNeverFill: KeykeeperSiteNeverFill;
   keykeeperEnrollment: KeykeeperEnrollment;
+  keykeeperWorkSetup: KeykeeperWorkSetup;
   keykeeperMspWork: KeykeeperMspWork;
   keykeeperRecoveryAtUnlock: KeykeeperRecoveryAtUnlock;
   keykeeperAgentBiometrics: KeykeeperAgentBiometrics;
@@ -2107,6 +2109,13 @@ export default class MainBackground {
       this.cryptoFunctionService,
     );
     this.keykeeperEnrollment.init();
+    // Keykeeper: setting up a work account with the install command's emailed
+    // code, for someone without an invitation (D60).
+    this.keykeeperWorkSetup = new KeykeeperWorkSetup(
+      this.keykeeperEnrollment,
+      this.cryptoFunctionService,
+      this.legacyCompatKeyService,
+    );
     // Keykeeper: biometric unlock through the desktop agent.
     this.keykeeperAgentBiometrics = new KeykeeperAgentBiometrics(
       () => this.nativeMessagingBackground,

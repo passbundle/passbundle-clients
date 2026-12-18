@@ -12,6 +12,7 @@ import { KeykeeperAdminTwoStepComponent } from "./admin-two-step.component";
 import { KeykeeperBrowserAutofillSettingComponent } from "./browser-autofill-setting.component";
 import { KeykeeperMemberHealthSettingComponent } from "./member-health-setting.component";
 import { KeykeeperOrgInstallComponent } from "./org-install.component";
+import { KeykeeperPasskeyAskAgainSettingComponent } from "./passkey-ask-again-setting.component";
 import { KeykeeperPasswordChangeSettingComponent } from "./password-change-setting.component";
 import { KeykeeperScriptAccessComponent } from "./script-access.component";
 
@@ -19,7 +20,8 @@ import { KeykeeperScriptAccessComponent } from "./script-access.component";
  * Keykeeper: an organization's "Joining and security" page, under Settings,
  * for its owners and admins: a family's invite link, two-step login for
  * admins, how people join, the install command, script access, assisted password change, Members' own
- * passwords, and the browsers' card and address autofill. Organization info,
+ * passwords, the browsers' card and address autofill, and asking again before a
+ * passkey sign-in. Organization info,
  * where these were, is upstream's owners-only page, and it loads an
  * owners-only endpoint, so a company's own IT admin couldn't reach them
  * there. Each card asks the server for its own part and stays hidden when the
@@ -41,6 +43,7 @@ import { KeykeeperScriptAccessComponent } from "./script-access.component";
     KeykeeperMemberHealthSettingComponent,
     KeykeeperOrgJoiningComponent,
     KeykeeperOrgInstallComponent,
+    KeykeeperPasskeyAskAgainSettingComponent,
     KeykeeperPasswordChangeSettingComponent,
     KeykeeperScriptAccessComponent,
   ],
@@ -59,6 +62,7 @@ import { KeykeeperScriptAccessComponent } from "./script-access.component";
           <app-keykeeper-password-change-setting [organizationId]="id" />
           <app-keykeeper-member-health-setting [organizationId]="id" />
           <app-keykeeper-browser-autofill-setting [organizationId]="id" />
+          <app-keykeeper-passkey-ask-again-setting [organizationId]="id" />
         </div>
       }
     </bit-container>

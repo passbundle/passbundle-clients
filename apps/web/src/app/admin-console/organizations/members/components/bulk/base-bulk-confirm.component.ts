@@ -8,8 +8,12 @@ import { ProviderUserBulkPublicKeyResponse } from "@bitwarden/common/admin-conso
 import { ProviderUserBulkResponse } from "@bitwarden/common/admin-console/models/response/provider/provider-user-bulk.response";
 import { ListResponse } from "@bitwarden/common/models/response/list.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
-import { KeyService } from "@bitwarden/key-management";
+import {
+  hybridFingerprintPhrase,
+  hybridPublicKeyFromBase64,
+  KeyService,
+  wrapOrganizationKey,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   EncryptService,
@@ -34,7 +38,9 @@ export abstract class BaseBulkConfirmComponent implements OnInit {
     this.users().filter((user) => this.isAccepted(user)),
   );
 
-  protected readonly publicKeys = signal(new Map<string, Uint8Array>());
+  // Keykeeper: each member's account id and quantum-safe public key (base64),
+  // which the organization's key is wrapped to.
+  protected readonly publicKeys = signal(new Map<string, { userId: string; publicKey: string }>());
   protected readonly fingerprints = signal(new Map<string, string>());
 
   protected readonly statuses = signal(new Map<string, string>());
@@ -51,18 +57,22 @@ export abstract class BaseBulkConfirmComponent implements OnInit {
     try {
       const publicKeysResponse = await this.getPublicKeys();
 
-      const newPublicKeys = new Map<string, Uint8Array>();
+      const newPublicKeys = new Map<string, { userId: string; publicKey: string }>();
       const newFingerprints = new Map<string, string>();
       for (const entry of publicKeysResponse.data) {
-        const publicKey = Utils.fromB64ToArray(entry.key);
-        const fingerprint = await this.legacyCompatKeyService.getFingerprint(
-          entry.userId,
-          publicKey,
-        );
-        if (fingerprint != null) {
-          newPublicKeys.set(entry.id, publicKey);
-          newFingerprints.set(entry.id, fingerprint.join("-"));
+        // Keykeeper: the 8-word phrase of their quantum-safe key, which is what
+        // the organization's key is wrapped to (DESIGN.md, "Quantum-safe
+        // encryption"); someone without one is left waiting.
+        const hybridKey = (entry as OrganizationUserBulkPublicKeyResponse).keykeeperKemPublicKey;
+        if (hybridKey == null || hybridKey === "") {
+          continue;
         }
+        const fingerprint = await hybridFingerprintPhrase(
+          entry.userId,
+          hybridPublicKeyFromBase64(hybridKey),
+        );
+        newPublicKeys.set(entry.id, { userId: entry.userId, publicKey: hybridKey });
+        newFingerprints.set(entry.id, fingerprint.join("-"));
       }
       this.publicKeys.set(newPublicKeys);
       this.fingerprints.set(newFingerprints);
@@ -80,19 +90,18 @@ export abstract class BaseBulkConfirmComponent implements OnInit {
       const userIdsWithKeys: { id: string; key: string }[] = [];
 
       for (const user of this.filteredUsers()) {
-        const publicKey = this.publicKeys().get(user.id);
-        if (publicKey == null) {
+        const member = this.publicKeys().get(user.id);
+        if (member == null) {
           continue;
         }
 
-        const encryptedKey = await this.encryptService.encapsulateKeyUnsigned(key, publicKey);
-
-        if (encryptedKey.encryptedString == null) {
-          throw new Error("Key not found.");
-        }
+        // Keykeeper: a quantum-safe wrap, bound to the organization and the member.
         userIdsWithKeys.push({
           id: user.id,
-          key: encryptedKey.encryptedString,
+          key: await wrapOrganizationKey(key, this.keykeeperOrganizationId(), {
+            userId: member.userId,
+            keykeeperKemPublicKey: member.publicKey,
+          }),
         });
       }
 
@@ -112,6 +121,14 @@ export abstract class BaseBulkConfirmComponent implements OnInit {
       this.loading.set(false);
     }
   };
+
+  /**
+   * Keykeeper: the organization whose key is being given, which every wrap
+   * names. Only organizations' members are confirmed in bulk here.
+   */
+  protected keykeeperOrganizationId(): string {
+    throw new Error("Only an organization's members can be confirmed here.");
+  }
 
   protected abstract getCryptoKey(): Promise<SymmetricCryptoKey>;
   protected abstract getPublicKeys(): Promise<

@@ -8,7 +8,6 @@ import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spe
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { ToastService } from "@bitwarden/components";
 
 import { KeykeeperClientMspConfirmComponent } from "./client-msp-confirm.component";
@@ -26,6 +25,7 @@ const DANA: ClientMspStaff = {
   memberId: "member-dana",
   userId: "user-dana",
   publicKey: "AQID",
+  keykeeperKemPublicKey: "dana-hybrid-public-key",
   email: "dana@northwind.test",
   name: "Dana",
   type: 0,
@@ -80,12 +80,12 @@ describe("KeykeeperClientMspConfirmComponent, confirming one of the MSP's people
     )!;
     button.click();
     await settle();
-    // What's sent is upstream's confirm, to the key the phrase shown was made from.
-    expect(organizationUserService.confirmUser).toHaveBeenCalledWith(
-      organization,
-      "member-dana",
-      Utils.fromB64ToArray("AQID"),
-    );
+    // What's sent is upstream's confirm, wrapped to the quantum-safe key the
+    // phrase shown was made from.
+    expect(organizationUserService.confirmUser).toHaveBeenCalledWith(organization, "member-dana", {
+      userId: "user-dana",
+      keykeeperKemPublicKey: "dana-hybrid-public-key",
+    });
   }
 
   const page = () => fixture.nativeElement as HTMLElement;

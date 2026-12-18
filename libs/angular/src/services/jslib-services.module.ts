@@ -1914,6 +1914,7 @@ const safeProviders: SafeProvider[] = [
       MasterPasswordServiceAbstraction,
       ConfigService,
       SdkService,
+      EncryptService,
     ],
   }),
   safeProvider({

@@ -246,16 +246,20 @@ export class KeykeeperFamilyLinks {
       !settings.automatic ||
       settings.secret == null ||
       settings.expiresAt == null ||
-      settings.expiresAt <= seconds(now)
+      settings.expiresAt <= seconds(now) ||
+      p.keykeeperKemPublicKey == null ||
+      p.keykeeperKemPublicKey === ""
     ) {
       return false;
     }
+    // Keykeeper: a version 2 proof, bound to the quantum-safe key the
+    // family's key is about to be wrapped to.
     return this.seals.checkJoinProof(
       link.joinProof,
       settings.secret,
       p.organizationId,
       p.userId,
-      fromB64(p.publicKey),
+      fromB64(p.keykeeperKemPublicKey),
     );
   }
 }

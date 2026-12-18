@@ -18,7 +18,7 @@ import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.servi
 import { FolderService } from "@bitwarden/common/vault/abstractions/folder/folder.service.abstraction";
 import { SyncService } from "@bitwarden/common/vault/abstractions/sync/sync.service.abstraction";
 import { DialogService, ToastService } from "@bitwarden/components";
-import { KdfConfigService, KeyService } from "@bitwarden/key-management";
+import { KdfConfigService, KeyService, resealAccountHybridKey } from "@bitwarden/key-management";
 import {
   AccountRecoveryTrustComponent,
   EmergencyAccessTrustComponent,
@@ -203,6 +203,18 @@ export class UserKeyRotationService {
         masterKeySalt,
       ),
     );
+
+    // Keykeeper: the account's quantum-safe key, the same seed sealed under the
+    // new user key, so every organization key wrapped to it still opens
+    // (DESIGN.md, "Quantum-safe encryption", "Keys").
+    const hybridKey = await firstValueFrom(this.keyService.hybridKeyPair$(user.id));
+    if (hybridKey != null) {
+      request.keykeeperKemPrivateKey = await resealAccountHybridKey(
+        hybridKey,
+        async (form) =>
+          (await this.encryptService.encryptBytes(form, newUserKey)).encryptedString as string,
+      );
+    }
 
     this.logService.info("[Userkey rotation] Posting user key rotation request to server");
     await this.apiService.postUserKeyUpdate(request);

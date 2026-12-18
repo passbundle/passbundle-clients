@@ -161,7 +161,8 @@ export class AccountComponent implements OnInit, OnDestroy {
         this.org = orgResponse;
 
         // Public Key Buffer for Org Fingerprint Generation
-        this.publicKeyBuffer = Utils.fromB64ToArray(orgKeys?.publicKey);
+        // Keykeeper: the organization's quantum-safe key (DESIGN.md, "Quantum-safe encryption").
+        this.publicKeyBuffer = Utils.fromB64ToArray(orgKeys?.keykeeperKemPublicKey);
 
         // Patch existing values
         this.formGroup.patchValue({

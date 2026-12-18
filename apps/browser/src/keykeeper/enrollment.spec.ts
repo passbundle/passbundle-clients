@@ -18,7 +18,7 @@ import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
 import { UserKey } from "@bitwarden/common/types/key";
-import { KeyService } from "@bitwarden/key-management";
+import { HybridKeyPair, KeyService } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   CryptoFunctionService,
@@ -89,6 +89,11 @@ function setUp(options: Options = {}) {
   const legacyCompatKeyService = mock<LegacyCompatKeyService>();
   legacyCompatKeyService.getFingerprint.mockResolvedValue(["alpha", "bravo", "charlie"]);
   keyService.userPublicKey$.mockReturnValue(new BehaviorSubject(userPublicKey));
+  // Keykeeper: the proof binds the account's quantum-safe public key (a
+  // stand-in's bytes here: the proof only hashes them).
+  keyService.hybridKeyPair$.mockReturnValue(
+    new BehaviorSubject({ publicKey: userPublicKey } as unknown as HybridKeyPair),
+  );
   encryptService.encapsulateKeyUnsigned.mockResolvedValue({
     encryptedString: "4.recovery",
   } as EncString);

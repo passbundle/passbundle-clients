@@ -1,0 +1,97 @@
+import { mock } from "jest-mock-extended";
+import { of } from "rxjs";
+
+import { ApiService } from "../../abstractions/api.service";
+import { CipherId, UserId } from "../../types/guid";
+import { CipherService } from "../abstractions/cipher.service";
+import { CipherData } from "../models/data/cipher.data";
+import { CipherResponse } from "../models/response/cipher.response";
+
+import {
+  SORT_FIX_DAYS,
+  markSorted,
+  mayMoveSorted,
+  moveToPersonalOnServer,
+  sortedAtOf,
+} from "./sorted-items";
+
+const USER = "user-1" as UserId;
+const DAY = 24 * 60 * 60 * 1000;
+
+describe("logins an import sorted (DESIGN.md, Work and personal, Fixing a sort)", () => {
+  it("are marked on the account's own server, with the date when one is given", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({ marked: ["a", "b", 7] });
+    const when = new Date("2026-12-17T10:00:00Z");
+    await expect(markSorted(api, USER, ["a", "b", "c"], when)).resolves.toEqual(["a", "b"]);
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/ciphers/sorted",
+      { ids: ["a", "b", "c"], sortedAt: "2026-12-17T10:00:00.000Z" },
+      USER,
+      true,
+    );
+  });
+
+  it("are marked as of now when no date is given, and nothing is sent for none", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({});
+    await expect(markSorted(api, USER, ["a"])).resolves.toEqual([]);
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/ciphers/sorted",
+      { ids: ["a"] },
+      USER,
+      true,
+    );
+    api.send.mockClear();
+    await expect(markSorted(api, USER, [])).resolves.toEqual([]);
+    expect(api.send).not.toHaveBeenCalled();
+  });
+
+  it("move out of Work through the work account's server", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue(null);
+    await moveToPersonalOnServer(api, USER, "item 1");
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/ciphers/item%201/move-to-personal",
+      null,
+      USER,
+      false,
+    );
+  });
+
+  it("may be moved for 7 days after the import, and not after", () => {
+    const now = new Date("2026-12-17T12:00:00Z");
+    expect(SORT_FIX_DAYS).toBe(7);
+    expect(mayMoveSorted(now, now)).toBe(true);
+    expect(mayMoveSorted(new Date(now.getTime() - 7 * DAY + 1000), now)).toBe(true);
+    expect(mayMoveSorted(new Date(now.getTime() - 7 * DAY), now)).toBe(false);
+    expect(mayMoveSorted(new Date(now.getTime() - 30 * DAY), now)).toBe(false);
+    expect(mayMoveSorted(null, now)).toBe(false);
+    expect(mayMoveSorted(undefined, now)).toBe(false);
+    expect(mayMoveSorted(new Date("not a date"), now)).toBe(false);
+  });
+
+  it("say when they were sorted from the stored item, which every decrypt path keeps", async () => {
+    const cipherService = mock<CipherService>();
+    const sorted = new CipherData(
+      new CipherResponse({ id: "a", type: 1, keykeeperSortedAt: "2026-12-15T09:30:00Z" }),
+    );
+    const plain = new CipherData(new CipherResponse({ id: "b", type: 1 }));
+    cipherService.ciphers$.mockReturnValue(
+      of({ ["a" as CipherId]: sorted, ["b" as CipherId]: plain } as Record<CipherId, CipherData>),
+    );
+    await expect(sortedAtOf(cipherService, USER, "a")).resolves.toEqual(
+      new Date("2026-12-15T09:30:00Z"),
+    );
+    await expect(sortedAtOf(cipherService, USER, "b")).resolves.toBeNull();
+    await expect(sortedAtOf(cipherService, USER, "missing")).resolves.toBeNull();
+  });
+
+  it("are read from the server's answer only when it's text", () => {
+    expect(new CipherResponse({ id: "a", keykeeperSortedAt: 5 }).keykeeperSortedAt).toBeUndefined();
+    expect(new CipherResponse({ id: "a" }).keykeeperSortedAt).toBeUndefined();
+  });
+});

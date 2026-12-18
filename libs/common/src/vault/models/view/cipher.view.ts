@@ -65,6 +65,12 @@ export class CipherView implements View, InitializerMetadata {
   archivedDate?: Date;
   reprompt: CipherRepromptType = CipherRepromptType.None;
   key?: SymmetricCryptoKey;
+  /**
+   * Keykeeper: when an import sorted this item (DESIGN.md, "Work and personal", "Fixing a sort").
+   * Set on the legacy decrypt path only; sorted-items.ts reads the stored item, which every path
+   * keeps it on.
+   */
+  keykeeperSortedAt?: Date;
 
   /**
    * True when the server gated this cipher: only the name and (for logins) URIs are populated.
@@ -98,6 +104,7 @@ export class CipherView implements View, InitializerMetadata {
     this.creationDate = c.creationDate;
     this.deletedDate = c.deletedDate;
     this.archivedDate = c.archivedDate;
+    this.keykeeperSortedAt = c.keykeeperSortedAt;
     // Old locally stored ciphers might have reprompt == null. If so set it to None.
     this.reprompt = c.reprompt ?? CipherRepromptType.None;
     // The SDK decrypt path sets this from the SDK view instead, see fromSdkCipherView.
@@ -259,6 +266,8 @@ export class CipherView implements View, InitializerMetadata {
     }
     view.deletedDate = obj.deletedDate == null ? undefined : new Date(obj.deletedDate);
     view.archivedDate = obj.archivedDate == null ? undefined : new Date(obj.archivedDate);
+    view.keykeeperSortedAt =
+      obj.keykeeperSortedAt == null ? undefined : new Date(obj.keykeeperSortedAt);
     view.attachments = obj.attachments?.map((a: any) => AttachmentView.fromJSON(a)) ?? [];
     view.fields = obj.fields?.map((f: any) => FieldView.fromJSON(f)) ?? [];
     view.passwordHistory =

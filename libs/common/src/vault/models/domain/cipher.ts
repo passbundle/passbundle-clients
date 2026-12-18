@@ -90,6 +90,8 @@ export class Cipher extends Domain {
   data?: string;
   /** Raw JSON-string partial-data envelope for PAM-gated rows; see {@link CipherData.partialData}. */
   partialData?: string;
+  /** Keykeeper: see {@link CipherData.keykeeperSortedAt}. */
+  keykeeperSortedAt?: Date;
 
   constructor(obj?: CipherData, localData?: LocalData) {
     super();
@@ -119,6 +121,8 @@ export class Cipher extends Domain {
     this.key = conditionalEncString(obj.key);
     this.data = obj.data;
     this.partialData = obj.partialData;
+    this.keykeeperSortedAt =
+      obj.keykeeperSortedAt != null ? new Date(obj.keykeeperSortedAt) : undefined;
 
     switch (this.type) {
       case CipherType.Login:
@@ -206,6 +210,8 @@ export class Cipher extends Domain {
 
     c.archivedDate = this.archivedDate != null ? this.archivedDate.toISOString() : undefined;
     c.partialData = this.partialData;
+    c.keykeeperSortedAt =
+      this.keykeeperSortedAt != null ? this.keykeeperSortedAt.toISOString() : undefined;
 
     this.buildDataModel(this, c, {
       name: null,
@@ -298,6 +304,8 @@ export class Cipher extends Domain {
     domain.revisionDate = new Date(obj.revisionDate);
     domain.deletedDate = obj.deletedDate != null ? new Date(obj.deletedDate) : undefined;
     domain.archivedDate = obj.archivedDate != null ? new Date(obj.archivedDate) : undefined;
+    domain.keykeeperSortedAt =
+      obj.keykeeperSortedAt != null ? new Date(obj.keykeeperSortedAt) : undefined;
     domain.name = encStringFrom(obj.name);
     domain.notes = encStringFrom(obj.notes);
     domain.key = encStringFrom(obj.key);

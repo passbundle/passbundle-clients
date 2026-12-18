@@ -58,6 +58,12 @@ export class CipherResponse extends BaseResponse {
    * encrypted name and, for logins, the encrypted URIs. Its presence marks the row as gated.
    */
   partialData?: string;
+  /**
+   * Keykeeper: when an import sorted this item into the person's account, for 7 days of moving it
+   * to their other account (DESIGN.md, "Work and personal", "Fixing a sort"). Only ever sent to
+   * the person it was sorted for.
+   */
+  keykeeperSortedAt?: string;
 
   constructor(response: any) {
     super(response);
@@ -80,6 +86,8 @@ export class CipherResponse extends BaseResponse {
     this.creationDate = this.getResponseProperty("CreationDate");
     this.deletedDate = this.getResponseProperty("DeletedDate");
     this.archivedDate = this.getResponseProperty("ArchivedDate");
+    const sortedAt = this.getResponseProperty("KeykeeperSortedAt");
+    this.keykeeperSortedAt = typeof sortedAt === "string" ? sortedAt : undefined;
 
     const login = this.getResponseProperty("Login");
     if (login != null) {

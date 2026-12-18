@@ -1,0 +1,254 @@
+import { TestBed } from "@angular/core/testing";
+import { Router } from "@angular/router";
+import { mock } from "jest-mock-extended";
+import { BehaviorSubject, of } from "rxjs";
+
+import { CollectionService } from "@bitwarden/admin-console/common";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
+import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
+import { Organization } from "@bitwarden/common/admin-console/models/domain/organization";
+import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
+import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { CipherId, CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/guid";
+import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
+import {
+  KeykeeperWorkPersonalAccounts,
+  WorkPersonalAccount,
+} from "@bitwarden/common/vault/keykeeper/work-personal-accounts";
+import { CipherData } from "@bitwarden/common/vault/models/data/cipher.data";
+import { CipherResponse } from "@bitwarden/common/vault/models/response/cipher.response";
+import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
+import { DialogService, ToastService } from "@bitwarden/components";
+
+import { copyOf, KeykeeperSortFixComponent } from "./keykeeper-sort-fix.component";
+
+const WORK = "work-user" as UserId;
+const HOME = "home-user" as UserId;
+const ORG = "org-1" as OrganizationId;
+const DAY = 24 * 60 * 60 * 1000;
+
+const work: WorkPersonalAccount = {
+  userId: WORK,
+  email: "ana@harbor-dental.example",
+  kind: "work",
+  unlocked: true,
+};
+const home: WorkPersonalAccount = {
+  userId: HOME,
+  email: "ana.lopez@gmail.com",
+  kind: "personal",
+  unlocked: true,
+};
+
+// DESIGN.md, "Work and personal", "Fixing a sort".
+describe("moving a login an import sorted to the other account, in the extension", () => {
+  let active: BehaviorSubject<{ id: UserId }>;
+  const cipherService = mock<CipherService>();
+  const apiService = mock<ApiService>();
+  const dialogService = mock<DialogService>();
+  const toastService = mock<ToastService>();
+  const router = mock<Router>();
+  const organizationService = mock<OrganizationService>();
+  let accounts: ReturnType<typeof mock<KeykeeperWorkPersonalAccounts>>;
+  let sut: KeykeeperSortFixComponent;
+  let stored: Record<string, CipherData>;
+
+  function item(id: string, organizationId?: string): CipherView {
+    const c = new CipherView();
+    c.id = id;
+    c.name = "Amazon";
+    c.organizationId = organizationId;
+    return c;
+  }
+
+  function sorted(id: string, daysAgo: number) {
+    stored[id] = new CipherData(
+      new CipherResponse({
+        id,
+        type: 1,
+        keykeeperSortedAt: new Date(Date.now() - daysAgo * DAY).toISOString(),
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    stored = {};
+    active = new BehaviorSubject({ id: WORK });
+    const accountService = mock<AccountService>();
+    (accountService as any).activeAccount$ = active;
+    cipherService.ciphers$.mockImplementation(() => of(stored as Record<CipherId, CipherData>));
+    organizationService.organizations$.mockReturnValue(
+      of([Object.assign(new Organization(), { id: ORG, name: "Harbor Dental" })]),
+    );
+    router.navigate.mockResolvedValue(true);
+    const i18n = mock<I18nService>();
+    i18n.t.mockImplementation((key: string) => key);
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: AccountService, useValue: accountService },
+        { provide: CipherService, useValue: cipherService },
+        { provide: ApiService, useValue: apiService },
+        { provide: OrganizationService, useValue: organizationService },
+        { provide: DialogService, useValue: dialogService },
+        { provide: ToastService, useValue: toastService },
+        { provide: I18nService, useValue: i18n },
+        { provide: Router, useValue: router },
+        { provide: AuthService, useValue: mock<AuthService>() },
+        { provide: PolicyService, useValue: mock<PolicyService>() },
+        { provide: CollectionService, useValue: mock<CollectionService>() },
+      ],
+    });
+    sut = TestBed.runInInjectionContext(() => new KeykeeperSortFixComponent());
+    accounts = mock<KeykeeperWorkPersonalAccounts>();
+    accounts.accounts.mockResolvedValue([work, home]);
+    accounts.ownFolder.mockResolvedValue({
+      organizationId: ORG,
+      collectionId: "own" as CollectionId,
+    });
+    (sut as any).accounts = accounts;
+  });
+
+  const offered = () => (sut as any).fix();
+
+  it("offers Move to Personal on a work login an import sorted, within 7 days", async () => {
+    sorted("a", 6.9);
+    await sut.load(item("a", ORG));
+    expect(offered()).toEqual(expect.objectContaining({ to: "personal", other: home }));
+  });
+
+  it("offers nothing after 7 days, for a login no import sorted, or without the other account unlocked", async () => {
+    sorted("a", 7.1);
+    await sut.load(item("a", ORG));
+    expect(offered()).toBeNull();
+    await sut.load(item("b", ORG));
+    expect(offered()).toBeNull();
+    sorted("a", 1);
+    accounts.accounts.mockResolvedValue([work, { ...home, unlocked: false }]);
+    await sut.load(item("a", ORG));
+    expect(offered()).toBeNull();
+    accounts.accounts.mockResolvedValue([work]);
+    await sut.load(item("a", ORG));
+    expect(offered()).toBeNull();
+  });
+
+  it("offers Move to Work on a personal login an import sorted, and nothing on the work account's own Personal", async () => {
+    active.next({ id: HOME });
+    sorted("p", 1);
+    await sut.load(item("p"));
+    expect(offered()).toEqual(expect.objectContaining({ to: "work", other: work }));
+    active.next({ id: WORK });
+    await sut.load(item("p"));
+    expect(offered()).toBeNull();
+  });
+
+  it("moves out of Work in order: the copy saved and marked, then the server takes the item out", async () => {
+    sorted("a", 2);
+    const cipher = item("a", ORG);
+    await sut.load(cipher);
+    const fix = offered();
+    const order: string[] = [];
+    accounts.saveInAccount.mockImplementation(async () => {
+      order.push("copy");
+      return ["copy-1"];
+    });
+    apiService.send.mockImplementation(async (_method: string, path: string) => {
+      order.push(path);
+      return path.endsWith("/sorted") ? { marked: ["copy-1"] } : null;
+    });
+
+    await sut.moveTo(fix, cipher, WORK);
+
+    expect(accounts.saveInAccount).toHaveBeenCalledWith(HOME, [
+      expect.objectContaining({ organizationId: undefined, collectionIds: [], id: "" }),
+    ]);
+    expect(order).toEqual([
+      "copy",
+      "/keykeeper/ciphers/sorted",
+      "/keykeeper/ciphers/a/move-to-personal",
+    ]);
+    expect(apiService.send.mock.calls[0][2]).toEqual({
+      ids: ["copy-1"],
+      sortedAt: fix.sortedAt.toISOString(),
+    });
+    expect(cipherService.delete).toHaveBeenCalledWith("a", WORK);
+  });
+
+  it("deletes the copy again when the work account's server refuses the move", async () => {
+    sorted("a", 2);
+    const cipher = item("a", ORG);
+    await sut.load(cipher);
+    accounts.saveInAccount.mockResolvedValue(["copy-1"]);
+    apiService.send.mockImplementation(async (method: string, path: string) => {
+      if (path.endsWith("/move-to-personal")) {
+        throw new Error(
+          "Items in Work can be moved to Personal only in the 7 days after an import sorted them.",
+        );
+      }
+      return method === "POST" ? { marked: [] } : null;
+    });
+
+    await expect(sut.moveTo(offered(), cipher, WORK)).rejects.toThrow("only in the 7 days");
+
+    expect(apiService.send).toHaveBeenCalledWith("DELETE", "/ciphers/copy-1", null, HOME, false);
+    expect(cipherService.delete).toHaveBeenCalledWith("copy-1", HOME);
+    expect(cipherService.delete).not.toHaveBeenCalledWith("a", WORK);
+  });
+
+  it("moves into Work: the copy saved in the own folder and marked, then the personal one deleted for good", async () => {
+    active.next({ id: HOME });
+    sorted("p", 1);
+    const cipher = item("p");
+    await sut.load(cipher);
+    accounts.saveInAccount.mockResolvedValue(["copy-2"]);
+    apiService.send.mockResolvedValue({ marked: ["copy-2"] });
+
+    await sut.moveTo(offered(), cipher, HOME);
+
+    expect(accounts.saveInAccount).toHaveBeenCalledWith(WORK, [expect.any(CipherView)]);
+    expect(apiService.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/ciphers/sorted",
+      expect.objectContaining({ ids: ["copy-2"] }),
+      WORK,
+      true,
+    );
+    expect(cipherService.deleteWithServer).toHaveBeenCalledWith("p", HOME);
+  });
+
+  it("asks first, in the design's words, and moves nothing on Cancel", async () => {
+    sorted("a", 2);
+    const cipher = item("a", ORG);
+    (sut as any).cipher = () => cipher;
+    await sut.load(cipher);
+    dialogService.openSimpleDialog.mockResolvedValue(false);
+    await (sut as any).move();
+    expect(dialogService.openSimpleDialog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: {
+          key: "keykeeperMoveToPersonalConfirm",
+          placeholders: ["Amazon", "Harbor Dental"],
+        },
+        acceptButtonText: { key: "keykeeperMove" },
+      }),
+    );
+    expect(accounts.saveInAccount).not.toHaveBeenCalled();
+  });
+
+  it("copies an item's contents only: no id, owner, folders, key, or files", () => {
+    const original = item("a", ORG);
+    original.collectionIds = ["own"];
+    original.folderId = "f";
+    const copy = copyOf(original);
+    expect(copy).not.toBe(original);
+    expect(copy.id).toBe("");
+    expect(copy.organizationId).toBeUndefined();
+    expect(copy.collectionIds).toEqual([]);
+    expect(copy.folderId).toBeUndefined();
+    expect(copy.attachments).toEqual([]);
+    expect(copy.name).toBe("Amazon");
+    expect(original.organizationId).toBe(ORG);
+  });
+});

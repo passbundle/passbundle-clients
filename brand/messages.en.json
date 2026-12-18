@@ -3029,5 +3029,46 @@
         "example": "Google"
       }
     }
+  },
+  "keykeeperMoveToPersonal": {
+    "message": "Move to Personal"
+  },
+  "keykeeperMoveToWork": {
+    "message": "Move to Work"
+  },
+  "keykeeperMoveToPersonalConfirm": {
+    "message": "Move $NAME$ to your personal account? It leaves $ORGANIZATION$, and $ORGANIZATION$'s event log shows that one of your items moved to your personal account.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Netflix"
+      },
+      "organization": {
+        "content": "$2",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperMoveToWorkConfirm": {
+    "message": "Move $NAME$ to Work? $ORGANIZATION$'s owners and admins will be able to see it.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "QuickBooks"
+      },
+      "organization": {
+        "content": "$2",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperMove": {
+    "message": "Move"
+  },
+  "keykeeperMovedToPersonal": {
+    "message": "Moved to Personal."
+  },
+  "keykeeperMovedToWork": {
+    "message": "Moved to Work."
   }
 }

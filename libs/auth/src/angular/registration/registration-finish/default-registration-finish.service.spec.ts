@@ -19,6 +19,7 @@ import { MasterKey, UserKey } from "@bitwarden/common/types/key";
 import {
   DEFAULT_KDF_CONFIG,
   EncString,
+  EncryptService,
   LegacyCompatKeyService,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
@@ -27,6 +28,9 @@ import { PasswordInputResult } from "../../input-password/password-input-result"
 
 import { DefaultRegistrationFinishService } from "./default-registration-finish.service";
 
+// Keykeeper: the account's quantum-safe public key is new at each sign-up, so
+// the snapshot holds its place; its private form is the sealing mock's.
+const HYBRID_KEYS = { keykeeperKemPublicKey: expect.any(String) };
 describe("DefaultRegistrationFinishService", () => {
   let service: DefaultRegistrationFinishService;
 
@@ -35,6 +39,7 @@ describe("DefaultRegistrationFinishService", () => {
   let masterPasswordService: MockProxy<MasterPasswordServiceAbstraction>;
   let configService: MockProxy<ConfigService>;
   let sdkService: MockProxy<SdkService>;
+  let encryptService: MockProxy<EncryptService>;
 
   beforeEach(() => {
     legacyCompatKeyService = mock<LegacyCompatKeyService>();
@@ -42,6 +47,11 @@ describe("DefaultRegistrationFinishService", () => {
     masterPasswordService = mock<MasterPasswordServiceAbstraction>();
     configService = mock<ConfigService>();
     sdkService = mock<SdkService>();
+    // Keykeeper: seals the account's quantum-safe private form at sign-up.
+    encryptService = mock<EncryptService>();
+    encryptService.encryptBytes.mockResolvedValue({
+      encryptedString: "2.hybrid|private|form",
+    } as EncString);
 
     service = new DefaultRegistrationFinishService(
       legacyCompatKeyService,
@@ -49,6 +59,7 @@ describe("DefaultRegistrationFinishService", () => {
       masterPasswordService,
       configService,
       sdkService,
+      encryptService,
     );
 
     configService.getFeatureFlag.mockResolvedValue(false);
@@ -170,15 +181,23 @@ describe("DefaultRegistrationFinishService", () => {
           },
           masterPasswordAuthentication: masterPasswordAuthentication,
           masterPasswordUnlock: masterPasswordUnlock,
+          // Keykeeper: the account's quantum-safe key pair, its private form
+          // sealed under the new user key.
+          keykeeperKemPublicKey: expect.stringMatching(/^AQBR/),
+          keykeeperKemPrivateKey: "2.hybrid|private|form",
         }),
       );
+      expect(encryptService.encryptBytes).toHaveBeenCalledWith(expect.any(Uint8Array), userKey);
+      const sealed = encryptService.encryptBytes.mock.calls[0][0];
+      expect([sealed.length, sealed[0], sealed[1], sealed[2]]).toEqual([35, 1, 0, 0x51]);
 
       const registerCall = accountApiService.registerFinish.mock.calls[0][0];
       expect(registerCall).toBeInstanceOf(RegisterFinishRequest);
+      expect(registerCall.keykeeperKemPublicKey).toHaveLength(2224);
       expect((registerCall as RegisterFinishRequest).masterPasswordAuthentication).toBeDefined();
       expect((registerCall as RegisterFinishRequest).masterPasswordUnlock).toBeDefined();
 
-      expect(registerCall).toMatchSnapshot();
+      expect(registerCall).toMatchSnapshot(HYBRID_KEYS);
     });
 
     it("does not invoke the SDK flow when the feature flag is off", async () => {

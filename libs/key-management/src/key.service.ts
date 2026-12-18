@@ -14,11 +14,15 @@ import {
 } from "rxjs";
 
 import { EncryptedOrganizationKeyData } from "@bitwarden/common/admin-console/models/data/encrypted-organization-key.data";
-import { BaseEncryptedOrganizationKey } from "@bitwarden/common/admin-console/models/domain/encrypted-organization-key";
+import {
+  BaseEncryptedOrganizationKey,
+  EncryptedOrganizationKey,
+} from "@bitwarden/common/admin-console/models/domain/encrypted-organization-key";
 import { ProfileOrganizationResponse } from "@bitwarden/common/admin-console/models/response/profile-organization.response";
 import { ProfileProviderOrganizationResponse } from "@bitwarden/common/admin-console/models/response/profile-provider-organization.response";
 import { ProfileProviderResponse } from "@bitwarden/common/admin-console/models/response/profile-provider.response";
 import { AccountCryptographicStateService } from "@bitwarden/common/key-management/account-cryptography/account-cryptographic-state.service";
+import { USER_KEYKEEPER_HYBRID_KEY } from "@bitwarden/common/key-management/keykeeper/hybrid-key.state";
 import { USER_KEY } from "@bitwarden/common/key-management/state-definitions";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
@@ -53,6 +57,7 @@ import {
   KeyService as KeyServiceAbstraction,
 } from "./abstractions/key.service";
 import { BiometricsService } from "./biometrics/biometric.service";
+import { HybridKeyPair } from "./keykeeper/hybrid/hybrid";
 
 const PERF_TRACK_GROUP = PerfTrackGroup.KeyManagement;
 const PERF_TRACK = "DefaultKeyService";
@@ -415,8 +420,10 @@ export class DefaultKeyService implements KeyServiceAbstraction {
         return combineLatest([
           this.encryptedOrgKeysState$(userId),
           this.providerKeysHelper$(userId, userPrivateKey),
+          // Keykeeper: organization keys open with the account's quantum-safe key.
+          this.hybridKeyPair$(userId),
         ]).pipe(
-          switchMap(async ([encryptedOrgKeys, providerKeys]) => {
+          switchMap(async ([encryptedOrgKeys, providerKeys, hybridKey]) => {
             const measurement = this.logService.startMeasurement(
               PerfTrackGroup.Unlock,
               "Crypto",
@@ -449,7 +456,18 @@ export class DefaultKeyService implements KeyServiceAbstraction {
                   userPubKey!,
                 );
               } else {
-                orgKey = encrypted.encryptedOrganizationKey;
+                // Keykeeper: the bridge to the SDK (DESIGN.md, "The web vault,
+                // the extension, and the tool"), which opens organization keys
+                // only as RSA wraps. Each `pq1.` key is opened with the
+                // account's quantum-safe key and wrapped to the account's own
+                // RSA public key here, in memory only: it goes to
+                // initialize_org_crypto and is never stored or sent. Anything
+                // else, the old RSA wrap included, isn't passed on.
+                const opened = await this.openOrganizationKey(encrypted, hybridKey, orgId, userId);
+                if (opened == null) {
+                  continue;
+                }
+                orgKey = await this.encryptService.encapsulateKeyUnsigned(opened, userPubKey!);
               }
 
               result[orgId] = orgKey;
@@ -470,6 +488,90 @@ export class DefaultKeyService implements KeyServiceAbstraction {
     );
   }
 
+  // Keykeeper: the account's quantum-safe key pair (DESIGN.md, "Quantum-safe
+  // encryption", "Keys"), kept as the server sends it and opened with the user
+  // key only when it's used.
+  async setHybridKey(
+    publicKey: string | null,
+    privateKey: string | null,
+    userId: UserId,
+  ): Promise<void> {
+    if (userId == null) {
+      throw new Error("UserId is required");
+    }
+    await this.stateProvider.setUserState(
+      USER_KEYKEEPER_HYBRID_KEY,
+      publicKey != null && privateKey != null ? { publicKey, privateKey } : null,
+      userId,
+    );
+  }
+
+  hybridKeyPair$(userId: UserId): Observable<HybridKeyPair | null> {
+    return this.userKey$(userId).pipe(
+      switchMap((userKey) =>
+        userKey == null ? of(null) : this.hybridKeyPairWith$(userId, userKey),
+      ),
+    );
+  }
+
+  private hybridKeyPairWith$(userId: UserId, userKey: UserKey): Observable<HybridKeyPair | null> {
+    return this.stateProvider.getUser(userId, USER_KEYKEEPER_HYBRID_KEY).state$.pipe(
+      distinctUntilChanged(
+        (a, b) => a?.privateKey === b?.privateKey && a?.publicKey === b?.publicKey,
+      ),
+      switchMap(async (data) => {
+        if (data?.privateKey == null) {
+          return null;
+        }
+        try {
+          const form = await this.encryptService.decryptBytes(
+            new EncString(data.privateKey),
+            userKey,
+          );
+          if (form == null) {
+            return null;
+          }
+          const pair = await HybridKeyPair.fromPrivateForm(form);
+          // Opening uses the key the seed makes, never the one the server
+          // reports; a difference is worth knowing about.
+          if (pair.publicKeyBase64() !== data.publicKey) {
+            this.logService.error(
+              `Keykeeper: the server's quantum-safe public key for user ${userId} isn't the one its private key makes.`,
+            );
+          }
+          return pair;
+        } catch (e) {
+          this.logService.error(
+            `Keykeeper: the quantum-safe private key for user ${userId} didn't open.`,
+            e,
+          );
+          return null;
+        }
+      }),
+    );
+  }
+
+  /** Keykeeper: an organization's `pq1.` key, opened, or null (and why, in the log). */
+  private async openOrganizationKey(
+    encrypted: EncryptedOrganizationKey,
+    hybridKey: HybridKeyPair | null,
+    organizationId: OrganizationId,
+    userId: UserId,
+  ): Promise<OrgKey | null> {
+    if (hybridKey == null) {
+      this.logService.error(
+        `Keykeeper: organization ${organizationId}'s key needs the account's quantum-safe key, which isn't here.`,
+      );
+      return null;
+    }
+    try {
+      return await encrypted.decryptHybrid(hybridKey, organizationId, userId);
+    } catch (e) {
+      this.logService.error(`Keykeeper: organization ${organizationId}'s key didn't open.`, e);
+      return null;
+    }
+  }
+
   cipherDecryptionKeys$(userId: UserId): Observable<CipherDecryptionKeys | null> {
     return this.userPrivateKeyHelper$(userId)?.pipe(
       switchMap((userKeys) => {
@@ -487,8 +589,10 @@ export class DefaultKeyService implements KeyServiceAbstraction {
         return combineLatest([
           this.encryptedOrgKeysState$(userId),
           this.providerKeysHelper$(userId, userPrivateKey),
+          // Keykeeper: organization keys open with the account's quantum-safe key.
+          this.hybridKeyPairWith$(userId, userKeys.userKey),
         ]).pipe(
-          switchMap(async ([encryptedOrgKeys, providerKeys]) => {
+          switchMap(async ([encryptedOrgKeys, providerKeys, hybridKey]) => {
             const result: Record<OrganizationId, OrgKey> = {};
             encryptedOrgKeys = encryptedOrgKeys ?? {};
             for (const orgId of Object.keys(encryptedOrgKeys) as OrganizationId[]) {
@@ -508,7 +612,14 @@ export class DefaultKeyService implements KeyServiceAbstraction {
                 }
                 decrypted = await encrypted.decrypt(this.encryptService, providerKeys!);
               } else {
-                decrypted = await encrypted.decrypt(this.encryptService, userPrivateKey);
+                // Keykeeper: a `pq1.` wrap, opened with the account's
+                // quantum-safe key; anything else, the old RSA wrap included,
+                // isn't opened, and the organization's items stay closed.
+                const opened = await this.openOrganizationKey(encrypted, hybridKey, orgId, userId);
+                if (opened == null) {
+                  continue;
+                }
+                decrypted = opened;
               }
 
               result[orgId] = decrypted;

@@ -1,5 +1,6 @@
 import { webcrypto } from "node:crypto";
 
+import * as proofsV2 from "./join-proofs-v2.vectors.json";
 import {
   compareJoiningMarks,
   joiningSealedAt,
@@ -33,29 +34,16 @@ describe("Join seals, version 1, against the vectors", () => {
     );
   });
 
-  it("proves a join knew the secret, for this person's key only", async () => {
-    const proof = await seals.joinProof(
-      input.joinSecret,
-      input.organizationId,
-      input.userId,
-      userPublicKey,
-    );
-    expect(proof).toBe(vectors.joinProof);
-    const check = (
-      p: string,
-      key = userPublicKey,
-      user = input.userId,
-      org = input.organizationId,
-    ) => seals.checkJoinProof(p, input.joinSecret, org, user, key);
-    expect(await check(proof)).toBe(true);
-    // Another key, person, or organization: the server can't swap any of them.
-    const otherKey = new Uint8Array(userPublicKey);
-    otherKey[0] ^= 1;
-    expect(await check(proof, otherKey)).toBe(false);
-    expect(await check(proof, userPublicKey, "someone-else")).toBe(false);
-    expect(await check(proof, userPublicKey, input.userId, "another-org")).toBe(false);
-    expect(await check("")).toBe(false);
-    expect(await check("not a seal")).toBe(false);
+  it("no longer takes a version 1 join proof (an RSA key's, 44 characters)", async () => {
+    expect(
+      await seals.checkJoinProof(
+        vectors.joinProof,
+        input.joinSecret,
+        input.organizationId,
+        input.userId,
+        userPublicKey,
+      ),
+    ).toBe(false);
   });
 
   it("no longer takes version 1 invitation and staff seals, which never end", async () => {
@@ -255,5 +243,36 @@ describe("Joining seals, version 3, against the vectors", () => {
     expect(joiningSealSource(vectors.joiningSeals[0].seal)).toBeNull();
     expect(joiningSealSource(joining.seals[0].seal)).toBeNull();
     expect(joiningSealSource(v2.inviteSeal.seal)).toBeNull();
+  });
+});
+
+describe("Join proofs, version 2, against docs/vectors/join-proofs-v2.json", () => {
+  const people = proofsV2.inputs.people;
+  const keyOf = (name: string) => bytes(people.find((p) => p.name === name)!.publicKey);
+  const secret = proofsV2.inputs.joinSecret;
+
+  it("proves a join knew the secret, bound to the person's quantum-safe key, as v2. and base64url", async () => {
+    for (const p of proofsV2.proofs) {
+      const proof = await seals.joinProof(secret, p.organizationId, p.userId, keyOf(p.publicKey));
+      expect({ name: p.name, proof }).toEqual({ name: p.name, proof: p.proof });
+      expect(
+        await seals.checkJoinProof(p.proof, secret, p.organizationId, p.userId, keyOf(p.publicKey)),
+      ).toBe(true);
+    }
+  });
+
+  it("refuses every refusal, a proof in another form as one that doesn't match", async () => {
+    expect(proofsV2.refusals.length).toBeGreaterThan(10);
+    expect(new Set(proofsV2.refusals.map((r) => r.why))).toEqual(new Set(["form", "mismatch"]));
+    for (const r of proofsV2.refusals) {
+      const checked = await seals.checkJoinProof(
+        r.proof,
+        secret,
+        r.organizationId,
+        r.userId,
+        keyOf(r.publicKey),
+      );
+      expect({ name: r.name, checked }).toEqual({ name: r.name, checked: false });
+    }
   });
 });

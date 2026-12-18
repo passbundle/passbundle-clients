@@ -22,6 +22,12 @@ export type MspClientSeats = {
   /** Today's, this month only and only for a client now. */
   today: number | null;
   /**
+   * A client now that pays for PassBundle directly, so none of its seats are
+   * in the pool (DESIGN.md, "Who pays for a client"). Older servers leave it
+   * out.
+   */
+  paysDirectly?: boolean;
+  /**
    * This month, for a client the pool covers now, where an MSP's own company
    * can be free: whether the month can still count for it, if it's marked now
    * and stays marked.

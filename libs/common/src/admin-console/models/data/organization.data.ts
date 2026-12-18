@@ -78,6 +78,7 @@ export class OrganizationData {
   keykeeperFromMsp: boolean;
   keykeeperEmailDomains: string[];
   keykeeperWorkSites: string[];
+  keykeeperMspName: string | null;
   keykeeperPlan: KeykeeperPlan;
   useMyItems: boolean;
   useInviteLinks: boolean;
@@ -154,6 +155,8 @@ export class OrganizationData {
     this.keykeeperFromMsp = response.keykeeperFromMsp === true;
     this.keykeeperEmailDomains = orgSiteList(response.keykeeperEmailDomains);
     this.keykeeperWorkSites = orgSiteList(response.keykeeperWorkSites);
+    this.keykeeperMspName =
+      typeof response.keykeeperMspName === "string" ? response.keykeeperMspName : null;
     this.keykeeperPlan = keykeeperPlanFrom(response.keykeeperPlan);
     this.useMyItems = response.useMyItems;
     this.useInviteLinks = response.useInviteLinks;

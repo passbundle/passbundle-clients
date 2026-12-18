@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, signal } from "@angular/core";
 
+import { workAccountSentence } from "@bitwarden/common/admin-console/keykeeper/work-account-notice";
 import { ButtonModule, CalloutModule, TypographyModule } from "@bitwarden/components";
 
 import { PopupFooterComponent } from "../../platform/popup/layout/popup-footer.component";
@@ -12,8 +13,10 @@ import { JOIN_ANSWER_KEY, JOIN_REQUEST_KEY, JoinAnswer, StoredJoinRequest } from
  * install command named, before the extension joins it. Says what joining
  * means, what account recovery lets the organization's admins do, and
  * whether they'll see how many of the person's own passwords are weak,
- * reused, or exposed. See enrollment.ts and DESIGN.md, "Onboarding through
- * the RMM" and "Members' own passwords".
+ * reused, or exposed, and, for an organization with "Remove individual vault"
+ * on, that a work account's contents are the company's. See enrollment.ts and
+ * DESIGN.md, "Onboarding through the RMM", "Members' own passwords", and "Work
+ * and personal".
  */
 @Component({
   selector: "app-keykeeper-join-page",
@@ -35,6 +38,11 @@ import { JOIN_ANSWER_KEY, JOIN_REQUEST_KEY, JoinAnswer, StoredJoinRequest } from
             Your IT admin set up this browser so you can join {{ r.organizationName }}. Once an
             admin confirms you, you'll see what {{ r.organizationName }} shares with you.
           </p>
+          @if (r.workAccount) {
+            <p bitTypography="body1" data-testid="keykeeper-join-work-account">
+              {{ workAccountSentence(r) }}
+            </p>
+          }
           @if (r.accountRecovery) {
             <bit-callout type="warning" title="Account recovery">
               {{ r.organizationName }}'s admins will be able to reset your master password if you
@@ -98,6 +106,11 @@ export class KeykeeperJoinPageComponent implements OnInit {
     const stored = (await chrome.storage.session.get(JOIN_REQUEST_KEY))[JOIN_REQUEST_KEY];
     this.request.set((stored as StoredJoinRequest | undefined) ?? null);
     this.loaded.set(true);
+  }
+
+  /** That a work account's contents are the company's, naming its MSP where it has one. */
+  protected workAccountSentence(request: StoredJoinRequest): string {
+    return workAccountSentence(request.organizationName, request.mspName);
   }
 
   protected list(names: string[]): string {

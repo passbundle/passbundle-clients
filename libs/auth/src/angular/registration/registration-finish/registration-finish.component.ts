@@ -6,6 +6,7 @@ import { ActivatedRoute, Params, Router, RouterModule } from "@angular/router";
 import { Subject, firstValueFrom } from "rxjs";
 
 import { AuthRoute } from "@bitwarden/angular/auth/constants";
+import { KeykeeperWorkAccountInviteComponent } from "@bitwarden/angular/auth/keykeeper/work-account-invite.component";
 import { getOpenOrgInviteStatusErrorUi } from "@bitwarden/angular/auth/organization-invite";
 import { PremiumInterestStateService } from "@bitwarden/angular/billing/services/premium-interest/premium-interest-state.service.abstraction";
 import { JslibModule } from "@bitwarden/angular/jslib.module";
@@ -84,6 +85,7 @@ export type RegistrationFinishViewState =
     InputPasswordComponent,
     ButtonModule,
     IconModule,
+    KeykeeperWorkAccountInviteComponent,
   ],
 })
 export class RegistrationFinishComponent implements OnInit, OnDestroy {

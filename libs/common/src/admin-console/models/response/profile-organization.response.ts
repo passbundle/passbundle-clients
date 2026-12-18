@@ -81,6 +81,8 @@ export class ProfileOrganizationResponse extends BaseResponse {
   keykeeperEmailDomains: string[];
   /** Keykeeper: the sites its owners and admins listed as work sites. */
   keykeeperWorkSites: string[];
+  /** Keykeeper: the MSP that manages the organization, by name, or null. */
+  keykeeperMspName: string | null;
   /** Keykeeper: the organization's plan, for the Plan page and the plan banners. */
   keykeeperPlan: KeykeeperPlan;
   useMyItems: boolean;
@@ -179,6 +181,10 @@ export class ProfileOrganizationResponse extends BaseResponse {
     // personal"). A server that doesn't say has none.
     this.keykeeperEmailDomains = orgSiteList(this.getResponseProperty("KeykeeperEmailDomains"));
     this.keykeeperWorkSites = orgSiteList(this.getResponseProperty("KeykeeperWorkSites"));
+    // Keykeeper: for the sentence on what a work account's contents are (DESIGN.md, "Saying plainly
+    // what's the company's"). A server that doesn't say names none.
+    const mspName = this.getResponseProperty("KeykeeperMspName");
+    this.keykeeperMspName = typeof mspName === "string" && mspName.trim() !== "" ? mspName : null;
     // Keykeeper: a server that doesn't say doesn't enforce plans (DESIGN.md, "Plans and billing").
     this.keykeeperPlan = keykeeperPlanFrom(this.getResponseProperty("KeykeeperPlan"));
     this.useMyItems = this.getResponseProperty("UseMyItems") ?? false;

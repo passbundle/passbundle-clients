@@ -21,6 +21,14 @@ export interface DirectOrgInviteUrlParams {
   initOrganization: string;
   orgUserHasExistingUser: string;
   orgSsoIdentifier?: string;
+  /**
+   * Keykeeper: "1" for an organization with "Remove individual vault" on, so the page says a work
+   * account's contents are the company's; and its MSP's name, for an MSP's client (DESIGN.md,
+   * "Saying plainly what's the company's"). Only words: a link someone changed can only leave them
+   * out.
+   */
+  keykeeperWorkAccount?: string;
+  keykeeperMspName?: string;
 }
 
 /**
@@ -42,6 +50,12 @@ export class DirectOrganizationInvite {
   organizationName: string;
   organizationUserId: string;
   token: string;
+  /**
+   * Keykeeper: see {@link DirectOrgInviteUrlParams.keykeeperWorkAccount}. Set only when true, so an
+   * invite without them is the same object it always was.
+   */
+  keykeeperWorkAccount?: boolean;
+  keykeeperMspName?: string;
 
   constructor(data: {
     email: string;
@@ -52,6 +66,8 @@ export class DirectOrganizationInvite {
     organizationName: string;
     organizationUserId: string;
     token: string;
+    keykeeperWorkAccount?: boolean;
+    keykeeperMspName?: string;
   }) {
     this.email = data.email;
     this.initOrganization = data.initOrganization;
@@ -61,6 +77,12 @@ export class DirectOrganizationInvite {
     this.organizationName = data.organizationName;
     this.organizationUserId = data.organizationUserId;
     this.token = data.token;
+    if (data.keykeeperWorkAccount === true) {
+      this.keykeeperWorkAccount = true;
+      if (typeof data.keykeeperMspName === "string" && data.keykeeperMspName.trim() !== "") {
+        this.keykeeperMspName = data.keykeeperMspName;
+      }
+    }
   }
 
   /**
@@ -96,6 +118,8 @@ export class DirectOrganizationInvite {
       initOrganization: params.initOrganization.toLowerCase() === "true",
       orgUserHasExistingUser: params.orgUserHasExistingUser.toLowerCase() === "true",
       orgSsoIdentifier: params.orgSsoIdentifier,
+      keykeeperWorkAccount: params.keykeeperWorkAccount === "1",
+      keykeeperMspName: params.keykeeperMspName,
     });
   }
 

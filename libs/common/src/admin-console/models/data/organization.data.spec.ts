@@ -138,6 +138,29 @@ describe("an organization's email domains and work sites", () => {
   });
 });
 
+// Keykeeper: the MSP that manages the organization, for the sentence on what a work account's
+// contents are (DESIGN.md, "Saying plainly what's the company's").
+describe("an organization's MSP, by name", () => {
+  function fromProfile(answer: Record<string, unknown>) {
+    const data = new OrganizationData(new ProfileOrganizationResponse({ id: "org", ...answer }), {
+      isMember: true,
+      isProviderUser: false,
+    });
+    return new Organization(OrganizationData.fromJSON(JSON.parse(JSON.stringify(data))));
+  }
+
+  it("is kept as the server sends it", () => {
+    expect(fromProfile({ keykeeperMspName: "Northwind IT" }).keykeeperMspName).toBe("Northwind IT");
+  });
+
+  it("is none on a server that doesn't say, or for anything but a name", () => {
+    expect(fromProfile({}).keykeeperMspName).toBeNull();
+    expect(fromProfile({ keykeeperMspName: null }).keykeeperMspName).toBeNull();
+    expect(fromProfile({ keykeeperMspName: " " }).keykeeperMspName).toBeNull();
+    expect(fromProfile({ keykeeperMspName: 3 }).keykeeperMspName).toBeNull();
+  });
+});
+
 // Keykeeper: the organization's plan, for the Plan page and the plan banners (DESIGN.md, "Plans and billing").
 describe("an organization's plan", () => {
   function fromProfile(answer: Record<string, unknown>) {

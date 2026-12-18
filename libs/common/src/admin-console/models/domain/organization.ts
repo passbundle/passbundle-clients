@@ -122,6 +122,8 @@ export class Organization {
    */
   keykeeperEmailDomains: string[];
   keykeeperWorkSites: string[];
+  /** Keykeeper: the MSP that manages the organization, by name, or null (DESIGN.md, "Work and personal"). */
+  keykeeperMspName: string | null;
   /**
    * Keykeeper: the organization's plan as the server told it, for the Plan page and the plan
    * banners (DESIGN.md, "Plans and billing"). Nothing is enforced from it.
@@ -202,6 +204,7 @@ export class Organization {
     this.keykeeperFromMsp = obj.keykeeperFromMsp === true;
     this.keykeeperEmailDomains = orgSiteList(obj.keykeeperEmailDomains);
     this.keykeeperWorkSites = orgSiteList(obj.keykeeperWorkSites);
+    this.keykeeperMspName = typeof obj.keykeeperMspName === "string" ? obj.keykeeperMspName : null;
     this.keykeeperPlan = keykeeperPlanFrom(obj.keykeeperPlan);
     this.useMyItems = obj.useMyItems;
     this.useInviteLinks = obj.useInviteLinks;

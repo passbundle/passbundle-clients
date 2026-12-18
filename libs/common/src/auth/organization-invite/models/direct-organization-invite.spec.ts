@@ -88,6 +88,37 @@ describe("DirectOrganizationInvite", () => {
       expect(result!.orgSsoIdentifier).toBeUndefined();
     });
 
+    // Keykeeper: DESIGN.md, "Work and personal", "Saying plainly what's the company's".
+    it("carries the work account's sentence's values when the link has them", () => {
+      const result = DirectOrganizationInvite.fromUrlParams({
+        ...validParams(),
+        keykeeperWorkAccount: "1",
+        keykeeperMspName: "Northwind IT",
+      });
+      expect(result).toMatchObject({
+        keykeeperWorkAccount: true,
+        keykeeperMspName: "Northwind IT",
+      });
+      const json = JSON.parse(JSON.stringify(result));
+      expect(DirectOrganizationInvite.fromJSON(json)).toMatchObject({
+        keykeeperWorkAccount: true,
+        keykeeperMspName: "Northwind IT",
+      });
+    });
+
+    it("leaves them out without them, or with anything but 1", () => {
+      expect(
+        DirectOrganizationInvite.fromUrlParams(validParams())!.keykeeperWorkAccount,
+      ).toBeUndefined();
+      const other = DirectOrganizationInvite.fromUrlParams({
+        ...validParams(),
+        keykeeperWorkAccount: "true",
+        keykeeperMspName: "Northwind IT",
+      });
+      expect(other!.keykeeperWorkAccount).toBeUndefined();
+      expect(other!.keykeeperMspName).toBeUndefined();
+    });
+
     it.each([
       "organizationId",
       "organizationUserId",

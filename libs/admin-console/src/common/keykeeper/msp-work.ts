@@ -3,11 +3,14 @@
 // key in every organization where the person is an owner or admin and that
 // confirms automatically (giving the org key the normal way, encrypted to the
 // member's public key), when something the server can't forge vouches for
-// them (join-checks.ts), and keeps MSP clients' copies of the MSP's templates
-// current, only in clients whose client seal this device checks. Both need
-// the person's unlocked keys, so this runs in the web vault and the browser
+// them (join-checks.ts), makes the folder of their own that a member the
+// organization's "Remove individual vault" binds gets, where a confirm didn't
+// make it, and keeps MSP clients' copies of the MSP's templates current, only
+// in clients whose client seal this device checks. All of it needs the
+// person's unlocked keys, so this runs in the web vault and the browser
 // extension while they're unlocked.
-// See DESIGN.md, "Joining", "MSP console", and "MSP templates".
+// See DESIGN.md, "Joining", "MSP console", "MSP templates", and "Work and
+// personal".
 
 import {
   EMPTY,
@@ -66,6 +69,8 @@ export class KeykeeperMspWork {
    * forever; a run with `retry` tries them again.
    */
   private readonly failed = new Set<string>();
+  /** Whether the server has the own folders' routes; an older one answers 404 once. */
+  private ownFoldersOnServer = true;
   private readonly updated = new Subject<void>();
   /** Emits after members were confirmed or template copies written. */
   readonly updated$: Observable<void> = this.updated.asObservable();
@@ -149,6 +154,9 @@ export class KeykeeperMspWork {
     let changed = false;
     // confirmWaiting tells listeners itself when it confirmed someone.
     failures.push(...(await this.confirmWaiting()).failed);
+    // After confirming, so someone just let in gets theirs in the same run if
+    // their confirm didn't make it.
+    failures.push(...(await this.makeOwnFolders()));
     failures.push(...((await this.scripts?.refresh()) ?? []));
     for (const summary of await this.requests.list()) {
       if (summary.role === "admin") {
@@ -180,6 +188,57 @@ export class KeykeeperMspWork {
     // so this device never goes back to an older setting than it has seen.
     await this.joinChecks.learnJoining(userId, joining);
     return this.confirm(pending.filter((p) => p.autoConfirm));
+  }
+
+  /**
+   * Makes the folder of their own that each member the organization's "Remove
+   * individual vault" binds gets, where no confirm made it (the policy turned
+   * on after they joined, say), in the organizations where this person is an
+   * owner or admin: named as upstream's confirm names it, "My Items" encrypted
+   * with the organization's key, which the server never has. A failure is
+   * said once a session, like a template copy's (DESIGN.md, "Work and
+   * personal", "When no confirm made it").
+   */
+  private async makeOwnFolders(): Promise<string[]> {
+    if (!this.ownFoldersOnServer) {
+      return [];
+    }
+    const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
+    const organizations = await firstValueFrom(this.organizationService.organizations$(userId));
+    const ownerOrAdmin = (id: string) =>
+      organizations.find((o) => o.id === id && (o.isOwner || o.isAdmin));
+    if (!organizations.some((o) => o.isOwner || o.isAdmin)) {
+      return [];
+    }
+    const missing = await this.requests.ownFoldersMissing();
+    if (missing == null) {
+      this.ownFoldersOnServer = false;
+      return [];
+    }
+    const failures: string[] = [];
+    let made = false;
+    for (const m of missing) {
+      // Only where this person is an owner or admin, whatever the server lists.
+      const organization = ownerOrAdmin(m.organizationId);
+      const key = `own-folder:${m.organizationId}:${m.memberId}`;
+      if (organization == null || this.failed.has(key)) {
+        continue;
+      }
+      try {
+        const name = await firstValueFrom(
+          this.organizationUserService.keykeeperOwnFolderName(organization),
+        );
+        made =
+          (await this.requests.makeOwnFolder(organization.id, m.memberId, name)).created || made;
+      } catch (e) {
+        this.failed.add(key);
+        failures.push(`${m.email}'s own folder in ${organization.name}: ${plainErrorMessage(e)}`);
+      }
+    }
+    if (made) {
+      this.updated.next();
+    }
+    return failures;
   }
 
   /**

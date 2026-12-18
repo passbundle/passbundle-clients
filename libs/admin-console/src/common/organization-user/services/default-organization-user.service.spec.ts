@@ -1,5 +1,5 @@
 import { TestBed } from "@angular/core/testing";
-import { of } from "rxjs";
+import { firstValueFrom, of } from "rxjs";
 
 import { OrganizationUserType } from "@bitwarden/common/admin-console/enums";
 import { PermissionsApi } from "@bitwarden/common/admin-console/models/api/permissions.api";
@@ -99,6 +99,21 @@ describe("DefaultOrganizationUserService", () => {
       accountService,
       i18nService,
     );
+  });
+
+  // Keykeeper: DESIGN.md, "Work and personal", "When no confirm made it".
+  describe("keykeeperOwnFolderName", () => {
+    it("is upstream's My Items name, encrypted with the organization's key, as a confirm sends it", async () => {
+      setupCommonMocks();
+      await expect(firstValueFrom(service.keykeeperOwnFolderName(mockOrganization))).resolves.toBe(
+        "encrypted-collection-name",
+      );
+      expect(i18nService.t).toHaveBeenCalledWith("myItems");
+      expect(encryptService.encryptString).toHaveBeenCalledWith(
+        mockDefaultCollectionName,
+        mockOrgKey,
+      );
+    });
   });
 
   describe("confirmUser", () => {

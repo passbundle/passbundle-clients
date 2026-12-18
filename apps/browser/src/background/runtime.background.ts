@@ -55,6 +55,11 @@ import {
   PASSWORD_CHANGE_WALK_END,
   PASSWORD_CHANGE_WALK_SKIP,
 } from "../autofill/keykeeper/password-change/password-change-messages";
+import {
+  SIGN_IN_CHECK_HAND_OFF_BG,
+  SIGN_IN_CHECK_START,
+  SIGN_IN_CHECK_STATUS,
+} from "../autofill/keykeeper/sign-in-check/sign-in-check-messages";
 import { AutofillLifecycleService } from "../autofill/services/abstractions/autofill-lifecycle.service";
 import { AutofillService } from "../autofill/services/abstractions/autofill.service";
 import { FORCE_TARGETING_RULES_UPDATE_COMMAND } from "../autofill/services/targeting-rules-data.service";
@@ -148,6 +153,10 @@ export default class RuntimeBackground {
         PASSWORD_CHANGE_BATCH_START,
         PASSWORD_CHANGE_BATCH,
         PASSWORD_CHANGE_BATCH_STOP,
+        // Keykeeper: "Check sign-in", and the web vault's hand-off of one.
+        SIGN_IN_CHECK_START,
+        SIGN_IN_CHECK_STATUS,
+        SIGN_IN_CHECK_HAND_OFF_BG,
         "getUserPremiumStatus",
         "getUrlAutofillTargetingRules",
         "collectPageDetailsForPopup",
@@ -367,6 +376,29 @@ export default class RuntimeBackground {
       }
       case PASSWORD_CHANGE_BATCH_STOP: {
         return (await this.main.keykeeperPasswordChange?.stopBatchFrom(sender)) ?? false;
+      }
+      // Keykeeper: "Check sign-in", only from the extension's own pages, which it checks itself.
+      case SIGN_IN_CHECK_START: {
+        return (
+          (await this.main.keykeeperSignInCheck?.start(msg, sender)) ?? {
+            started: false,
+            reason: "notAllowed",
+          }
+        );
+      }
+      case SIGN_IN_CHECK_STATUS: {
+        if (!fromExtensionPage(sender) || typeof msg.cipherId !== "string") {
+          return null;
+        }
+        return this.main.keykeeperSignInCheck?.status(msg.cipherId) ?? null;
+      }
+      case SIGN_IN_CHECK_HAND_OFF_BG: {
+        return (
+          (await this.main.keykeeperSignInCheck?.handOff(msg.request, sender)) ?? {
+            handedOver: false,
+            reason: "notAllowed",
+          }
+        );
       }
       // Keykeeper: the master password prompt's answer for a fill picker
       // choice (autofill/keykeeper/fill-field-menu.ts), only from the prompt.

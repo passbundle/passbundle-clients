@@ -59,6 +59,7 @@ import {
   CopyCipherFieldService,
   historyAccess,
   KeykeeperPasswordChangeCardComponent,
+  KeykeeperSignInCheckComponent,
   KeykeeperPasswordChangeService,
   PasswordRepromptService,
 } from "@bitwarden/vault";
@@ -125,6 +126,7 @@ type LoadAction =
     TypographyModule,
     ShareButtonComponent,
     KeykeeperPasswordChangeCardComponent,
+    KeykeeperSignInCheckComponent,
   ],
   providers: [
     { provide: ViewPasswordHistoryService, useClass: BrowserViewPasswordHistoryService },

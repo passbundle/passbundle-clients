@@ -57,6 +57,7 @@ import {
   recipeElement,
   restOfFormInvalid,
   SIGN_IN_WORDS,
+  signOutShown,
   signShown,
   stopSign,
 } from "./password-change-page";
@@ -259,6 +260,18 @@ export class PasswordChangeContent {
     const filled =
       passwordElement.value === request.password &&
       (usernameElement == null || usernameElement.value === request.username);
+    // What the page says now: only what appears after counts, as after a change's fill.
+    this.baseline = {
+      changed: changedMessages(this.doc),
+      confirm: confirmMessages(this.doc),
+      errors: new Set(errorMessages(this.doc)),
+      code: codeFieldShown(this.doc, [], this.shown),
+      captcha: hasCaptcha(this.doc),
+      invalid: anyMarkedInvalid([passwordElement]),
+    };
+    if (request.submit === false) {
+      return { url: this.url, filled, submitted: false };
+    }
     return this.press(filled, passwordElement);
   }
 
@@ -443,6 +456,7 @@ export class PasswordChangeContent {
       authenticatorCode: code && asksAuthenticatorCode(this.doc),
       reauth,
       stopSign: stopSign(this.doc),
+      signOut: signOutShown(this.doc),
     };
   }
 

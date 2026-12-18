@@ -403,6 +403,8 @@ import {
   PASSWORD_CHANGE_WALK_PAGE,
 } from "../autofill/keykeeper/password-change/password-change-messages";
 import { KeykeeperPasswordChange } from "../autofill/keykeeper/password-change/password-change.background";
+import { SIGN_IN_CHECK_PAGE } from "../autofill/keykeeper/sign-in-check/sign-in-check-messages";
+import { KeykeeperSignInCheck } from "../autofill/keykeeper/sign-in-check/sign-in-check.background";
 import { KeykeeperSiteFixes } from "../autofill/keykeeper/site-fixes";
 import { KeykeeperSiteNeverFill } from "../autofill/keykeeper/site-never-fill";
 import { KeykeeperSiteRules } from "../autofill/keykeeper/site-rules";
@@ -661,6 +663,7 @@ export default class MainBackground {
   keykeeperAgentBiometrics: KeykeeperAgentBiometrics;
   keykeeperOpenAndFill: KeykeeperOpenAndFill;
   keykeeperPasswordChange: KeykeeperPasswordChange;
+  keykeeperSignInCheck: KeykeeperSignInCheck;
   private runtimeBackground: RuntimeBackground;
   private tabsBackground: TabsBackground;
   private webRequestBackground: WebRequestBackground;
@@ -2165,9 +2168,65 @@ export default class MainBackground {
         cipher.login?.totp
           ? ((await firstValueFrom(this.totpService.getCode$(cipher.login.totp)))?.code ?? null)
           : null,
+      // A change waits while a sign-in check runs (DESIGN.md, "Check sign-in").
+      checkRunning: () => this.keykeeperSignInCheck?.isRunning() === true,
       logError: (error) => this.logService.error(error),
     });
     this.keykeeperPasswordChange.init();
+    // Keykeeper: "Check sign-in" (DESIGN.md, "Check sign-in"): the same page
+    // checks and content script as an assisted change, changing nothing but
+    // the record of its result on the item.
+    this.keykeeperSignInCheck = new KeykeeperSignInCheck({
+      cipherService: this.cipherService,
+      accountService: this.accountService,
+      authService: this.authService,
+      passwordRepromptRequired: async (cipher) =>
+        cipher.reprompt === CipherRepromptType.Password &&
+        (await this.userVerificationService.hasMasterPassword()),
+      itemMatches,
+      defaultMatch: () =>
+        firstValueFrom(this.domainSettingsService.resolvedDefaultUriMatchStrategy$),
+      isBlocked: async (url) => {
+        const blocked = await firstValueFrom(this.domainSettingsService.blockedInteractionsUris$);
+        return blocked != null && isUrlInList(url, blocked);
+      },
+      inject: (tabId) =>
+        this.scriptInjectorService.inject({
+          tabId,
+          injectDetails: { file: PASSWORD_CHANGE_SCRIPT, frame: 0, runAt: "document_idle" },
+        }),
+      send: (tabId, message) =>
+        new Promise((resolve) =>
+          chrome.tabs.sendMessage(tabId, message, { frameId: 0 }, (response) => {
+            void chrome.runtime.lastError;
+            resolve(response);
+          }),
+        ),
+      t: (key, ...substitutions) => this.i18nService.t(key, ...substitutions),
+      organizationsAllowing: async (userId) =>
+        allowedIn(await firstValueFrom(this.organizationService.organizations$(userId))),
+      totpCode: async (cipher) =>
+        cipher.login?.totp
+          ? ((await firstValueFrom(this.totpService.getCode$(cipher.login.totp)))?.code ?? null)
+          : null,
+      changeRunning: () => this.keykeeperPasswordChange.isBusy(),
+      webVaultOrigin: async (userId) => {
+        const environment = await firstValueFrom(this.environmentService.getEnvironment$(userId));
+        try {
+          return new URL(environment.getWebVaultUrl()).origin;
+        } catch {
+          return null;
+        }
+      },
+      openCheckPage: async (cipherId, windowId) => {
+        await BrowserPopupUtils.openPopout(`${SIGN_IN_CHECK_PAGE}?cipherId=${cipherId}`, {
+          singleActionKey: "keykeeper_signInCheck",
+          senderWindowId: windowId,
+        });
+      },
+      logError: (error) => this.logService.error(error),
+    });
+    this.keykeeperSignInCheck.init();
     // Keykeeper: join the client organization named by the MSP's install command.
     this.keykeeperEnrollment = new KeykeeperEnrollment(
       this.accountService,

@@ -39,6 +39,8 @@
       [cipher]="cipher"
       (saved)="cipher = $event"
     />
+    <!-- Keykeeper: whether the saved password still signs in, and Check sign-in -->
+    <vault-keykeeper-sign-in-check [cipher]="cipher" />
     <app-cipher-view [cipher]="cipher" keykeeperHero>
       @if (showAutofillButton()) {
         <button

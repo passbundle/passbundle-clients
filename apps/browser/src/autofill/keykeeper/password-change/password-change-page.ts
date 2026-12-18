@@ -322,6 +322,26 @@ function isSubmitType(element: Element): boolean {
   return false;
 }
 
+/**
+ * Something on the page to sign out with: a shown link or button that says
+ * sign out or log out. "Check sign-in" counts it as the positive sign that
+ * the person is signed in (DESIGN.md, "Check sign-in"). English only.
+ */
+export function signOutShown(doc: Document): boolean {
+  for (const element of Array.from(doc.querySelectorAll("a, button, [role='button'], [role='menuitem']"))) {
+    if (!isShown(element)) {
+      continue;
+    }
+    const said = [textOf(element), element.getAttribute("aria-label"), element.getAttribute("title")]
+      .join(" ")
+      .toLowerCase();
+    if (/\b(sign|log)\s?(out|off)\b/.test(said)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Words that say a button signs in, or sends a code or a password asked for again. */
 export const SIGN_IN_WORDS = [
   "signin",

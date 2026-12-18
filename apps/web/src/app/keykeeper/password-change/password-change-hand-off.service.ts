@@ -137,6 +137,11 @@ export class KeykeeperPasswordChangeHandOffService {
    * Posts a message for the extension's page script, and waits for the
    * answer with the same random request id: null when none comes in time.
    */
+  /** Asks the extension, as a hand-off does: for "Check sign-in", too. */
+  askExtension(command: string, answerCommand: string, body: object, waitMs: number) {
+    return this.ask(command, answerCommand, body, waitMs);
+  }
+
   private ask(command: string, answerCommand: string, body: object, waitMs: number) {
     const requestId = Utils.newGuid();
     return new Promise<unknown>((resolve) => {

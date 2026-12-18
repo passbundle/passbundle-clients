@@ -16,6 +16,11 @@ export const RESULTS = "keykeeper.passwordChangeResults";
 /** The extension's answer: each login's state, by id. */
 export const RESULTS_ANSWER = "keykeeper.passwordChangeResultsAnswer";
 
+/** The web vault hands a login to the extension for "Check sign-in" (DESIGN.md, "Check sign-in"). */
+export const SIGN_IN_CHECK_HAND_OFF = "keykeeper.signInCheckHandOff";
+/** The extension's answer, as for a password change's hand-off. */
+export const SIGN_IN_CHECK_HAND_OFF_ANSWER = "keykeeper.signInCheckHandOffAnswer";
+
 /** The lists a login can come from. */
 export const HAND_OFF_LISTS = ["offboarding", "weak", "reused", "exposed"] as const;
 export type HandOffList = (typeof HAND_OFF_LISTS)[number];
@@ -109,6 +114,15 @@ export function readHandOffRequest(data: unknown): HandOffRequest | null {
     return null;
   }
   return { requestId: d.requestId, cipherId: d.cipherId, list: d.list as HandOffList, ids };
+}
+
+/** A hand-off for "Check sign-in": a request id and the login's id, and nothing else. */
+export function readSignInCheckHandOff(data: unknown): { requestId: string; cipherId: string } | null {
+  const d = data as Record<string, unknown> | null;
+  if (d == null || typeof d !== "object" || !isId(d.requestId) || !isId(d.cipherId)) {
+    return null;
+  }
+  return { requestId: d.requestId, cipherId: d.cipherId };
 }
 
 /** A question about results, or null when it isn't one made of clean data. */

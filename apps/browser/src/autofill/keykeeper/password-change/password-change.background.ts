@@ -416,6 +416,8 @@ export type PasswordChangeDependencies = {
   notify?: (id: string, title: string, message: string) => Promise<void>;
   /** The login's current authenticator code, from its authenticator key; null without one. */
   totpCode?: (cipher: CipherView) => Promise<string | null>;
+  /** Whether a sign-in check is running: a change waits for it (DESIGN.md, "Check sign-in"). */
+  checkRunning?: () => boolean;
   logError: (error: unknown) => void;
   now?: () => number;
 };
@@ -452,7 +454,7 @@ export function readStartRequest(
 }
 
 /** The address of a web page that sent a message: its tab's top frame, never an extension page. */
-function webPageOf(sender: chrome.runtime.MessageSender | undefined): string | null {
+export function webPageOf(sender: chrome.runtime.MessageSender | undefined): string | null {
   if (
     sender == null ||
     sender.id !== chrome.runtime.id ||
@@ -690,10 +692,16 @@ export class KeykeeperPasswordChange {
     }
   }
 
+  /** Whether a change, a batch, or a list's start would have to wait: for a sign-in check, too. */
+  isBusy(): boolean {
+    return this.busyWithChanges();
+  }
+
   /** Whether changes are going on, or a batch still has logins to start: nothing else starts meanwhile. */
   private busyWithChanges(): boolean {
     const batch = this.batch;
     return (
+      this.deps.checkRunning?.() === true ||
       this.run != null ||
       this.parked.size > 0 ||
       (batch != null && !batch.stopped && batch.at < batch.ids.length)

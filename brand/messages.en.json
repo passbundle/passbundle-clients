@@ -2011,6 +2011,129 @@
   "keykeeperChangeSeveralNeedFinish": {
     "message": "Finish the form"
   },
+  "keykeeperSignInCheck": {
+    "message": "Check sign-in"
+  },
+  "keykeeperSignInCheckWorks": {
+    "message": "Signed in fine on $DATE$",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 18"
+      }
+    }
+  },
+  "keykeeperSignInCheckFailed": {
+    "message": "The saved password didn't sign in on $DATE$",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 18"
+      }
+    }
+  },
+  "keykeeperSignInCheckUnsure": {
+    "message": "Couldn't tell whether the saved password signs in ($DATE$)",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 18"
+      }
+    }
+  },
+  "keykeeperSignInCheckWaitRecent": {
+    "message": "Checked less than an hour ago. Check again later."
+  },
+  "keykeeperSignInCheckWaitFailed": {
+    "message": "The last check didn't sign in. Change the password in this item first, then check again."
+  },
+  "keykeeperSignInCheckNotStartedRunning": {
+    "message": "A sign-in check or a password change is still running. Finish it or close its tab first."
+  },
+  "keykeeperSignInCheckHandedOver": {
+    "message": "Opened in the browser extension. Press Check sign-in there to start."
+  },
+  "keykeeperSignInCheckPageText": {
+    "message": "Opens $SITE$ in a new tab and signs in with this item's username and password, then says whether it worked. Nothing on the site or in the item changes but the result.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperSignInCheckPageNone": {
+    "message": "This login isn't in the account the browser extension is signed in to."
+  },
+  "keykeeperSignInCheckNoteTitle": {
+    "message": "Sign-in check"
+  },
+  "keykeeperSignInCheckFinding": {
+    "message": "Looking for the sign-in form on $SITE$.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperSignInCheckNoForm": {
+    "message": "There's no sign-in form on this page. Go to the site's sign-in page in this tab, and this carries on there."
+  },
+  "keykeeperSignInCheckAlreadySignedIn": {
+    "message": "You're already signed in to $SITE$, so the saved password can't be checked. Sign out, then check again.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperSignInCheckCaptcha": {
+    "message": "The username and password are filled in. Prove you're not a robot, then sign in."
+  },
+  "keykeeperSignInCheckSigningIn": {
+    "message": "Signing in to $SITE$ with the saved password.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperSignInCheckPress": {
+    "message": "The username and password are filled in. Press the sign-in button to finish."
+  },
+  "keykeeperSignInCheckNoteWorks": {
+    "message": "The saved password signs in to $SITE$.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperSignInCheckNoteFailed": {
+    "message": "The saved password didn't sign in to $SITE$.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperSignInCheckNoteUnsure": {
+    "message": "It isn't clear whether the saved password signed in to $SITE$.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperSignInCheckStopped": {
+    "message": "The sign-in check stopped. Nothing was recorded."
+  },
   "keykeeperPasswordChangedItemId": {
     "message": "Changed the password of item $ID$ on its website.",
     "placeholders": {

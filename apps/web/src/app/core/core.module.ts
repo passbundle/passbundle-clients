@@ -162,6 +162,7 @@ import {
   CipherFormGenerationService,
   DefaultSshImportPromptService,
   DefaultVaultNavService,
+  KeykeeperSignInCheckService,
   PasswordRepromptService,
   SHARE_ITEM_ENTRY_POINT,
   SshImportPromptService,
@@ -203,6 +204,7 @@ import { WebLockComponentService } from "../key-management/lock/services/web-loc
 import { WebProcessReloadService } from "../key-management/services/web-process-reload.service";
 import { WebSessionTimeoutTypeService } from "../key-management/session-timeout/services/web-session-timeout-type.service";
 import { WebBiometricsService } from "../key-management/web-biometric.service";
+import { WebSignInCheckService } from "../keykeeper/password-change/sign-in-check.service";
 import { WebIpcService } from "../platform/ipc/web-ipc.service";
 import { WebEnvironmentService } from "../platform/web-environment.service";
 import { WebMigrationRunner } from "../platform/web-migration-runner";
@@ -645,6 +647,12 @@ const safeProviders: SafeProvider[] = [
   safeProvider({
     provide: SHARE_ITEM_PRESENTER,
     useExisting: ShareItemDrawerPresenter,
+    deps: [],
+  }),
+  // Keykeeper: "Check sign-in" in the item's view hands the login to the browser extension.
+  safeProvider({
+    provide: KeykeeperSignInCheckService,
+    useClass: WebSignInCheckService,
     deps: [],
   }),
 ];

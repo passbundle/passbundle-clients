@@ -199,6 +199,7 @@ import {
   DefaultVaultNavService,
   KeykeeperOpenAndFillService,
   KeykeeperPasswordChangeService,
+  KeykeeperSignInCheckService,
   PasswordRepromptService,
   SshImportPromptService,
   VAULT_BASE_ROUTE,
@@ -261,6 +262,7 @@ import { fromChromeRuntimeMessaging } from "../../platform/utils/from-chrome-run
 import { BrowserAutofillNudgeService } from "../../vault/popup/services/browser-autofill-nudge.service";
 import { BrowserOpenAndFillService } from "../../vault/popup/services/keykeeper-open-and-fill.service";
 import { BrowserPasswordChangeService } from "../../vault/popup/services/keykeeper-password-change.service";
+import { BrowserSignInCheckService } from "../../vault/popup/services/keykeeper-sign-in-check.service";
 import { Fido2UserVerificationService } from "../../vault/services/fido2-user-verification.service";
 import { ExtensionAnonLayoutWrapperDataService } from "../components/extension-anon-layout-wrapper/extension-anon-layout-wrapper-data.service";
 
@@ -856,6 +858,12 @@ const safeProviders: SafeProvider[] = [
   safeProvider({
     provide: KeykeeperPasswordChangeService,
     useClass: BrowserPasswordChangeService,
+    deps: [],
+  }),
+  // Keykeeper: "Check sign-in", from the item view and the web vault's hand-off.
+  safeProvider({
+    provide: KeykeeperSignInCheckService,
+    useClass: BrowserSignInCheckService,
     deps: [],
   }),
   safeProvider({

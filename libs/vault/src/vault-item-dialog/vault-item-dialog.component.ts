@@ -88,6 +88,7 @@ import { DecryptionFailureDialogComponent } from "../components/decryption-failu
 import { historyAccess, HistoryAccess } from "../keykeeper/item-versions";
 import { KeykeeperItemVersionsComponent } from "../keykeeper/item-versions.component";
 import { KeykeeperPasswordChangeCardComponent } from "../keykeeper/password-change-card.component";
+import { KeykeeperSignInCheckComponent } from "../keykeeper/sign-in-check.component";
 import { printItem } from "../keykeeper/print-item";
 import { VaultViewPasswordHistoryService } from "../services/view-password-history.service";
 import { SHARE_ITEM_ENTRY_POINT } from "../tokens/share-item-entry-point.token";
@@ -165,6 +166,7 @@ let nextFormId = 0;
     // Keykeeper: the item's earlier versions (DESIGN.md, "Item history")
     KeykeeperItemVersionsComponent,
     KeykeeperPasswordChangeCardComponent,
+    KeykeeperSignInCheckComponent,
     DialogModule,
     CommonModule,
     CipherFormModule,

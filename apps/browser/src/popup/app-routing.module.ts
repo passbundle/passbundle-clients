@@ -96,6 +96,7 @@ import { ShareItemComponent } from "../tools/popup/share/share-item.component";
 import { AtRiskPasswordsComponent } from "../vault/popup/components/at-risk-passwords/at-risk-passwords.component";
 import { KeykeeperPasswordChangeSeveralPageComponent } from "../vault/popup/components/keykeeper-password-change-several/password-change-several-page.component";
 import { KeykeeperPasswordChangeWalkPageComponent } from "../vault/popup/components/keykeeper-password-change-walk/password-change-walk-page.component";
+import { KeykeeperSignInCheckPageComponent } from "../vault/popup/components/keykeeper-sign-in-check/sign-in-check-page.component";
 import { AddEditComponent } from "../vault/popup/components/vault/add-edit/add-edit.component";
 import { AssignCollections } from "../vault/popup/components/vault/assign-collections/assign-collections.component";
 import { AttachmentsComponent } from "../vault/popup/components/vault/attachments/attachments.component";
@@ -297,6 +298,13 @@ const routes: Routes = [
     // the master password, and the batch's page in its own window.
     path: "password-change-several",
     component: KeykeeperPasswordChangeSeveralPageComponent,
+    canActivate: [authGuard],
+    data: { elevation: 1, doNotSaveUrl: true } satisfies RouteDataProperties,
+  },
+  {
+    // Keykeeper: "Check sign-in" for a login the web vault handed over.
+    path: "sign-in-check",
+    component: KeykeeperSignInCheckPageComponent,
     canActivate: [authGuard],
     data: { elevation: 1, doNotSaveUrl: true } satisfies RouteDataProperties,
   },

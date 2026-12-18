@@ -160,6 +160,8 @@ export type PageReading = {
   reauth: boolean;
   /** The site's sign to stop: too many attempts, a locked account, suspicious activity. */
   stopSign: StopSign | null;
+  /** Something to sign out with is shown: the sign that someone is signed in. */
+  signOut: boolean;
 };
 
 /** What the page wants from the person besides a password, as it says it. */
@@ -223,6 +225,8 @@ export type SignInRequest = {
   /** The item's username, for a sign-in form; null where only the password is asked for. */
   username: string | null;
   password: string;
+  /** Press the form's button once filled. False leaves that to the person (a CAPTCHA first, say). */
+  submit?: boolean;
 };
 
 export type CodeRequest = { command: typeof PAGE_CODE; url: string; code: string };

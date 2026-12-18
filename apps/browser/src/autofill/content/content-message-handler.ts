@@ -6,12 +6,15 @@ import {
   isRequestId,
   RESULTS,
   RESULTS_ANSWER,
+  SIGN_IN_CHECK_HAND_OFF,
+  SIGN_IN_CHECK_HAND_OFF_ANSWER,
 } from "@bitwarden/common/vault/keykeeper/password-change-hand-off";
 
 import {
   PASSWORD_CHANGE_HAND_OFF,
   PASSWORD_CHANGE_RESULTS,
 } from "../keykeeper/password-change/password-change-messages";
+import { SIGN_IN_CHECK_HAND_OFF_BG } from "../keykeeper/sign-in-check/sign-in-check-messages";
 import { EventSecurity } from "../utils/event-security";
 
 import {
@@ -38,6 +41,9 @@ const windowMessageHandlers: ContentMessageWindowEventHandlers = {
   // password change, and asks how the ones it handed over went.
   [HAND_OFF]: ({ data }) => relayPasswordChange(PASSWORD_CHANGE_HAND_OFF, HAND_OFF_ANSWER, data),
   [RESULTS]: ({ data }) => relayPasswordChange(PASSWORD_CHANGE_RESULTS, RESULTS_ANSWER, data),
+  // Keykeeper: the web vault hands a login over for "Check sign-in".
+  [SIGN_IN_CHECK_HAND_OFF]: ({ data }) =>
+    relayPasswordChange(SIGN_IN_CHECK_HAND_OFF_BG, SIGN_IN_CHECK_HAND_OFF_ANSWER, data),
 };
 
 /**

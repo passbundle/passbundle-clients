@@ -5,13 +5,18 @@
 
 import { inject, Injectable } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { of, switchMap } from "rxjs";
+import { map, Observable, of, switchMap } from "rxjs";
 
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { StateProvider } from "@bitwarden/common/platform/state";
 import { allowedIn } from "@bitwarden/common/vault/keykeeper/password-change";
-import { mayCheckSignIn } from "@bitwarden/common/vault/keykeeper/sign-in-check";
+import {
+  mayCheckSignIn,
+  SIGN_IN_CHECKS,
+  SignInCheckRecord,
+} from "@bitwarden/common/vault/keykeeper/sign-in-check";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { ToastService } from "@bitwarden/components";
 import { KeykeeperSignInCheckService, PasswordRepromptService } from "@bitwarden/vault";
@@ -41,8 +46,10 @@ export class BrowserSignInCheckService extends KeykeeperSignInCheckService {
   private readonly i18nService = inject(I18nService);
   private readonly passwordRepromptService = inject(PasswordRepromptService);
   private readonly toastService = inject(ToastService);
+  private readonly stateProvider = inject(StateProvider);
+  private readonly accountService = inject(AccountService);
   private readonly organizations = toSignal(
-    inject(AccountService).activeAccount$.pipe(
+    this.accountService.activeAccount$.pipe(
       switchMap((account) =>
         account == null ? of([]) : this.organizationService.organizations$(account.id),
       ),
@@ -52,6 +59,19 @@ export class BrowserSignInCheckService extends KeykeeperSignInCheckService {
 
   available(cipher: CipherView): boolean {
     return mayCheckSignIn(cipher, allowedIn(this.organizations()));
+  }
+
+  /** The item's last check in this browser, for the account. */
+  lastCheck$(cipherId: string): Observable<SignInCheckRecord | null> {
+    return this.accountService.activeAccount$.pipe(
+      switchMap((account) =>
+        account == null
+          ? of(null)
+          : this.stateProvider
+              .getUser(account.id, SIGN_IN_CHECKS)
+              .state$.pipe(map((checks) => checks?.[cipherId] ?? null)),
+      ),
+    );
   }
 
   async check(cipher: CipherView): Promise<boolean> {

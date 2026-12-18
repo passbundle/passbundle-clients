@@ -3,9 +3,10 @@
 // password still signs in to its site:
 //
 // - Only a request from the extension's own pages starts one, for a login
-//   the person may change by the assisted change's rules, at most once an
-//   hour per login, and never again after "didn't work" until the item's
-//   password changes. One at a time, and never while a password change runs.
+//   whose password the person may see (view-only members too), where its
+//   organization allows assisted password change; at most once an hour per
+//   login, and never again after "didn't work" until the item's password
+//   changes. One at a time, and never while a password change runs.
 // - It opens the item's own site over https in a new tab and works only in
 //   that tab, while it's in front. It fills the sign-in form's username and
 //   password from the item, presses its button, enters an authenticator code
@@ -13,8 +14,8 @@
 //   to the person, with a note naming it.
 // - It says "works" only on a positive sign (something to sign out with, no
 //   sign-in form), "didn't work" when the form comes back with an error, and
-//   "can't tell" otherwise, and records that on the item. Nothing else on
-//   the site or in the item changes.
+//   "can't tell" otherwise, and records the date and the result for the
+//   account, never on the item: nothing on the site or in the item changes.
 //
 // The content script is the assisted change's (password-change-content.ts).
 
@@ -40,9 +41,9 @@ import {
 } from "@bitwarden/common/vault/keykeeper/password-change-hand-off";
 import {
   mayCheckSignIn,
+  SignInCheckRecord,
   SignInCheckResult,
   signInCheckWait,
-  withSignInCheck,
 } from "@bitwarden/common/vault/keykeeper/sign-in-check";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 
@@ -142,7 +143,11 @@ type Run = {
 };
 
 export type SignInCheckDependencies = {
-  cipherService: Pick<CipherService, "getAllDecrypted" | "updateWithServer">;
+  cipherService: Pick<CipherService, "getAllDecrypted">;
+  /** A login's last check, for the account. */
+  lastCheck: (userId: UserId, cipherId: string) => Promise<SignInCheckRecord | null>;
+  /** Records a login's check for the account: the date and the result, never on the item. */
+  recordCheck: (userId: UserId, cipherId: string, result: SignInCheckResult) => Promise<void>;
   accountService: AccountService;
   authService: AuthService;
   /** Whether the item asks for the master password (and the account has one to ask for). */
@@ -278,7 +283,11 @@ export class KeykeeperSignInCheck {
     if (cipher == null || !mayCheckSignIn(cipher, await this.allows(userId))) {
       return refuse("notAllowed");
     }
-    const wait = signInCheckWait(cipher, new Date(this.now()));
+    const wait = signInCheckWait(
+      await this.deps.lastCheck(userId, cipher.id),
+      cipher,
+      new Date(this.now()),
+    );
     if (wait != null) {
       return refuse(wait);
     }
@@ -571,7 +580,7 @@ export class KeykeeperSignInCheck {
     }
   }
 
-  /** Ends the check and records its result on the item: the only thing it changes. */
+  /** Ends the check and records its date and result for the account: nothing else changes. */
   private async finish(run: Run, result: SignInCheckResult, note: CheckNote = result) {
     if (this.run !== run) {
       return;
@@ -579,14 +588,7 @@ export class KeykeeperSignInCheck {
     this.run = null;
     this.stopTicking();
     try {
-      const fresh = await this.cipherFor(run.userId, run.cipherId);
-      if (fresh != null && (await this.activeUnlockedUser()) === run.userId) {
-        await this.deps.cipherService.updateWithServer(
-          withSignInCheck(fresh, result, new Date(this.now())),
-          run.userId,
-          fresh,
-        );
-      }
+      await this.deps.recordCheck(run.userId, run.cipherId, result);
     } catch (error) {
       this.deps.logError(error);
     }

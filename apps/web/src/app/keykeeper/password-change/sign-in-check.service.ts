@@ -1,6 +1,6 @@
 import { inject, Injectable } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { of, switchMap } from "rxjs";
+import { Observable, of, switchMap } from "rxjs";
 
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
@@ -11,7 +11,7 @@ import {
   SIGN_IN_CHECK_HAND_OFF,
   SIGN_IN_CHECK_HAND_OFF_ANSWER,
 } from "@bitwarden/common/vault/keykeeper/password-change-hand-off";
-import { mayCheckSignIn } from "@bitwarden/common/vault/keykeeper/sign-in-check";
+import { mayCheckSignIn, SignInCheckRecord } from "@bitwarden/common/vault/keykeeper/sign-in-check";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { ToastService } from "@bitwarden/components";
 import { KeykeeperSignInCheckService } from "@bitwarden/vault";
@@ -47,6 +47,14 @@ export class WebSignInCheckService extends KeykeeperSignInCheckService {
 
   available(cipher: CipherView): boolean {
     return mayCheckSignIn(cipher, allowedIn(this.organizations()));
+  }
+
+  /**
+   * The web vault doesn't know the last check yet: the extension keeps it in
+   * its browser until the synced "last used" map holds it.
+   */
+  lastCheck$(_cipherId: string): Observable<SignInCheckRecord | null> {
+    return of(null);
   }
 
   async check(cipher: CipherView): Promise<boolean> {

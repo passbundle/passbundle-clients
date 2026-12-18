@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
+import { toObservable, toSignal } from "@angular/core/rxjs-interop";
+import { of, switchMap } from "rxjs";
 
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import {
-  lastSignInCheck,
   SIGN_IN_CHECK_WAIT_WORDS,
   SIGN_IN_CHECK_WORDS,
   signInCheckWait,
@@ -32,7 +33,11 @@ import { KeykeeperSignInCheckService } from "./sign-in-check.service";
           </p>
         }
         @if (wait(); as reason) {
-          <p bitTypography="body2" class="tw-mb-0 tw-text-muted" data-testid="keykeeper-sign-in-check-wait">
+          <p
+            bitTypography="body2"
+            class="tw-mb-0 tw-text-muted"
+            data-testid="keykeeper-sign-in-check-wait"
+          >
             {{ reason | i18n }}
           </p>
         } @else {
@@ -57,13 +62,23 @@ export class KeykeeperSignInCheckComponent {
 
   readonly cipher = input<CipherView | null | undefined>();
 
+  /** The item's last check, as the app keeps it. */
+  private readonly last = toSignal(
+    toObservable(this.cipher).pipe(
+      switchMap((cipher) =>
+        cipher?.id == null || this.service == null ? of(null) : this.service.lastCheck$(cipher.id),
+      ),
+    ),
+    { initialValue: null },
+  );
+
   protected readonly shown = computed(() => {
     const cipher = this.cipher();
     return cipher != null && this.service?.available(cipher) === true;
   });
 
   protected readonly lastLine = computed(() => {
-    const last = lastSignInCheck(this.cipher());
+    const last = this.last();
     if (last == null) {
       return null;
     }
@@ -75,7 +90,7 @@ export class KeykeeperSignInCheckComponent {
   });
 
   protected readonly wait = computed(() => {
-    const reason = signInCheckWait(this.cipher(), new Date());
+    const reason = signInCheckWait(this.last(), this.cipher(), new Date());
     return reason == null ? null : SIGN_IN_CHECK_WAIT_WORDS[reason];
   });
 

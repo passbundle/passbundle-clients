@@ -251,6 +251,7 @@ import { TotpService as TotpServiceAbstraction } from "@bitwarden/common/vault/a
 import { VaultSettingsService as VaultSettingsServiceAbstraction } from "@bitwarden/common/vault/abstractions/vault-settings/vault-settings.service";
 import { CipherRepromptType, ExtensionPageUrls } from "@bitwarden/common/vault/enums";
 import { allowedIn } from "@bitwarden/common/vault/keykeeper/password-change";
+import { SIGN_IN_CHECKS, withSignInCheck } from "@bitwarden/common/vault/keykeeper/sign-in-check";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import {
   DefaultEndUserNotificationService,
@@ -2178,6 +2179,17 @@ export default class MainBackground {
     // the record of its result on the item.
     this.keykeeperSignInCheck = new KeykeeperSignInCheck({
       cipherService: this.cipherService,
+      // The date and the result of each login's last check, for the account,
+      // never on the item, until the synced "last used" map keeps them.
+      lastCheck: async (userId, cipherId) =>
+        (await firstValueFrom(this.stateProvider.getUser(userId, SIGN_IN_CHECKS).state$))?.[
+          cipherId
+        ] ?? null,
+      recordCheck: async (userId, cipherId, result) => {
+        await this.stateProvider
+          .getUser(userId, SIGN_IN_CHECKS)
+          .update((checks) => withSignInCheck(checks, cipherId, result, new Date()));
+      },
       accountService: this.accountService,
       authService: this.authService,
       passwordRepromptRequired: async (cipher) =>

@@ -329,6 +329,12 @@ export const KEYKEEPER_HEALTH_DISK = new StateDefinition("keykeeperHealth", "dis
  */
 export const KEYKEEPER_RELOAD_KEY_DISK = new StateDefinition("keykeeperReloadKey", "disk");
 /**
+ * "Check sign-in": the date and the result of each login's last check, by
+ * item id, per account, until they move into the account's synced "last
+ * used" map (DESIGN.md, "Check sign-in"). Never anything secret.
+ */
+export const KEYKEEPER_SIGN_IN_CHECK_DISK = new StateDefinition("keykeeperSignInCheck", "disk");
+/**
  * Whether someone's web vault tabs stay unlocked across a reload, per account,
  * kept across browser sessions in the web vault.
  */

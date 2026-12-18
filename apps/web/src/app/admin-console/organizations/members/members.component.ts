@@ -67,6 +67,7 @@ import {
 } from "@bitwarden/web-vault/app/keykeeper/access/offboarding.service";
 
 import { KeykeeperFamilyWaitingComponent } from "../../../keykeeper/family/family-waiting.component";
+import { KeykeeperJoinAsksComponent } from "../../../keykeeper/joining/join-asks.component";
 import { KeykeeperMembersJoiningComponent } from "../../../keykeeper/joining/members-joining.component";
 import { KeykeeperClientMspBannerComponent } from "../../../keykeeper/msp/client-msp-banner.component";
 import { KeykeeperInstallTokenPromptComponent } from "../../../keykeeper/offboarding/install-token-prompt.component";
@@ -126,6 +127,7 @@ interface BulkMemberFlags {
     KeykeeperFromEntraBadgeComponent,
     KeykeeperInstallTokenPromptComponent,
     KeykeeperFamilyWaitingComponent,
+    KeykeeperJoinAsksComponent,
     KeykeeperMembersJoiningComponent,
   ],
 })

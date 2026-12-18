@@ -41,7 +41,9 @@ describe("what counts as using a login", () => {
       state,
       mock<OrganizationService>({ organizations$: () => of([]) }),
       mock<EventUploadService>(),
-      mock<AuthService>({ activeAccountStatus$: of(AuthenticationStatus.Unlocked) }),
+      // A plain object: jest-mock-extended wraps an observable given to
+      // mock() in a proxy that RxJS can't subscribe to, and the test waits.
+      { activeAccountStatus$: of(AuthenticationStatus.Unlocked) } as unknown as AuthService,
       mockAccountServiceWith(userId),
     );
 

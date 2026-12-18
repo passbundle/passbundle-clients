@@ -54,10 +54,19 @@ describe("KeykeeperNotUsedReportComponent", () => {
       items: { "used-60-days-ago": addDays(today, -60) },
     }));
     TestBed.configureTestingModule({ providers: [{ provide: StateProvider, useValue: state }] });
+    // Our own messages in English; upstream's (the base report's "all", say)
+    // aren't in brand/messages.en.json, so they read as their keys.
+    const ours = (key: string, values: string[]) => {
+      try {
+        return translate(key, ...values);
+      } catch {
+        return null;
+      }
+    };
     const i18n = {
       translationLocale: "en-US",
       t: (key: string, ...values: unknown[]) =>
-        translate(key, ...values.filter((v) => v != null).map(String)),
+        ours(key, values.filter((v) => v != null).map(String)) ?? key,
     };
     const component = TestBed.runInInjectionContext(
       () =>

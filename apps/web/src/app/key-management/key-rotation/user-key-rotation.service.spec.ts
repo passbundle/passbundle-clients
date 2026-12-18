@@ -27,7 +27,7 @@ import { CipherWithIdRequest } from "@bitwarden/common/vault/models/request/ciph
 import { FolderWithIdRequest } from "@bitwarden/common/vault/models/request/folder-with-id.request";
 import { DialogService, ToastService } from "@bitwarden/components";
 import { newGuid } from "@bitwarden/guid";
-import { KeyService, KdfConfigService } from "@bitwarden/key-management";
+import { HybridKeyPair, KeyService, KdfConfigService } from "@bitwarden/key-management";
 import {
   AccountRecoveryTrustComponent,
   EmergencyAccessTrustComponent,
@@ -309,6 +309,8 @@ describe("KeyRotationService", () => {
     );
     mockDeviceTrustService = mock<DeviceTrustServiceAbstraction>();
     mockKeyService = mock<KeyService>();
+    // Keykeeper: an account with no quantum-safe key here (one that has is below).
+    mockKeyService.hybridKeyPair$.mockReturnValue(new BehaviorSubject(null));
     mockLegacyCompatKeyService = mock<LegacyCompatKeyService>();
     mockEncryptService = mock<EncryptService>();
     mockConfigService = mock<ConfigService>();
@@ -527,6 +529,37 @@ describe("KeyRotationService", () => {
       expect(PureCrypto.make_user_key_aes256_cbc_hmac).toHaveBeenCalled();
       const arg = mockApiService.postUserKeyUpdate.mock.calls[0][0];
       expect(arg.accountKeys.userKeyEncryptedAccountPrivateKey).toBe("mockEncryptedData");
+    });
+
+    it("seals the account's quantum-safe key again under the new user key, the same seed", async () => {
+      KeyRotationTrustInfoComponent.open = initialPromptedOpenTrue;
+      AccountRecoveryTrustComponent.open = accountRecoveryTrustOpenTrusted;
+      EmergencyAccessTrustComponent.open = emergencyAccessTrustOpenTrusted;
+      mockKdfConfigService.getKdfConfig$.mockReturnValue(
+        new BehaviorSubject(new PBKDF2KdfConfig(100000)),
+      );
+      mockKeyService.userEncryptedPrivateKey$.mockReturnValue(
+        new BehaviorSubject(TEST_VECTOR_PRIVATE_KEY_V1 as string as EncryptedString),
+      );
+      const hybridKey = await HybridKeyPair.fromSeed(new Uint8Array(32).fill(5));
+      mockKeyService.hybridKeyPair$.mockReturnValue(new BehaviorSubject(hybridKey));
+      mockEncryptService.encryptBytes.mockResolvedValue({
+        encryptedString: "2.resealed|hybrid|form",
+      } as EncString);
+
+      await keyRotationService.rotateUserKeyMasterPasswordAndEncryptedData(
+        "mockMasterPassword",
+        "mockMasterPassword1",
+        mockUser,
+        "masterPasswordHint",
+      );
+
+      const arg = mockApiService.postUserKeyUpdate.mock.calls[0][0];
+      expect(arg.keykeeperKemPrivateKey).toBe("2.resealed|hybrid|form");
+      // The same 35-byte private form (the same seed), sealed under the new user key.
+      const calls = mockEncryptService.encryptBytes.mock.calls;
+      const [form] = calls[calls.length - 1];
+      expect(Array.from(form)).toEqual(Array.from(hybridKey.privateForm()));
     });
 
     describe("SDK and TypeScript path selection", () => {

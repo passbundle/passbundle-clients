@@ -4,14 +4,14 @@ import { FormControl, FormGroup } from "@angular/forms";
 import { OrganizationManagementPreferencesService } from "@bitwarden/common/admin-console/abstractions/organization-management-preferences/organization-management-preferences.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { DIALOG_DATA, DialogConfig, DialogRef, DialogService } from "@bitwarden/components";
-// eslint-disable-next-line no-restricted-imports
-import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
+import { hybridFingerprintPhrase } from "@bitwarden/key-management";
 
 import { SharedModule } from "../../../shared";
 
 export type UserConfirmDialogData = {
   name: string;
   userId: string;
+  /** Keykeeper: their account's quantum-safe public key, which the organization's key is wrapped to. */
   publicKey: Uint8Array;
 };
 
@@ -37,7 +37,6 @@ export class UserConfirmComponent implements OnInit {
   constructor(
     @Inject(DIALOG_DATA) protected data: UserConfirmDialogData,
     private dialogRef: DialogRef,
-    private legacyCompatKeyService: LegacyCompatKeyService,
     private logService: LogService,
     private organizationManagementPreferencesService: OrganizationManagementPreferencesService,
   ) {
@@ -49,10 +48,9 @@ export class UserConfirmComponent implements OnInit {
   async ngOnInit() {
     try {
       if (this.publicKey != null) {
-        const fingerprint = await this.legacyCompatKeyService.getFingerprint(
-          this.userId,
-          this.publicKey,
-        );
+        // Keykeeper: the phrase of the quantum-safe key the organization's key
+        // is wrapped to, 8 words (DESIGN.md, "Quantum-safe encryption", Q8).
+        const fingerprint = await hybridFingerprintPhrase(this.userId, this.publicKey);
         if (fingerprint != null) {
           this.fingerprint = fingerprint.join("-");
         }

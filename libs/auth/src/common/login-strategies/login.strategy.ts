@@ -308,6 +308,16 @@ export abstract class LoginStrategy<TData extends LoginStrategyData = LoginStrat
         userId,
       );
     }
+    // Keykeeper: the account's quantum-safe key pair, which organization keys
+    // are wrapped to (DESIGN.md, "Quantum-safe encryption"); a sync keeps it
+    // up to date after this.
+    if (response.keykeeperKemPublicKey != null && response.keykeeperKemPrivateKey != null) {
+      await this.keyService.setHybridKey(
+        response.keykeeperKemPublicKey,
+        response.keykeeperKemPrivateKey,
+        userId,
+      );
+    }
   }
 
   // Old accounts used master key for encryption. We are forcing migrations but only need to

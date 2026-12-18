@@ -13,7 +13,6 @@ import { ClientMspStaff, OrganizationUserService } from "@bitwarden/admin-consol
 import { Organization } from "@bitwarden/common/admin-console/models/domain/organization";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { ToastService } from "@bitwarden/components";
 
 import { SharedModule } from "../../shared";
@@ -109,13 +108,17 @@ export class KeykeeperClientMspConfirmComponent {
       const people = this.waiting()
         .map((w) => w.person)
         .filter((p) => p.userId != null)
-        .map((p) => ({ userId: p.userId!, publicKey: p.publicKey }));
+        .map((p) => ({ userId: p.userId!, keykeeperKemPublicKey: p.keykeeperKemPublicKey }));
       void this.mspApi.staffPhrases(people).then((phrases) => this.phrases.set(phrases));
     });
   }
 
   protected async confirm(person: ClientMspStaff) {
-    if (person.publicKey == null || person.publicKey === "") {
+    if (
+      person.userId == null ||
+      person.keykeeperKemPublicKey == null ||
+      person.keykeeperKemPublicKey === ""
+    ) {
       return;
     }
     const organization = this.organization();
@@ -123,11 +126,10 @@ export class KeykeeperClientMspConfirmComponent {
     try {
       // The key the phrase shown was made from, never a second answer.
       await firstValueFrom(
-        this.organizationUserService.confirmUser(
-          organization,
-          person.memberId,
-          Utils.fromB64ToArray(person.publicKey),
-        ),
+        this.organizationUserService.confirmUser(organization, person.memberId, {
+          userId: person.userId,
+          keykeeperKemPublicKey: person.keykeeperKemPublicKey,
+        }),
       );
       this.toastService.showToast({ variant: "success", message: `Confirmed ${person.email}` });
       this.confirmed.emit();

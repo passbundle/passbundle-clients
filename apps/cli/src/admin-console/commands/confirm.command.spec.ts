@@ -11,13 +11,21 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { UserId } from "@bitwarden/common/types/guid";
 import { OrgKey } from "@bitwarden/common/types/key";
-import { KeyService } from "@bitwarden/key-management";
+import { KeyService, wrapOrganizationKey } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService } from "@bitwarden/legacy-crypto";
 
 import { Response } from "../../models/response";
 
 import { ConfirmCommand } from "./confirm.command";
+
+// Keykeeper: the quantum-safe wrap itself has its own tests
+// (libs/key-management/src/keykeeper/hybrid); this one checks what the
+// command wraps, to whom, and that it sends the wrap.
+jest.mock("@bitwarden/key-management", () => ({
+  ...jest.requireActual("@bitwarden/key-management"),
+  wrapOrganizationKey: jest.fn(),
+}));
 
 describe("ConfirmCommand", () => {
   let command: ConfirmCommand;
@@ -57,7 +65,11 @@ describe("ConfirmCommand", () => {
     i18nService.t.mockReturnValue("My Items");
     encryptService.encryptString.mockResolvedValue({ encryptedString: "encrypted" } as any);
     encryptService.encapsulateKeyUnsigned.mockResolvedValue({ encryptedString: "key" } as any);
-    apiService.getUserPublicKey.mockResolvedValue({ publicKey: mockPublicKey } as any);
+    apiService.getUserPublicKey.mockResolvedValue({
+      publicKey: mockPublicKey,
+      keykeeperKemPublicKey: "hybrid-public-key",
+    } as any);
+    (wrapOrganizationKey as jest.Mock).mockReset().mockResolvedValue("pq1.wrapped");
     organizationUserApiService.postOrganizationUserConfirm.mockResolvedValue();
   });
 
@@ -192,11 +204,18 @@ describe("ConfirmCommand", () => {
       expect(response).toBeInstanceOf(Response);
       expect(response.success).toBe(true);
       expect(apiService.getUserPublicKey).toHaveBeenCalledWith(userId);
+      // The organization's key, wrapped to the member's quantum-safe key,
+      // naming the organization and the member's account.
+      expect(wrapOrganizationKey).toHaveBeenCalledWith(mockOrgKey, organizationId, {
+        userId: acceptedUser.userId,
+        keykeeperKemPublicKey: "hybrid-public-key",
+      });
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
       expect(organizationUserApiService.postOrganizationUserConfirm).toHaveBeenCalledWith(
         organizationId,
         organizationUserId.toLowerCase(),
         expect.objectContaining({
-          key: "key",
+          key: "pq1.wrapped",
           defaultUserCollectionName: "encrypted",
         }),
       );

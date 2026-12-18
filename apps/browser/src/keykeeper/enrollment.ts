@@ -483,11 +483,13 @@ export class KeykeeperEnrollment {
     info: EnrollmentInfo,
     secret: string | null,
   ): Promise<string | undefined> {
-    const publicKey = await firstValueFrom(this.keyService.userPublicKey$(userId));
-    if (secret == null || publicKey == null) {
+    // Keykeeper: a version 2 proof, bound to the account's quantum-safe
+    // public key as this device makes it from the account's own seed.
+    const hybridKey = await firstValueFrom(this.keyService.hybridKeyPair$(userId));
+    if (secret == null || hybridKey == null) {
       return undefined;
     }
-    return this.seals.joinProof(secret, info.organizationId, userId, publicKey);
+    return this.seals.joinProof(secret, info.organizationId, userId, hybridKey.publicKey);
   }
 
   /** The user key encrypted to the organization's public key, as upstream's enrollment does. */

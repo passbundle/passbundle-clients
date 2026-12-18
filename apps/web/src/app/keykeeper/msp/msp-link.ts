@@ -162,9 +162,10 @@ export function waitingStaff(staff: ClientMspStaff[], viewer: { isOwner: boolean
     .filter((s) => s.status === WAITING)
     .map((person) => ({
       person,
+      // Keykeeper: the client's key is wrapped to their quantum-safe key.
       canConfirm:
-        person.publicKey != null &&
-        person.publicKey !== "" &&
+        person.keykeeperKemPublicKey != null &&
+        person.keykeeperKemPublicKey !== "" &&
         (viewer.isOwner || person.type === USER),
     }));
 }

@@ -9,7 +9,7 @@ import { EnvironmentService } from "@bitwarden/common/platform/abstractions/envi
 import { FakeStateProvider, mockAccountServiceWith } from "@bitwarden/common/spec";
 import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { OrgKey } from "@bitwarden/common/types/key";
-import { KeyService } from "@bitwarden/key-management";
+import { HybridKeyPair, KeyService } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService, EncString, SymmetricCryptoKey } from "@bitwarden/legacy-crypto";
 
@@ -51,6 +51,11 @@ function setUp() {
     new BehaviorSubject({ [ORG]: familyKey } as Record<OrganizationId, OrgKey>),
   );
   keyService.userPublicKey$.mockReturnValue(of(ownPublicKey));
+  // Keykeeper: the proof binds the account's quantum-safe public key (a
+  // stand-in's bytes here: the proof only hashes them).
+  keyService.hybridKeyPair$.mockReturnValue(
+    of({ publicKey: ownPublicKey } as unknown as HybridKeyPair),
+  );
   const environmentService = mock<EnvironmentService>();
   environmentService.environment$ = of({ getWebVaultUrl: () => VAULT }) as never;
   const stateProvider = new FakeStateProvider(mockAccountServiceWith(USER));

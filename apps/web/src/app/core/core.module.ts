@@ -375,6 +375,7 @@ const safeProviders: SafeProvider[] = [
       ConfigService,
       SdkService,
       OrganizationInviteService,
+      EncryptService,
     ],
   }),
   safeProvider({

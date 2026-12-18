@@ -75,6 +75,12 @@
         route="reporting/reports"
         *ngIf="organization.canAccessReports"
       ></bit-nav-item>
+      <!-- Keykeeper: who's using it, for owners, admins, and custom roles with Access reports, where the organization has the company features. -->
+      <bit-nav-item
+        [text]="'keykeeperRollout' | i18n"
+        route="reporting/rollout"
+        *ngIf="canShowRollout(organization)"
+      ></bit-nav-item>
     </bit-nav-group>
     <!-- Keykeeper: no Billing pages. Upstream's called a billing API this server never had (DESIGN.md, "Plans and billing"). Our Plan page is in their place where plans are enforced. -->
     <bit-nav-item

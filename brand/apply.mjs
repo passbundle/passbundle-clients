@@ -299,6 +299,10 @@ function apply() {
   // The website's Download page, where a family's printed sheet sends people
   // for the apps.
   ownMessages.keykeeperDownloadPage = { message: `${BRAND.urls.website}/download/` };
+  // The website's rollout guides, which the Rollout pages link: an MSP's, and
+  // a company's running its own (DESIGN.md, "Rollout").
+  ownMessages.keykeeperMspRolloutGuide = { message: `${BRAND.urls.website}/msp/rollout/` };
+  ownMessages.keykeeperBusinessRolloutGuide = { message: `${BRAND.urls.website}/business/rollout/` };
   for (const rel of trackedFiles(
     "apps/browser/src/_locales/en/messages.json",
     "apps/web/src/locales/en/messages.json",

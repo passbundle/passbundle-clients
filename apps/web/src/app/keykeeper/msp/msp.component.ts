@@ -214,6 +214,18 @@ const CLIENT_FEATURES = {
 
         <section class="tw-mb-8" aria-label="Clients">
           <h2 bitTypography="h3">Clients</h2>
+          <!-- Keykeeper: who's using it at each client (DESIGN.md, "Rollout"). -->
+          @if (m.clients.length > 0) {
+            <p bitTypography="body2" class="tw-mb-3">
+              <a
+                bitLink
+                routerLink="/msp/rollout"
+                [queryParams]="{ msp: m.id }"
+                data-testid="msp-rollout-link"
+                >Rollout</a
+              >: who's using it at each client, and whom to go and help.
+            </p>
+          }
           @if (exposedCheck(); as check) {
             @if (check.state === "checking") {
               <p

@@ -1004,6 +1004,15 @@ const routes: Routes = [
         data: { titleId: "keykeeperMspConsole" } satisfies RouteDataProperties,
       },
       {
+        // Keykeeper: who's using it at each client (DESIGN.md, "Rollout").
+        path: "msp/rollout",
+        loadComponent: () =>
+          import("./keykeeper/rollout/msp-rollout.component").then(
+            (m) => m.KeykeeperMspRolloutComponent,
+          ),
+        data: { titleId: "keykeeperRollout" } satisfies RouteDataProperties,
+      },
+      {
         path: "setup/families-for-enterprise",
         component: FamiliesForEnterpriseSetupComponent,
         // Tab title is VFO1-gated: the legacy page keeps the default title until the switch.

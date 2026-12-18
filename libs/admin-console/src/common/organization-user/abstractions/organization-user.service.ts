@@ -2,6 +2,7 @@ import { Observable } from "rxjs";
 
 import { Organization } from "@bitwarden/common/admin-console/models/domain/organization";
 import { ListResponse } from "@bitwarden/common/models/response/list.response";
+import type { KeykeeperConfirmTarget } from "@bitwarden/key-management";
 
 import { OrganizationUserConfirmRequest, OrganizationUserBulkResponse } from "../..";
 import { OrganizationUserUpdateRequest } from "../models/requests";
@@ -10,25 +11,26 @@ export abstract class OrganizationUserService {
   /**
    * Builds a confirmation request for an organization user.
    * @param organization - The organization the user belongs to
-   * @param publicKey - The user's public key
+   * @param member - Keykeeper: the member's user id and quantum-safe public key,
+   *   which the organization's key is wrapped to (DESIGN.md, "Quantum-safe encryption")
    * @returns An observable that emits the confirmation request
    */
   abstract buildConfirmRequest(
     organization: Organization,
-    publicKey: Uint8Array,
+    member: KeykeeperConfirmTarget,
   ): Observable<OrganizationUserConfirmRequest>;
 
   /**
    * Confirms a user in an organization.
    * @param organization - The organization the user belongs to
-   * @param userId - The ID of the user to confirm
-   * @param publicKey - The user's public key
+   * @param userId - The ID of the organization user (the membership) to confirm
+   * @param member - Keykeeper: the member's user id and quantum-safe public key
    * @returns An observable that completes when the user is confirmed
    */
   abstract confirmUser(
     organization: Organization,
     userId: string,
-    publicKey: Uint8Array,
+    member: KeykeeperConfirmTarget,
   ): Observable<void>;
 
   /**

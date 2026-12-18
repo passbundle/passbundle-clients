@@ -435,10 +435,12 @@ describe("MemberActionsService", () => {
       const result = await service.confirmUser(mockOrgUser, publicKey, mockOrganization);
 
       expect(result).toEqual({ success: true });
+      // Keykeeper: the member's quantum-safe key (as getPublicKeyForConfirm
+      // reads it), in the base64 the server keeps, with their account's id.
       expect(organizationUserService.confirmUser).toHaveBeenCalledWith(
         mockOrganization,
         mockOrgUser.id,
-        publicKey,
+        { userId: mockOrgUser.userId, keykeeperKemPublicKey: "AQIDBAU=" },
       );
       expect(organizationUserApiService.postOrganizationUserConfirm).not.toHaveBeenCalled();
     });

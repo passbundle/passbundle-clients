@@ -29,7 +29,6 @@ import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { templateDefinition } from "@bitwarden/common/vault/keykeeper/templates";
@@ -283,10 +282,10 @@ export class KeykeeperMspWork {
         // Upstream's request, sent as letting them in on its own, which the
         // MSP's activity log says (DESIGN.md, "Key fingerprints").
         const request = await firstValueFrom(
-          this.organizationUserService.buildConfirmRequest(
-            organization,
-            Utils.fromB64ToArray(p.publicKey),
-          ),
+          this.organizationUserService.buildConfirmRequest(organization, {
+            userId: p.userId,
+            keykeeperKemPublicKey: p.keykeeperKemPublicKey,
+          }),
         );
         try {
           await this.requests.confirmOnItsOwn(organization.id, p.memberId, request);

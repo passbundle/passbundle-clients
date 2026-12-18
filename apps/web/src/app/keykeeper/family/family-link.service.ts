@@ -281,11 +281,18 @@ export class KeykeeperFamilyLinkService {
    */
   async join(parts: FamilyLinkParts): Promise<FamilyJoined> {
     const userId = await this.userId();
-    const publicKey = await firstValueFrom(this.keyService.userPublicKey$(userId));
+    // Keykeeper: a version 2 proof, bound to the account's quantum-safe public
+    // key as this browser makes it from the account's own seed.
+    const hybridKey = await firstValueFrom(this.keyService.hybridKeyPair$(userId));
     const proof =
-      publicKey == null
+      hybridKey == null
         ? null
-        : await this.seals.joinProof(parts.secret, parts.organizationId, userId, publicKey);
+        : await this.seals.joinProof(
+            parts.secret,
+            parts.organizationId,
+            userId,
+            hybridKey.publicKey,
+          );
     return this.apiService.send(
       "POST",
       "/keykeeper/family-link/join",

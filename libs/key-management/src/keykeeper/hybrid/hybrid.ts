@@ -61,6 +61,13 @@ const HEADER_LENGTH = 40;
 const ML_KEM_CIPHERTEXT_LENGTH = 1568;
 const ENC_LENGTH = 1665;
 const SEED_LENGTH = 32;
+/**
+ * How many new seeds `HybridKeyPair.generate` tries. One whose P-384 scalar is
+ * rejected comes about once in 2^190, so a second refusal in a row means the
+ * KEM itself fails (as it did in the web vault when its build gave noble the
+ * wrong @noble/hashes), and making a key must fail, never try forever.
+ */
+export const HYBRID_GENERATE_ATTEMPTS = 3;
 
 /** What a wrap is for, which its header names and its `info` binds. */
 export const HybridPurpose = Object.freeze({
@@ -431,15 +438,24 @@ export class HybridKeyPair {
     readonly publicKey: Uint8Array<ArrayBuffer>,
   ) {}
 
-  /** A new key pair from a seed from the OS's random source. */
+  /**
+   * A new key pair from a seed from the OS's random source. A seed whose P-384
+   * scalar is rejected (about 2^-190) is replaced, up to
+   * HYBRID_GENERATE_ATTEMPTS seeds in all; past that the KEM itself is failing,
+   * and this throws rather than tying up the app.
+   */
   static async generate(): Promise<HybridKeyPair> {
-    for (;;) {
+    for (let attempt = 1; ; attempt++) {
       try {
         return await HybridKeyPair.fromSeed(randomBytes(SEED_LENGTH));
       } catch (e) {
-        // A seed whose P-384 scalar is rejected (about 2^-190) is replaced.
         if (!(e instanceof HybridRefusal)) {
           throw e;
+        }
+        if (attempt >= HYBRID_GENERATE_ATTEMPTS) {
+          throw new Error(
+            `No quantum-safe key pair could be made: the KEM refused ${attempt} new seeds in a row.`,
+          );
         }
       }
     }

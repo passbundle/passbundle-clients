@@ -16,6 +16,7 @@ const answer: WorkSetupAnswer = {
   emailedInvitation: false,
   name: null,
   newAccounts: null,
+  listed: true,
   signUp: "a.b.c",
   phrase: ["alpha", "bravo"],
 };
@@ -59,6 +60,19 @@ describe("setting up a work account with the install command", () => {
       name: "Alice Kim",
     });
     expect(invited.kind === "sign-up" && invited.handoff.name).toBe("Alice Kim");
+  });
+
+  it("tells someone not on the organization's list to ask IT, and offers no account", () => {
+    for (const notListed of [
+      { ...answer, listed: false, signUp: null },
+      { ...answer, listed: false, account: true, signUp: null },
+    ]) {
+      expect(outcomeOf("bob@acme.example", notListed)).toEqual({
+        kind: "told",
+        message: "Ask your IT team to invite you.",
+        signIn: false,
+      });
+    }
   });
 
   it("sends someone with an account to sign in, where the join window asks once", () => {

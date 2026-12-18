@@ -29,6 +29,11 @@ export type WorkSetupOutcome =
 /** What the server's answer to the code means for the person. */
 export function outcomeOf(email: string, answer: WorkSetupAnswer): WorkSetupOutcome {
   const org = answer.organizationName;
+  // Only people on the organization's list join (D61): anyone else is told
+  // to ask IT, whatever else is true of the address.
+  if (!answer.listed) {
+    return { kind: "told", message: "Ask your IT team to invite you.", signIn: false };
+  }
   if (answer.account) {
     return {
       kind: "told",

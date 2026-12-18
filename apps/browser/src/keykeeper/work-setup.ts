@@ -48,6 +48,8 @@ export type WorkSetupAnswer = {
   emailedInvitation: boolean;
   name: string | null;
   newAccounts: string | null;
+  /** On the organization's list: an invitation waits for the address (D61). */
+  listed: boolean;
   signUp: string | null;
   /** The organization's fingerprint phrase, made here from its key, or null. */
   phrase: string[] | null;

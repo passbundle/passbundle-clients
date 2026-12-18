@@ -32,6 +32,7 @@ const verified = {
   emailedInvitation: false,
   name: null,
   newAccounts: null,
+  listed: true,
   signUp: "a.b.c",
 };
 

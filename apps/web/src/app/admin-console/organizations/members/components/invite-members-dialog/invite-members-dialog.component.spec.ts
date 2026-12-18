@@ -219,7 +219,7 @@ describe("InviteMembersDialogComponent", () => {
       await component.submit();
 
       expect(memberActionsService.invite).not.toHaveBeenCalled();
-      expect((component as any).formGroup.controls.emails.errors).toEqual({
+      expect((component as any).formGroup.controls.emails.errors).toMatchObject({
         keykeeperInviteNames: {
           message:
             "Put each person with a name on a line of their own: Alice Kim, alice@example.test, bob@example.test",

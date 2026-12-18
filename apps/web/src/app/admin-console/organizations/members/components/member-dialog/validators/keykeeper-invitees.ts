@@ -30,8 +30,9 @@ const unquoted = (part: string) =>
  * email, whatever else is the name: "Alice Kim, alice@acme.com", "Alice Kim
  * <alice@acme.com>", "Alice<tab>Kim<tab>alice@acme.com", or "Alice Kim
  * alice@acme.com". A line with only emails, split by commas, is several
- * people without names, as upstream's box was. A line with no @ at all is
- * kept as entries, so upstream's email check says what's wrong with it.
+ * people without names, as upstream's box was, and each of its entries must
+ * be an email. A line with no @ at all is kept as entries, so upstream's
+ * email check says what's wrong with it.
  */
 export function parseInvitees(value: string | null | undefined): ParsedInvitees {
   const people: Invitee[] = [];
@@ -76,15 +77,18 @@ export function parseInvitees(value: string | null | undefined): ParsedInvitees 
       emails.push(...entries);
       continue;
     }
-    emails.push(...lineEmails);
     const name = nameParts.join(" ").replace(/\s+/g, " ").trim();
     if (lineEmails.length > 1) {
+      // Several people on one line, as upstream's box had them: each entry
+      // must be an email, so upstream's check names any that isn't.
+      emails.push(...entries);
       if (name !== "") {
         problems.push(`Put each person with a name on a line of their own: ${line.trim()}`);
       }
       people.push(...lineEmails.map((email) => ({ email })));
       continue;
     }
+    emails.push(lineEmails[0]);
     if (name !== "" && [...name].length > INVITE_NAME_MAX) {
       problems.push(`A name is at most ${INVITE_NAME_MAX} characters: ${name}`);
     }

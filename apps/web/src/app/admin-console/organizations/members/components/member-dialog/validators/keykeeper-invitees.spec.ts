@@ -57,6 +57,14 @@ describe("parseInvitees", () => {
     expect(parseInvitees(`${"A".repeat(50)}, alice@acme.example`).problem).toBeNull();
   });
 
+  it("keeps every entry of a line with several emails, so the email check names one that isn't", () => {
+    expect(parseCommaSeparatedEmails("user@example.com, nonsense, user1@example.com")).toEqual([
+      "user@example.com",
+      "nonsense",
+      "user1@example.com",
+    ]);
+  });
+
   it("keeps a line with no email as entries, so the email check names it", () => {
     expect(parseCommaSeparatedEmails("alice.acme.example")).toEqual(["alice.acme.example"]);
     expect(parseInvitees("Alice Kim").people).toEqual([]);

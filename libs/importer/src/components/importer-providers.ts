@@ -38,6 +38,8 @@ import {
   ImportServiceAbstraction,
 } from "../services";
 
+import { KeykeeperSortedImport } from "./keykeeper/sorted-import";
+
 // FIXME: unify with `SYSTEM_SERVICE_PROVIDER` when migrating it from the generator component module
 //        to a general module.
 export const SYSTEM_SERVICE_PROVIDER = new SafeInjectionToken<SystemServiceProvider>(
@@ -94,6 +96,24 @@ export const ImporterProviders: SafeProvider[] = [
       SdkService,
       SyncService,
       OrganizationService,
+    ],
+  }),
+  // Keykeeper: an import into a work account sorts each login first (DESIGN.md,
+  // "Work and personal"). It finds the device's accounts through
+  // KeykeeperWorkPersonalAccounts where the app provides one, and otherwise
+  // doesn't sort.
+  safeProvider({
+    provide: KeykeeperSortedImport,
+    useClass: KeykeeperSortedImport,
+    deps: [
+      AccountService,
+      PolicyService,
+      OrganizationService,
+      CollectionService,
+      CipherService,
+      ImportServiceAbstraction,
+      SyncService,
+      ApiService,
     ],
   }),
 ];

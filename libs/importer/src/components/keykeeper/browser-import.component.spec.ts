@@ -4,22 +4,44 @@ import { BehaviorSubject, of } from "rxjs";
 
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { PolicyType } from "@bitwarden/common/admin-console/enums";
+import { CollectionView } from "@bitwarden/common/admin-console/models/collections";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { ValidationService } from "@bitwarden/common/platform/abstractions/validation.service";
+import { CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
+import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
+import { DialogService } from "@bitwarden/components";
 
 import { ChromeCsvImporter } from "../../importers/chrome-csv-importer";
+import { ImportResult } from "../../models/import-result";
 import { ImportServiceAbstraction } from "../../services";
 
 import { KeykeeperBrowserImportComponent } from "./browser-import.component";
+import { KeykeeperSortedImport, SortTarget } from "./sorted-import";
 
 describe("KeykeeperBrowserImportComponent", () => {
   let fixture: ComponentFixture<KeykeeperBrowserImportComponent>;
   const importService = mock<ImportServiceAbstraction>();
   const cipherService = mock<CipherService>();
   let policyApplies: BehaviorSubject<boolean>;
+  let target: SortTarget;
+  const sorter = {
+    target: jest.fn(async (): Promise<SortTarget | null> => target),
+    workItems: jest.fn(async (): Promise<CipherView[]> => []),
+    personalItems: jest.fn(async (): Promise<CipherView[]> => []),
+    save: jest.fn(async (_t: SortTarget, _work: ImportResult, _personal: CipherView[]) => ({
+      workIds: ["w"],
+      personalIds: ["p"],
+    })),
+    scorer: jest.fn(() => null),
+  };
+  let reviewAnswer: unknown;
+  const dialogService = { open: jest.fn(() => ({ closed: of(reviewAnswer) })) };
+
+  /** The sorter the app provides; none where it can't tell its accounts apart. */
+  let sorterInUse: typeof sorter | null;
   const policyService = {
     policyAppliesToUser$: jest.fn((_type: PolicyType, _userId: string) => policyApplies),
   };
@@ -27,6 +49,7 @@ describe("KeykeeperBrowserImportComponent", () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     policyApplies = new BehaviorSubject(false);
+    sorterInUse = null;
     importService.getImporter.mockReturnValue(new ChromeCsvImporter());
     cipherService.getAllDecrypted.mockResolvedValue([]);
     await TestBed.configureTestingModule({
@@ -36,6 +59,8 @@ describe("KeykeeperBrowserImportComponent", () => {
         { provide: CipherService, useValue: cipherService },
         { provide: AccountService, useValue: { activeAccount$: of({ id: "ana" }) } },
         { provide: PolicyService, useValue: policyService },
+        { provide: KeykeeperSortedImport, useFactory: () => sorterInUse },
+        { provide: DialogService, useFactory: () => dialogService },
         // For the component library's buttons.
         { provide: I18nService, useValue: { t: (key: string) => key } },
         { provide: ValidationService, useValue: mock<ValidationService>() },
@@ -67,7 +92,7 @@ describe("KeykeeperBrowserImportComponent", () => {
   const error = (el: HTMLElement) =>
     el.querySelector('[data-testid="browser-import-error"]')?.textContent?.trim();
 
-  it("says up front, and what to do, when an organization keeps items out of Personal", async () => {
+  it("says up front, and what to do, when an organization keeps items out of Personal and this app can't sort", async () => {
     policyApplies.next(true);
     const el = await render();
 
@@ -115,5 +140,144 @@ describe("KeykeeperBrowserImportComponent", () => {
       "Your organization keeps everyone's items in its shared folders, so this can't go in Personal. Choose one of its shared folders instead.",
     );
     expect(el.querySelector('[data-testid="browser-import-summary"]')).toBeNull();
+  });
+
+  // DESIGN.md, "Work and personal", "Imports sort before saving".
+  describe("in a work account the policy binds", () => {
+    const CHROME = [
+      "name,url,username,password,note",
+      "portal.harbor-dental.example,https://portal.harbor-dental.example/,ana@harbor-dental.example,work-pw,",
+      "chase.com,https://www.chase.com/,ana.lopez@gmail.com,bank-pw,",
+      "forum.example.org,https://forum.example.org/,ana,forum-pw,",
+      "empty.example,https://empty.example/,ana,,",
+    ].join("\n");
+
+    function own(): CollectionView {
+      return new CollectionView({
+        id: "own" as CollectionId,
+        organizationId: "harbor" as OrganizationId,
+        name: "My items",
+      });
+    }
+
+    beforeEach(() => {
+      policyApplies.next(true);
+      reviewAnswer = ["personal"];
+      target = {
+        userId: "ana" as UserId,
+        organization: { id: "harbor", name: "Harbor Dental" },
+        ownFolder: own(),
+        work: {
+          orgDomains: ["harbor-dental.example"],
+          workSites: [],
+          sharedWebsites: [],
+          email: "ana@harbor-dental.example",
+          usernames: [],
+        },
+        personalAccount: {
+          userId: "ana-personal" as UserId,
+          email: "ana.lopez@gmail.com",
+          kind: "personal",
+          unlocked: true,
+        },
+        personal: { email: "ana.lopez@gmail.com", usernames: [] },
+      };
+      sorterInUse = sorter;
+    });
+
+    const lines = (el: HTMLElement) =>
+      [...el.querySelectorAll('[data-testid="browser-import-sorted-line"]')].map((l) =>
+        l.textContent?.trim(),
+      );
+
+    it("sorts each login before saving: work to the own folder, personal to the personal account, the rest on the review", async () => {
+      const el = await render();
+      expect(el.querySelector('[data-testid="browser-import-blocked"]')).toBeNull();
+
+      await importText(el, CHROME);
+
+      expect(dialogService.open).toHaveBeenCalledTimes(1);
+      const review = (dialogService.open.mock.calls[0] as unknown[])[1] as {
+        data: { rows: { site: string; start: string }[]; personalOffered: boolean };
+      };
+      expect(review.data.rows).toEqual([
+        expect.objectContaining({ site: "forum.example.org", username: "ana", start: "skip" }),
+      ]);
+      expect(review.data.personalOffered).toBe(true);
+      const [, work, personal] = sorter.save.mock.calls[0];
+      expect(work.ciphers.map((c) => c.login.username)).toEqual(["ana@harbor-dental.example"]);
+      expect(personal.map((c) => c.login.username)).toEqual(["ana.lopez@gmail.com", "ana"]);
+      // Nothing goes through the work account's own import but the sorter's.
+      expect(importService.importImportResult).not.toHaveBeenCalled();
+      expect(lines(el)).toEqual([
+        "1 went to My items in Harbor Dental.",
+        "2 went to your personal account (ana.lopez@gmail.com).",
+        "1 had no password and was skipped.",
+      ]);
+    });
+
+    it("counts the personal ones and says where they still are, with no personal account here", async () => {
+      target.personalAccount = null;
+      target.personal = null;
+      reviewAnswer = ["work"];
+      const el = await render();
+
+      await importText(el, CHROME);
+
+      const review = (dialogService.open.mock.calls[0] as unknown[])[1] as {
+        data: { personalOffered: boolean };
+      };
+      expect(review.data.personalOffered).toBe(false);
+      const [, work, personal] = sorter.save.mock.calls[0];
+      expect(work.ciphers.map((c) => c.login.username)).toEqual([
+        "ana@harbor-dental.example",
+        "ana",
+      ]);
+      expect(personal).toEqual([]);
+      expect(lines(el)).toContain(
+        "1 personal login wasn't imported. It's still in Google Chrome. To bring them in, sign in to your personal account in the PassBundle app or the browser extension and import again.",
+      );
+    });
+
+    it("says to unlock the personal account first when it's locked", async () => {
+      target.personalAccount!.unlocked = false;
+      target.personal = null;
+      const el = await render();
+
+      expect(el.querySelector('[data-testid="browser-import-unlock"]')?.textContent?.trim()).toBe(
+        "Unlock ana.lopez@gmail.com to bring your personal logins in too.",
+      );
+    });
+
+    it("reads nothing until the person's own folder is made", async () => {
+      target.ownFolder = null;
+      const el = await render();
+
+      expect(
+        el.querySelector('[data-testid="browser-import-not-ready"]')?.textContent?.trim(),
+      ).toBe(
+        "Your folder in Harbor Dental isn't ready yet. It's made the next time an owner or admin has PassBundle open. Try again later.",
+      );
+      expect(el.querySelector('[data-testid="browser-import-file"]')).toBeNull();
+    });
+
+    it("imports nothing when the review is closed", async () => {
+      reviewAnswer = undefined;
+      const el = await render();
+
+      await importText(el, CHROME);
+
+      expect(sorter.save).not.toHaveBeenCalled();
+      expect(lines(el)).toEqual([]);
+    });
+
+    it("says why when saving fails, in plain words", async () => {
+      sorter.save.mockRejectedValueOnce(new Error("Your organization's plan has ended."));
+      const el = await render();
+
+      await importText(el, CHROME);
+
+      expect(error(el)).toContain("Your organization's plan has ended.");
+    });
   });
 });

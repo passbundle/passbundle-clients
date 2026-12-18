@@ -58,7 +58,7 @@ import { BrowserScriptInjectorService } from "../../platform/services/browser-sc
 import { stampWebExtSender } from "../../platform/utils/web-ext-sender";
 import { AutofillMessageCommand, AutofillMessageSender } from "../enums/autofill-message.enums";
 import { AutofillOutcome } from "../enums/autofill-outcome.enum";
-import { InlineMenuFillTypes } from "../enums/autofill-overlay.enum";
+import { type InlineMenuFillType, InlineMenuFillTypes } from "../enums/autofill-overlay.enum";
 import { keykeeperSiteNeverFill, upsertFillRule } from "../keykeeper/fill-rules";
 import AutofillField from "../models/autofill-field";
 import AutofillPageDetails from "../models/autofill-page-details";
@@ -6770,6 +6770,108 @@ describe("AutofillService", () => {
         // The page's own frame is narrowed to that form, as upstream has it.
         expect(filledFrames()).toEqual([0, 4]);
       });
+    });
+  });
+
+  // Keykeeper: picking a saved login on a change-password form with an email
+  // field fills the current password only (keykeeper/change-form-fill.ts).
+  describe("Keykeeper: a saved login on a change-password form", () => {
+    const site = "https://account.example.test";
+    const field = (opid: string, elementNumber: number, custom: Record<string, unknown> = {}) =>
+      createAutofillFieldMock({
+        opid,
+        elementNumber,
+        htmlID: opid,
+        htmlName: opid,
+        htmlClass: "",
+        title: "",
+        "label-left": "",
+        "label-right": "",
+        "label-top": "",
+        "label-aria": "",
+        placeholder: "",
+        autoCompleteType: "",
+        selectInfo: null,
+        maxLength: 999,
+        form: "__form__0",
+        value: "",
+        ...custom,
+      });
+    const fields = (email = "") => [
+      field("email", 0, { type: "email", "label-tag": "Email", autoCompleteType: "email", value: email }),
+      // Known by its label only: upstream leaves the new boxes out only
+      // beside a field marked current-password.
+      field("current", 1, { type: "password", "label-tag": "Current password" }),
+      field("new", 2, { type: "password", "label-tag": "New password", autoCompleteType: "new-password" }),
+      field("confirm", 3, {
+        type: "password",
+        "label-tag": "Confirm new password",
+        autoCompleteType: "new-password",
+      }),
+    ];
+    const login = (password = "old-password-1") => {
+      const cipher = new CipherView();
+      cipher.type = CipherType.Login;
+      cipher.viewPassword = true;
+      cipher.login = new LoginView();
+      cipher.login.username = "ann@example.test";
+      cipher.login.password = password;
+      return cipher;
+    };
+    const fillFrom = async (
+      cipher: CipherView,
+      email: string,
+      inlineMenuFillType: InlineMenuFillType = InlineMenuFillTypes.AccountCreationUsername,
+      focusedFieldOpid = "email",
+    ) => {
+      const script = await autofillService["generateFillScript"](
+        createAutofillPageDetailsMock({
+          url: `${site}/password`,
+          forms: { __form__0: createAutofillFormMock({ opid: "__form__0" }) },
+          fields: fields(email),
+        }),
+        createGenerateFillScriptOptionsMock({
+          cipher,
+          tabUrl: `${site}/password`,
+          focusedFieldOpid,
+          fillNewPassword: true,
+          inlineMenuFillType,
+        }),
+      );
+      return Object.fromEntries(
+        script!.script
+          .filter(([action]) => action === "fill_by_opid")
+          .map(([, opid, value]) => [opid, value]),
+      );
+    };
+
+    it("fills the current password only, never the new or confirm boxes, and keeps the email there", async () => {
+      expect(await fillFrom(login(), "ann@example.test")).toEqual({ current: "old-password-1" });
+    });
+
+    it("fills the email too when it's empty", async () => {
+      expect(await fillFrom(login(), "")).toEqual({
+        email: "ann@example.test",
+        current: "old-password-1",
+      });
+    });
+
+    it("still fills a generated password into the new boxes when the person asks for one", async () => {
+      const generated = new CipherView();
+      generated.type = CipherType.Login;
+      generated.viewPassword = true;
+      generated.login = new LoginView();
+      generated.login.password = "Gen3rated-Pass-1";
+
+      const filled = await fillFrom(
+        generated,
+        "ann@example.test",
+        InlineMenuFillTypes.PasswordGeneration,
+        "new",
+      );
+
+      expect(filled.new).toBe("Gen3rated-Pass-1");
+      expect(filled.confirm).toBe("Gen3rated-Pass-1");
     });
   });
 

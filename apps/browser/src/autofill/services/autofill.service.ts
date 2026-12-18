@@ -66,6 +66,7 @@ import {
   yearOption,
 } from "../keykeeper/card-fields";
 import { cardMayFillFrame, isPaymentServiceFrame } from "../keykeeper/card-frames";
+import { changePasswordForms, leftAloneOnChangeForm } from "../keykeeper/change-form-fill";
 import {
   applyFillRules,
   fieldValueFor,
@@ -1108,7 +1109,7 @@ export default class AutofillService implements AutofillServiceInterface {
 
     fillScript.untrustedIframe = await this.inUntrustedIframe(pageDetails.url, options);
 
-    const passwordFields = AutofillService.loadPasswordFields(
+    const keykeeperPasswordFields = AutofillService.loadPasswordFields(
       pageDetails,
       false,
       false,
@@ -1118,6 +1119,17 @@ export default class AutofillService implements AutofillServiceInterface {
       // Keykeeper: a password the person can't see goes only into password
       // fields, which the page shows masked, as with custom fields (mayFillValue).
       !maySeeSecrets(options.cipher),
+    );
+    // Keykeeper: on a change-password form, a saved login fills the current
+    // password only, never the new or confirm boxes, which get a generated
+    // password only when the person asks for one; and an email or username
+    // already there stays (keykeeper/change-form-fill.ts).
+    const keykeeperChangeForms =
+      options.inlineMenuFillType === InlineMenuFillTypes.PasswordGeneration
+        ? new Set<string>()
+        : changePasswordForms(pageDetails.fields.filter((field) => field.type === "password"));
+    const passwordFields = keykeeperPasswordFields.filter(
+      (field) => !leftAloneOnChangeForm(field, keykeeperChangeForms),
     );
 
     const loginPasswordFields: AutofillField[] = [];
@@ -1375,7 +1387,7 @@ export default class AutofillService implements AutofillServiceInterface {
     const usernamesToFill = focusedUsernameField ? [focusedUsernameField] : [...usernames.values()];
 
     usernamesToFill.forEach((u) => {
-      if (u.opid == null) {
+      if (u.opid == null || leftAloneOnChangeForm(u, keykeeperChangeForms)) {
         return;
       }
       const uOpid = u.opid;

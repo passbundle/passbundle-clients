@@ -37,6 +37,7 @@ import { TaxIdWarningType } from "@bitwarden/web-vault/app/billing/warnings/type
 import { FreeFamiliesPolicyService } from "../../../billing/services/free-families-policy.service";
 import { hasCompanyFeatures } from "../../../keykeeper/plan/company-features";
 import { hasOrganizationPlanPage } from "../../../keykeeper/plan/plan-pages";
+import { canSeeRollout } from "../../../keykeeper/rollout/rollout-access";
 import {
   closeMenuOverPageOnNewPage,
   KEYKEEPER_MENU_BUTTON,
@@ -206,6 +207,11 @@ export class OrganizationLayoutComponent {
   /** Keykeeper: our pages for the company features, which a family doesn't have. */
   hasCompanyFeatures(organization: Organization): boolean {
     return hasCompanyFeatures(organization);
+  }
+
+  /** Keykeeper: the Rollout page, for whoever sees it (DESIGN.md, "Rollout"). */
+  canShowRollout(organization: Organization): boolean {
+    return canSeeRollout(organization);
   }
 
   getReportTabLabel(organization: Organization): string {

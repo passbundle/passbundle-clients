@@ -190,6 +190,14 @@ class KeykeeperTwoStepNeededStubComponent {}
 class KeykeeperTwoStepNudgeStubComponent {}
 
 @Component({
+  selector: "app-keykeeper-pending-invitations",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperPendingInvitationsStubComponent {}
+
+@Component({
   selector: "app-keykeeper-browser-autofill-notice",
   standalone: true,
   template: "",
@@ -547,6 +555,7 @@ describe("VaultComponent", () => {
           VaultOrganizationUserNotificationsStubComponent,
           KeykeeperTwoStepNeededStubComponent,
           KeykeeperTwoStepNudgeStubComponent,
+          KeykeeperPendingInvitationsStubComponent,
           KeykeeperBrowserAutofillNoticeStubComponent,
           KeykeeperPlanBannersStubComponent,
           VaultPopupListTableStubComponent,

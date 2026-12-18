@@ -63,11 +63,12 @@ describe("setting up a work account with the install command", () => {
   });
 
   it("tells someone not on the organization's list to ask IT, and offers no account", () => {
-    for (const notListed of [
+    const notListed: WorkSetupAnswer[] = [
       { ...answer, listed: false, signUp: null },
       { ...answer, listed: false, account: true, signUp: null },
-    ]) {
-      expect(outcomeOf("bob@acme.example", notListed)).toEqual({
+    ];
+    for (const answerFor of notListed) {
+      expect(outcomeOf("bob@acme.example", answerFor)).toEqual({
         kind: "told",
         message: "Ask your IT team to invite you.",
         signIn: false,

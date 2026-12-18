@@ -11,7 +11,7 @@ import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { CryptoFunctionService, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 
 import { EnrollmentPlatform } from "./enrollment";
-import { KeykeeperWorkSetup } from "./work-setup";
+import { KeykeeperWorkSetup, WorkSetupAnswer } from "./work-setup";
 
 const token = "t".repeat(43);
 const server = "https://vault.example.test";
@@ -19,7 +19,7 @@ const orgPublicKey = Utils.fromBufferToB64(new Uint8Array([1, 2, 3, 4]).buffer);
 const fingerprintOf = (b64: string) =>
   createHash("sha256").update(Buffer.from(b64, "base64")).digest("base64url");
 
-const verified = {
+const verified: Omit<WorkSetupAnswer, "phrase"> = {
   organizationId: "org-1",
   organizationName: "Acme",
   publicKey: orgPublicKey,
@@ -36,16 +36,16 @@ const verified = {
   signUp: "a.b.c",
 };
 
-function setUp(
-  options: { token?: string | null; server?: string | null; orgKey?: string | null } = {},
-) {
+type Options = { token?: string | null; server?: string | null; orgKey?: string | null };
+
+function setUp(options: Options = {}) {
   const made: [string, string][] = [];
   const platform = {
     managedToken: async () => ("token" in options ? options.token : token),
     managedServer: async () => ("server" in options ? options.server : server),
-    managedJoinParts: async () => ({
+    managedJoinParts: async (): Promise<{ secret: string | null; orgKey: string | null }> => ({
       secret: null,
-      orgKey: "orgKey" in options ? options.orgKey : fingerprintOf(orgPublicKey),
+      orgKey: "orgKey" in options ? (options.orgKey ?? null) : fingerprintOf(orgPublicKey),
     }),
     rememberMade: async (email: string, tokenHash: string) => {
       made.push([email, tokenHash]);
@@ -84,7 +84,8 @@ function setUp(
 
 describe("setting up a work account with the install command, in the background", () => {
   it("does nothing on a computer without a command, and sends the token nowhere", async () => {
-    for (const options of [{ token: null }, { server: null }, { server: "not a url" }]) {
+    const noCommand: Options[] = [{ token: null }, { server: null }, { server: "not a url" }];
+    for (const options of noCommand) {
       const t = setUp(options);
       expect(await t.setup.handle({ step: "start" })).toBeNull();
       expect(t.requests).toEqual([]);

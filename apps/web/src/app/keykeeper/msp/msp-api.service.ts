@@ -34,6 +34,7 @@ import {
   MspRemoval,
   MspTwoStep,
   OrgAdminTwoStep,
+  OrgExtensionInventorySetting,
   OrgMemberHealthSetting,
   OrgPasswordChange,
   OrgBrowserAutofill,
@@ -785,6 +786,35 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
     return this.apiService.send(
       "PUT",
       `/keykeeper/organizations/${orgId}/member-health-setting`,
+      { enabled },
+      true,
+      true,
+    );
+  }
+
+  /**
+   * An organization's "Browser extensions on computers", for its owners and
+   * admins (and its MSP's admins); "not found" for anyone else. See
+   * DESIGN.md, "Browser extension management".
+   */
+  async getOrgExtensionInventory(orgId: string): Promise<OrgExtensionInventorySetting> {
+    return this.apiService.send(
+      "GET",
+      `/keykeeper/organizations/${orgId}/extension-inventory-setting`,
+      null,
+      true,
+      true,
+    );
+  }
+
+  /** Turns it on or off; off deletes the reports no other organization sees. */
+  async setOrgExtensionInventory(
+    orgId: string,
+    enabled: boolean,
+  ): Promise<OrgExtensionInventorySetting> {
+    return this.apiService.send(
+      "PUT",
+      `/keykeeper/organizations/${orgId}/extension-inventory-setting`,
       { enabled },
       true,
       true,

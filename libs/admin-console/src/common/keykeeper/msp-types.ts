@@ -621,6 +621,18 @@ export type OrgMemberHealthSetting = {
 };
 
 /**
+ * An organization's "Browser extensions on computers", as its Settings page
+ * shows it: whether its people's desktop apps report the browser extensions
+ * on their computers. On by default for a business and an MSP's client. See
+ * DESIGN.md, "Browser extension management".
+ */
+export type OrgExtensionInventorySetting = {
+  enabled: boolean;
+  /** The MSP that manages the organization, if one does. */
+  msp: { id: string; name: string } | null;
+};
+
+/**
  * The type number of the MSP default "Turn off the browsers' card and
  * address autofill", which isn't an upstream policy either: on, a client
  * turns off Chrome's, Edge's, and Firefox's own card and address autofill,

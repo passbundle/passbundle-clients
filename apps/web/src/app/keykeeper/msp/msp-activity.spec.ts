@@ -298,6 +298,14 @@ describe("MSP activity sentences", () => {
       "ana@northwind.test turned on Members' own passwords in Acme Dental",
     ],
     [
+      { event: "client_extension_inventory_set", detail: "off" },
+      "ana@northwind.test turned off Browser extensions on computers in Acme Dental",
+    ],
+    [
+      { event: "client_extension_inventory_set", detail: "on" },
+      "ana@northwind.test turned on Browser extensions on computers in Acme Dental",
+    ],
+    [
       { event: "staff_invited", detail: "admin" },
       "ana@northwind.test invited ben@northwind.test to join as an admin",
     ],

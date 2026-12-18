@@ -100,6 +100,12 @@
   "keykeeperMemberHealthReportDesc": {
     "message": "How many of each member's own logins, in their Personal items, have weak, reused, or exposed passwords."
   },
+  "keykeeperExtensionInventoryReport": {
+    "message": "Browser extensions"
+  },
+  "keykeeperExtensionInventoryReportDesc": {
+    "message": "The browser extensions on your people's computers, with other password managers and wide permissions flagged."
+  },
   "keykeeperMemberHealthPrivacy": {
     "message": "Each member's apps count their own logins and send only these numbers. Neither you nor the server sees which logins, their names, or their passwords. This organization's items are in the other reports."
   },
@@ -1205,6 +1211,25 @@
   },
   "keykeeperMemberHealthOffEvent": {
     "message": "Turned off Members' own passwords."
+  },
+  "keykeeperExtensionInventoryOnEvent": {
+    "message": "Turned on Browser extensions on computers."
+  },
+  "keykeeperExtensionInventoryOffEvent": {
+    "message": "Turned off Browser extensions on computers."
+  },
+  "keykeeperExtensionFlaggedEvent": {
+    "message": "Found a flagged browser extension on $ID$'s computer: $DETAIL$.",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "John Smith"
+      },
+      "detail": {
+        "content": "$2",
+        "example": "LastPass 4.150.0 (hdokiejnpimakedhajhdlcegeplioahd) in Chrome on DESKTOP-7Q2: another password manager"
+      }
+    }
   },
   "keykeeperReservedFieldName": {
     "message": "Names starting with \"keykeeper.\" are reserved."

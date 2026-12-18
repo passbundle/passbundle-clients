@@ -212,6 +212,33 @@ export class KeykeeperMspRequests {
     return { id: answer?.id, created: answer?.created === true };
   }
 
+  /**
+   * The organization's work sites (DESIGN.md, "Work and personal", "Work
+   * sites"). Owners and admins only; anyone else gets "not found".
+   */
+  async getOrgWorkSites(orgId: string): Promise<string[]> {
+    const answer = await this.apiService.send(
+      "GET",
+      `/keykeeper/organizations/${orgId}/work-sites`,
+      null,
+      true,
+      true,
+    );
+    return Array.isArray(answer?.sites) ? answer.sites : [];
+  }
+
+  /** Keeps the organization's work sites, as the server answers them back. */
+  async setOrgWorkSites(orgId: string, sites: string[]): Promise<string[]> {
+    const answer = await this.apiService.send(
+      "PUT",
+      `/keykeeper/organizations/${orgId}/work-sites`,
+      { sites },
+      true,
+      true,
+    );
+    return Array.isArray(answer?.sites) ? answer.sites : [];
+  }
+
   /** "Not now", to either nudge: the server hides both for 90 days, on every device. */
   async dismissTwoStepNudge(): Promise<void> {
     await this.apiService.send("POST", "/keykeeper/two-step-nudge/dismiss", null, true, true);

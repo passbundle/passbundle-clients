@@ -11,9 +11,11 @@ import { of, switchMap } from "rxjs";
 
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { CipherId } from "@bitwarden/common/types/guid";
+import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import {
   allowedIn,
-  mayChangePassword,
+  mayChangeListedPassword,
 } from "@bitwarden/common/vault/keykeeper/password-change";
 import {
   HandOffList,
@@ -33,7 +35,9 @@ export type ChangeOnSiteRows = () => readonly CipherView[] | Promise<readonly Ci
  * Keykeeper: "Change on the site" on a row of the offboarding list or one of
  * Health's reports (DESIGN.md, "Assisted password change", "From the web
  * vault, a list at a time"). Shown only where the person may change the
- * login's password that way (rule 6, with the organization's setting). It
+ * login's password that way (rule 6, with the organization's setting), by the
+ * permissions in their own vault's copy of it, as the extension judges it: the
+ * admin console's copy of an organization's item doesn't say who may edit. It
  * hands the login, with the list's logins the person may change in the order
  * shown, to the browser extension, which opens its own page for the person to
  * start it. Beside it, how the change went, once the extension says.
@@ -68,6 +72,7 @@ export type ChangeOnSiteRows = () => readonly CipherView[] | Promise<readonly Ci
 export class KeykeeperChangeOnSiteComponent {
   private readonly handOff = inject(KeykeeperPasswordChangeHandOffService);
   private readonly organizationService = inject(OrganizationService);
+  private readonly cipherService = inject(CipherService);
 
   readonly cipher = input.required<CipherView>();
   /** Which list the row is on. */
@@ -85,9 +90,17 @@ export class KeykeeperChangeOnSiteComponent {
     { initialValue: [] },
   );
 
-  protected readonly available = computed(() =>
-    mayChangePassword(this.cipher(), allowedIn(this.organizations())),
+  /** The person's own vault, by item id, as their sync says: what they may do with each item. */
+  private readonly ownItems = toSignal(
+    inject(AccountService).activeAccount$.pipe(
+      switchMap((account) =>
+        account == null ? of(null) : this.cipherService.ciphers$(account.id),
+      ),
+    ),
+    { initialValue: null },
   );
+
+  protected readonly available = computed(() => this.mayChange(this.cipher()));
 
   protected readonly result = computed(() => {
     const result = this.handOff.results().get(this.cipher().id);
@@ -107,10 +120,15 @@ export class KeykeeperChangeOnSiteComponent {
 
   /** Hands the login and its list to the extension. */
   protected readonly change = async () => {
-    const allows = allowedIn(this.organizations());
-    const ids = (await this.rows()())
-      .filter((row) => mayChangePassword(row, allows))
-      .map((row) => row.id);
+    const ids = (await this.rows()()).filter((row) => this.mayChange(row)).map((row) => row.id);
     await this.handOff.handOff(this.cipher().id, this.list(), ids);
   };
+
+  private mayChange(cipher: CipherView): boolean {
+    return mayChangeListedPassword(
+      cipher,
+      this.ownItems()?.[cipher.id as CipherId],
+      allowedIn(this.organizations()),
+    );
+  }
 }

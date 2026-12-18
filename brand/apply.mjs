@@ -128,15 +128,29 @@ function brandMessage(text) {
 // unpacked (CI's, the e2e tests', the test Mac's) gets the same ID on Chrome
 // and Edge; the private half (kept outside the repos) packs a .crx with that
 // ID. The web vault's connector pages answer that extension, and the server
-// lets it frame them (DESIGN.md, "Connector pages").
+// lets it frame them (DESIGN.md, "Connector pages"). A store gives its copy an
+// ID of its own (the store packages carry no key): edgeStoreId and
+// chromeStoreId, "" until the store assigns one, are answered too (DESIGN.md,
+// "The extension in the stores"). Firefox Add-ons keeps our add-on ID.
 function extensionIdentity() {
   const ext = BRAND.extension;
   if (
     typeof ext?.chromiumKey !== "string" ||
     typeof ext?.chromiumId !== "string" ||
-    typeof ext?.firefoxId !== "string"
+    typeof ext?.firefoxId !== "string" ||
+    typeof ext?.edgeStoreId !== "string" ||
+    typeof ext?.chromeStoreId !== "string"
   ) {
-    fail('brand.json needs "extension": { "chromiumKey", "chromiumId", "firefoxId" }.');
+    fail(
+      'brand.json needs "extension": { "chromiumKey", "chromiumId", "firefoxId", "edgeStoreId", "chromeStoreId" }.',
+    );
+  }
+  for (const key of ["edgeStoreId", "chromeStoreId"]) {
+    if (ext[key] !== "" && (!/^[a-p]{32}$/.test(ext[key]) || ext[key] === ext.chromiumId)) {
+      fail(
+        `brand.json: extension.${key} should be "" until the store assigns an ID, then that ID (32 letters a to p), not chromiumId.`,
+      );
+    }
   }
   const derived = createHash("sha256")
     .update(Buffer.from(ext.chromiumKey, "base64"))
@@ -151,6 +165,29 @@ function extensionIdentity() {
   }
   return ext;
 }
+
+// What the extension may send off the device, in Firefox's words
+// (browser_specific_settings.gecko.data_collection_permissions), which Firefox
+// shows before it installs the extension. It goes to the server the person
+// signs in to, and the vault's part only encrypted (a breach check sends five
+// characters of a password's hash to Have I Been Pwned): the account's
+// email, name, and sign-in (authenticationInfo, personallyIdentifyingInfo);
+// the items saved, cards among them (financialAndPaymentInfo); the sites of
+// saved logins, when it asks the server for their icons; and, when the person
+// turns on site fixes or sends a problem report, a site's host and its
+// fields' names and labels (browsingActivity, websiteContent). Firefox lets a
+// required entry be turned off only by not installing; an optional one would
+// need the extension to ask Firefox before sending. DESIGN.md, "The extension
+// in the stores".
+const FIREFOX_DATA_COLLECTION = {
+  required: [
+    "authenticationInfo",
+    "personallyIdentifyingInfo",
+    "financialAndPaymentInfo",
+    "browsingActivity",
+    "websiteContent",
+  ],
+};
 
 // After branding, no web address may sit glued to the end of a word, a dot,
 // or an "@": that's a rewrite gone wrong, like the one above.
@@ -486,10 +523,28 @@ function apply() {
         }
       }
     }
+    // The side panel is only for upstream's autofill developer tools, which a
+    // released build never has (devFlagEnabled, fillAssistDevTools), and the
+    // stores take no permission an extension doesn't use. Without it the
+    // extension finds no side panel API and leaves it alone (browser-api.ts).
+    if (Array.isArray(manifest.permissions)) {
+      manifest.permissions = manifest.permissions.filter((p) => p !== "sidePanel");
+    }
+    delete manifest.__chrome__side_panel;
     const branded = JSON.parse(brandText(JSON.stringify(manifest, null, 2)));
     const gecko = branded.__firefox__browser_specific_settings?.gecko;
     if (typeof gecko?.id !== "string") fail(`${rel} has no Firefox add-on ID anymore.`);
     gecko.id = extension.firefoxId;
+    // Firefox Add-ons signs a new add-on only if its manifest says what it
+    // may send off the device, and ours is new (our add-on ID). Firefox asks
+    // for it at install from version 140, the oldest it may install on.
+    if (gecko.data_collection_permissions !== undefined) {
+      fail(`${rel} has upstream's own data_collection_permissions now: compare them with ours.`);
+    }
+    gecko.data_collection_permissions = FIREFOX_DATA_COLLECTION;
+    if (!(Number(String(gecko.strict_min_version ?? "0").split(".")[0]) >= 140)) {
+      gecko.strict_min_version = "140.0";
+    }
     branded.__chrome__key = extension.chromiumKey;
     branded.__edge__key = extension.chromiumKey;
     write(rel, JSON.stringify(branded, null, 2) + "\n");
@@ -532,9 +587,11 @@ function apply() {
   replaceAnchored(
     "apps/web/src/connectors/keykeeper-origins.ts",
     /export const EXTENSION_ORIGINS: readonly string\[\] = \[\];/,
-    `export const EXTENSION_ORIGINS: readonly string[] = ${JSON.stringify([
-      `chrome-extension://${extension.chromiumId}`,
-    ])};`,
+    `export const EXTENSION_ORIGINS: readonly string[] = ${JSON.stringify(
+      [extension.chromiumId, extension.edgeStoreId, extension.chromeStoreId]
+        .filter((id) => id !== "")
+        .map((id) => `chrome-extension://${id}`),
+    )};`,
   );
   replaceAnchored("apps/web/src/index.html", /color="#175DDC"/, `color="${BRAND.color}"`);
   replaceAnchored(

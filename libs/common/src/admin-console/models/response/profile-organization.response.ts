@@ -4,6 +4,7 @@ import { KeykeeperPlan, keykeeperPlanFrom } from "../../../billing/keykeeper/key
 import { BaseResponse } from "../../../models/response/base.response";
 import { OrganizationUserStatusType, OrganizationUserType, ProviderType } from "../../enums";
 import { BrowserAutofillMode, browserAutofillMode } from "../../keykeeper/browser-autofill";
+import { orgPasskeyAskAgainFrom, PasskeyAskAgain } from "../../keykeeper/passkey-ask-again";
 import { PermissionsApi } from "../api/permissions.api";
 
 export class ProfileOrganizationResponse extends BaseResponse {
@@ -71,6 +72,8 @@ export class ProfileOrganizationResponse extends BaseResponse {
   keykeeperPasswordChange: boolean;
   /** Keykeeper: what it does with the browsers' own card and address autofill. */
   keykeeperBrowserAutofill: BrowserAutofillMode;
+  /** Keykeeper: whether it asks its people again before a passkey sign-in, and where. */
+  keykeeperPasskeyAskAgain: PasskeyAskAgain;
   /** Keykeeper: whether this membership came from an MSP. */
   keykeeperFromMsp: boolean;
   /** Keykeeper: the organization's plan, for the Plan page and the plan banners. */
@@ -158,6 +161,11 @@ export class ProfileOrganizationResponse extends BaseResponse {
     // Keykeeper: a server that doesn't say leaves them as they are (DESIGN.md, "Addresses and cards").
     this.keykeeperBrowserAutofill = browserAutofillMode(
       this.getResponseProperty("KeykeeperBrowserAutofill"),
+    );
+    // Keykeeper: a server that doesn't say doesn't ask again (DESIGN.md, "Asking again before a
+    // passkey sign-in (D38)").
+    this.keykeeperPasskeyAskAgain = orgPasskeyAskAgainFrom(
+      this.getResponseProperty("KeykeeperPasskeyAskAgain"),
     );
     // Keykeeper: a server that doesn't say leaves the member under the organization's policies
     // (DESIGN.md, "MSP console").

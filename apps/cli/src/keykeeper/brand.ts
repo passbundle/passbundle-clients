@@ -17,9 +17,11 @@ export type CliBrand = {
   /** The GitHub repository whose `cli-v*` releases `update` installs, as `owner/name`. */
   releaseRepository: string;
   /**
-   * The CLI release key's public halves, as 64 hex digits each (Ed25519):
-   * `update` installs only a release whose manifest one of them signed.
-   * Empty until the key is made, and then `update` installs nothing.
+   * The CLI release key's public halves: composite ML-DSA-87 and ECDSA
+   * P-384 public keys (RFC 10073), in standard base64. `update` installs only
+   * a release whose manifest one of them signed (release-signature.ts).
+   * Empty until the key is made, and then `update` installs nothing. Never a
+   * test vectors' key.
    */
   releaseKeys: string[];
   /**

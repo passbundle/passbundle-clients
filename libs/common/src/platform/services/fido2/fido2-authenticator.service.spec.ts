@@ -925,6 +925,122 @@ describe("FidoAuthenticatorService", () => {
           expect(userInterfaceSession.informRefused).not.toHaveBeenCalled();
         });
       });
+
+      // Keykeeper: with nothing wired to ask again (upstream's own setup), the window is asked
+      // exactly as upstream asks it.
+      it("asks the window as upstream does where nothing is wired to ask again", async () => {
+        await authenticator.getAssertion(params, windowReference);
+
+        expect(userInterfaceSession.pickCredential).toHaveBeenCalledWith(
+          expect.not.objectContaining({ askAgain: expect.anything() }),
+        );
+      });
+
+      // Keykeeper: asking again before a passkey sign-in, where the person's setting or an
+      // organization's covers the site (DESIGN.md, "Asking again before a passkey sign-in (D38)").
+      describe("where a setting asks again", () => {
+        let askAgain: jest.Mock<Promise<boolean>, [UserId, string]>;
+
+        beforeEach(() => {
+          askAgain = jest.fn().mockResolvedValue(true);
+          const accountService = mockAccountServiceWith(userId);
+          accountService.activeAccount$ = activeAccountSubject;
+          authenticator = new Fido2AuthenticatorService(
+            cipherService,
+            userInterface,
+            syncService,
+            accountService,
+            undefined,
+            undefined,
+            askAgain,
+          );
+        });
+
+        it("asks for the site's relying party ID, even for the one passkey a page's own menu offered, and tells the site the person was verified", async () => {
+          params.assumeUserPresence = true;
+          params.requireUserVerification = false;
+          cipherService.getAllDecrypted.mockResolvedValue([ciphers[0]]);
+          userInterfaceSession.pickCredential.mockResolvedValue({
+            cipherId: ciphers[0].id,
+            userVerified: true,
+          });
+
+          const result = await authenticator.getAssertion(params, windowReference);
+
+          expect(askAgain).toHaveBeenCalledWith(userId, RpId);
+          expect(userInterfaceSession.pickCredential).toHaveBeenCalledWith(
+            expect.objectContaining({ askAgain: true }),
+          );
+          expect(result.authenticatorData[32] & 0x04).toBe(0x04);
+        });
+
+        it("signs nothing when the person didn't confirm it's them, even where the site didn't ask", async () => {
+          params.requireUserVerification = false;
+          userInterfaceSession.pickCredential.mockResolvedValue({
+            cipherId: ciphers[0].id,
+            userVerified: false,
+          });
+
+          const result = async () => await authenticator.getAssertion(params, windowReference);
+
+          await expect(result).rejects.toThrow(Fido2AuthenticatorErrorCode.NotAllowed);
+          expect(cipherService.updateWithServer).not.toHaveBeenCalled();
+        });
+
+        it("asks nothing more where the setting doesn't cover the site", async () => {
+          askAgain.mockResolvedValue(false);
+          params.assumeUserPresence = true;
+          cipherService.getAllDecrypted.mockResolvedValue([ciphers[0]]);
+
+          await authenticator.getAssertion(params, windowReference);
+
+          expect(userInterfaceSession.pickCredential).not.toHaveBeenCalled();
+        });
+
+        it("where the setting doesn't cover the site, the window is asked as upstream asks it, and an unverified pick signs where the site didn't require it", async () => {
+          askAgain.mockResolvedValue(false);
+          params.requireUserVerification = false;
+          userInterfaceSession.pickCredential.mockResolvedValue({
+            cipherId: ciphers[0].id,
+            userVerified: false,
+          });
+
+          const result = await authenticator.getAssertion(params, windowReference);
+
+          expect(askAgain).toHaveBeenCalledWith(userId, RpId);
+          expect(userInterfaceSession.pickCredential).toHaveBeenCalledWith(
+            expect.not.objectContaining({ askAgain: expect.anything() }),
+          );
+          expect(result.authenticatorData[32] & 0x04).toBe(0);
+        });
+
+        it("refuses an unverified pick where the site required it, as upstream does, whatever the setting says", async () => {
+          askAgain.mockResolvedValue(false);
+          params.requireUserVerification = true;
+          userInterfaceSession.pickCredential.mockResolvedValue({
+            cipherId: ciphers[0].id,
+            userVerified: false,
+          });
+
+          const result = async () => await authenticator.getAssertion(params, windowReference);
+
+          await expect(result).rejects.toThrow(Fido2AuthenticatorErrorCode.NotAllowed);
+        });
+
+        it("asks where the setting can't be read", async () => {
+          askAgain.mockRejectedValue(new Error("the user key isn't there"));
+          userInterfaceSession.pickCredential.mockResolvedValue({
+            cipherId: ciphers[0].id,
+            userVerified: true,
+          });
+
+          await authenticator.getAssertion(params, windowReference);
+
+          expect(userInterfaceSession.pickCredential).toHaveBeenCalledWith(
+            expect.objectContaining({ askAgain: true }),
+          );
+        });
+      });
     });
 
     describe("silentCredentialDiscovery", () => {

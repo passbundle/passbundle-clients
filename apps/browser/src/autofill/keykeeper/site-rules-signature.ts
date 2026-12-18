@@ -1,159 +1,137 @@
-// Keykeeper: the Ed25519 check for site rules feeds (DESIGN.md, "Fill rules
-// for everyone", "Shipping: a signed feed"), as strict as the desktop
-// updater's (passbundle-apps core/src/updates/manifest.rs, ed25519-dalek's
-// verify_strict): pure Ed25519 (RFC 8032) over a prefix and the manifest's
-// exact bytes, refusing a malleable signature (S not reduced), a small-order
-// R, and a small-order key. It also refuses a key or R that isn't a canonical
-// encoding (y >= p), as RFC 8032's decoding does; verify_strict takes such a
-// key when it isn't small order, so this is stricter there.
+// Keykeeper: a site rules feed's signature (DESIGN.md in the meta repo, "Fill
+// rules for everyone", "Shipping: a signed feed", and "Quantum-safe
+// encryption", "Signatures"): ML-DSA-87 and ECDSA P-384 together
+// (composite-signature.ts), both halves checking, over the manifest's exact
+// bytes with the ctx "PassBundle site rules v2", in `manifest.json.csig`.
 //
-// The curve arithmetic is node-forge's Ed25519 (TweetNaCl's), which the
-// extension already ships (libs/legacy-crypto). On its own it takes a
-// small-order key or R; the checks around it here are what make it strict.
-// WebCrypto's Ed25519 isn't in every browser the extension supports (Chrome
-// 134 and Firefox 91 are the manifests' minimums; Chrome has it from 137,
-// Firefox from 129), and browsers differ on these checks.
+// - An operator's own feed is signed with the key its server names
+//   (SITE_RULES_FEED_KEY), a composite public key.
+// - PassBundle's is signed with a signing key the manifest names in
+//   `passbundle.signingKey`: `{key, start, end, signature}`, the signature
+//   being a root's over the key, its start, and its end (ctx "PassBundle
+//   signing key v1"), with a root built into the extension
+//   (site-rules-keys.ts). The key counts only while the device's clock and the
+//   feed's `issued` are both within its dates, start and end included, and a
+//   root never signs a feed itself. That block is the one part of a manifest
+//   read before the manifest's signature checks out, and only once the root's
+//   signature over it has.
 
-import * as forge from "node-forge";
+import {
+  checkCertificate,
+  checkComposite,
+  COMPOSITE_PUBLIC_KEY_LENGTH,
+  compositePublicKey,
+  compositeSignatureBytes,
+  MAX_COMPOSITE_SIGNATURE_FILE,
+  parseSigningTime,
+  SIGNATURE_CONTEXTS,
+} from "./composite-signature";
 
-/** What's signed: this, then the manifest's exact bytes. */
-export const SITE_RULES_PREFIX = "PassBundle site rules v1\n";
+/** The manifest's signature, beside it. */
+export const SIGNATURE_FILE = "manifest.json.csig";
 
 /** The most a signature file may be. */
-export const MAX_SIGNATURE_FILE = 1024;
+export const MAX_SIGNATURE_FILE = MAX_COMPOSITE_SIGNATURE_FILE;
 
-const BASE64 = /^[A-Za-z0-9+/]{86}==$/;
-const HEX_KEY = /^[0-9a-f]{64}$/;
+/** Whose signature a feed must have: its operator's key, or a signing key one of PassBundle's roots certified. */
+export type FeedTrust =
+  { kind: "operator"; key: string } | { kind: "passbundle"; roots: readonly string[] };
 
-/**
- * The y coordinates (little-endian, sign bit cleared) of the eight
- * small-order points: 0 (order 4, both signs), 1 (the neutral point), p - 1
- * (order 2), and the two of order 8 (each with both signs).
- */
-const SMALL_ORDER_Y = [
-  "0000000000000000000000000000000000000000000000000000000000000000",
-  "0100000000000000000000000000000000000000000000000000000000000000",
-  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
-  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
-  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
-].map(fromHex);
-
-/** The group's order, L, little-endian. */
-const L = fromHex("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010");
-
-function fromHex(text: string): Uint8Array {
-  const out = new Uint8Array(text.length / 2);
-  for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16);
-  }
-  return out;
+/** A key as an operator's server names it (a composite public key in base64), if it's one. */
+export function operatorKey(text: unknown): string | null {
+  return typeof text === "string" && compositePublicKey(text) != null ? text : null;
 }
 
-/** Whether a point's 32 bytes encode y below p (2^255 - 19), ignoring the sign bit. */
-function isCanonicalPoint(point: Uint8Array): boolean {
-  if ((point[31] & 0x7f) !== 0x7f) {
-    return true;
-  }
-  for (let i = 30; i > 0; i--) {
-    if (point[i] !== 0xff) {
-      return true;
-    }
-  }
-  return point[0] < 0xed;
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value != null && !Array.isArray(value);
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
 }
 
-/** Whether a point's 32 bytes are one of the small-order points, with either sign. */
-function isSmallOrder(point: Uint8Array): boolean {
-  return SMALL_ORDER_Y.some((y) => {
-    for (let i = 0; i < 31; i++) {
-      if (point[i] !== y[i]) {
-        return false;
-      }
-    }
-    return (point[31] & 0x7f) === y[31];
-  });
-}
-
-/** Whether S (little-endian) is below L. */
-function isReduced(s: Uint8Array): boolean {
-  for (let i = 31; i >= 0; i--) {
-    if (s[i] !== L[i]) {
-      return s[i] < L[i];
-    }
-  }
-  return false;
-}
-
-/** A key as the feed's settings give it (64 lowercase hex digits), if it's one a signature may check with. */
-export function strictKey(hex: string): Uint8Array | null {
-  if (typeof hex !== "string" || !HEX_KEY.test(hex)) {
-    return null;
-  }
-  const key = fromHex(hex);
-  return isCanonicalPoint(key) && !isSmallOrder(key) ? key : null;
-}
-
-/**
- * A signature file's 64 bytes: strict base64 (the standard alphabet, padded,
- * and nothing set past the 64 bytes), with surrounding ASCII whitespace
- * allowed, as the desktop updater reads its signature file.
- */
-export function signatureBytes(file: string): Uint8Array | null {
-  if (typeof file !== "string" || file.length > MAX_SIGNATURE_FILE) {
-    return null;
-  }
-  const text = file.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
-  if (!BASE64.test(text)) {
-    return null;
-  }
-  const binary = atob(text);
-  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-  // Re-encoding must give the same text: no bits set past the end.
-  return bytes.length === 64 && btoa(binary) === text ? bytes : null;
-}
-
-/** Strict Ed25519 over exactly `message` with one 32-byte key. */
-export function verifyStrict(message: Uint8Array, signature: Uint8Array, key: Uint8Array): boolean {
-  if (signature.length !== 64 || key.length !== 32) {
-    return false;
-  }
-  const r = signature.subarray(0, 32);
-  if (!isCanonicalPoint(key) || isSmallOrder(key)) {
-    return false;
-  }
-  if (!isCanonicalPoint(r) || isSmallOrder(r) || !isReduced(signature.subarray(32))) {
-    return false;
-  }
+/** The manifest's `passbundle` object, without trusting anything in it yet. */
+function passbundleOf(manifest: Uint8Array): Record<string, unknown> | null {
   try {
-    return forge.pki.ed25519.verify({
-      message: new Uint8Array(message),
-      signature: new Uint8Array(signature),
-      publicKey: new Uint8Array(key),
-    });
+    const raw: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(manifest));
+    return isObject(raw) && isObject(raw.passbundle) ? raw.passbundle : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 /**
- * Whether `signatureFile` is a signature by one of `keys` (hex) over the
- * prefix and the manifest's exact bytes.
+ * The signing key the manifest's `passbundle.signingKey` names, with its
+ * dates (seconds since 1970), if one of `roots` certified it and `now` (ms)
+ * is within them; never a root itself.
  */
-export function feedSignatureChecks(
+async function certifiedSigningKey(
+  manifest: Uint8Array,
+  roots: readonly string[],
+  now: number,
+  subtle: SubtleCrypto,
+): Promise<{ key: Uint8Array; from: number; to: number } | null> {
+  const block = passbundleOf(manifest)?.signingKey;
+  if (!isObject(block) || typeof block.start !== "string" || typeof block.end !== "string") {
+    return null;
+  }
+  const key = typeof block.key === "string" ? compositePublicKey(block.key) : null;
+  const signature =
+    typeof block.signature === "string" ? compositeSignatureBytes(block.signature) : null;
+  if (key == null || key.length !== COMPOSITE_PUBLIC_KEY_LENGTH || signature == null) {
+    return null;
+  }
+  const at = Math.floor(now / 1000);
+  for (const text of roots) {
+    const root = compositePublicKey(text);
+    if (root == null || sameBytes(root, key)) {
+      continue;
+    }
+    if (
+      (await checkCertificate(root, key, block.start, block.end, signature, at, subtle)) == null
+    ) {
+      return { key, from: parseSigningTime(block.start), to: parseSigningTime(block.end) };
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a feed's manifest (its exact bytes) is signed as `trust` asks, at
+ * `now` (ms since 1970), with `signatureFile` the manifest.json.csig file.
+ */
+export async function feedSignatureChecks(
   manifest: Uint8Array,
   signatureFile: string,
-  keys: readonly string[],
-): boolean {
-  const signature = signatureBytes(signatureFile);
+  trust: FeedTrust,
+  now: number,
+  subtle: SubtleCrypto = globalThis.crypto.subtle,
+): Promise<boolean> {
+  const signature = compositeSignatureBytes(signatureFile);
   if (signature == null) {
     return false;
   }
-  const prefix = new TextEncoder().encode(SITE_RULES_PREFIX);
-  const signed = new Uint8Array(prefix.length + manifest.length);
-  signed.set(prefix, 0);
-  signed.set(manifest, prefix.length);
-  return keys.some((hex) => {
-    const key = strictKey(hex);
-    return key != null && verifyStrict(signed, signature, key);
-  });
+  if (trust.kind === "operator") {
+    const key = compositePublicKey(trust.key);
+    return (
+      key != null &&
+      (await checkComposite(key, SIGNATURE_CONTEXTS.siteRules, manifest, signature, subtle)) == null
+    );
+  }
+  const signing = await certifiedSigningKey(manifest, trust.roots, now, subtle);
+  if (
+    signing == null ||
+    (await checkComposite(
+      signing.key,
+      SIGNATURE_CONTEXTS.siteRules,
+      manifest,
+      signature,
+      subtle,
+    )) != null
+  ) {
+    return false;
+  }
+  // Signed: when it says it was issued, the signing key was in its dates too.
+  const issued = passbundleOf(manifest)?.issued;
+  const issuedAt = typeof issued === "string" ? parseSigningTime(issued) : null;
+  return issuedAt != null && issuedAt >= signing.from && issuedAt <= signing.to;
 }

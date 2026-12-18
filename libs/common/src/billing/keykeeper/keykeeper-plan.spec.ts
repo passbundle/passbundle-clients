@@ -32,6 +32,25 @@ describe("keykeeperPlanFrom", () => {
       ...fromServer,
       endsAt: null,
       canPay: false,
+      ownersOnlyFrom: null,
+      sharedItemsOpen: true,
+    });
+  });
+
+  it("reads when only an organization's own owners can open its shared items, and whether this person can", () => {
+    const plan = keykeeperPlanFrom({
+      ...fromServer,
+      state: "ended",
+      ownersOnlyFrom: "2026-12-31T12:00:00.000000Z",
+      sharedItemsOpen: false,
+    });
+    expect(plan).toMatchObject({
+      ownersOnlyFrom: "2026-12-31T12:00:00.000000Z",
+      sharedItemsOpen: false,
+    });
+    // Only false closes: anything else, or nothing, reads as open.
+    expect(keykeeperPlanFrom({ ...fromServer, sharedItemsOpen: "false" })).toMatchObject({
+      sharedItemsOpen: true,
     });
   });
 
@@ -84,6 +103,7 @@ describe("keykeeperPlanFrom", () => {
         coveredBy: { id: 7 },
         canManage: "true",
         canPay: 1,
+        ownersOnlyFrom: "later",
       }),
     ).toEqual({
       enforced: true,
@@ -99,6 +119,8 @@ describe("keykeeperPlanFrom", () => {
       coveredBy: null,
       canManage: false,
       canPay: false,
+      ownersOnlyFrom: null,
+      sharedItemsOpen: true,
     });
   });
 });

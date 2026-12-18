@@ -203,3 +203,43 @@ export function findChangePasswordForm(fields: AutofillField[]): FormReading {
   }
   return signIn ? { kind: "signIn" } : { kind: "none" };
 }
+
+/**
+ * A page asking for the current password again (to confirm it's the person,
+ * before a change): one password field to type in, not a new one, with no
+ * username beside it in its form. A batch's change fills it from the item
+ * (DESIGN.md, "Change several").
+ */
+export function isReauth(fields: AutofillField[]): boolean {
+  const passwords = fields.filter(isUsablePasswordField);
+  if (passwords.length !== 1) {
+    return false;
+  }
+  const role = roleOf(passwords[0]);
+  if (role === "new" || role === "confirm") {
+    return false;
+  }
+  const form = formKey(passwords[0]);
+  return !fields.some(
+    (f) =>
+      formKey(f) === form &&
+      f.viewable === true &&
+      (f.type === "text" || f.type === "email") &&
+      !isOneTimeCodeField(f),
+  );
+}
+
+/**
+ * A one-time code field a person could type in, by the check upstream's code
+ * fields use. The code-field rules of passbundle-clients #182 replace it once
+ * that lands.
+ */
+export function isCodeEntryField(field: AutofillField): boolean {
+  return (
+    field.viewable === true &&
+    field.disabled !== true &&
+    field.readonly !== true &&
+    ["text", "tel", "number", "password", ""].includes(field.type ?? "") &&
+    (tokens(field).includes("one-time-code") || isOneTimeCodeField(field))
+  );
+}

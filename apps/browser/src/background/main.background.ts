@@ -398,6 +398,7 @@ import {
 } from "../autofill/keykeeper/fill-rules";
 import { KeykeeperOpenAndFill } from "../autofill/keykeeper/open-and-fill";
 import {
+  PASSWORD_CHANGE_BATCH_PAGE,
   PASSWORD_CHANGE_SCRIPT,
   PASSWORD_CHANGE_WALK_PAGE,
 } from "../autofill/keykeeper/password-change/password-change-messages";
@@ -2117,6 +2118,53 @@ export default class MainBackground {
           popup: show ? PASSWORD_CHANGE_WALK_PAGE : ExtensionPageUrls.Index,
         });
       },
+      // "Change several" (DESIGN.md, "Change several"): a batch asks for the
+      // master password, so only an account that has one runs one.
+      hasMasterPassword: () => this.userVerificationService.hasMasterPassword(),
+      // A normal window, focused and not minimized, placed by the browser:
+      // never a hidden, offscreen, or headless one. Its first tab is the
+      // batch's page.
+      openBatchWindow: async () => {
+        const [path, route] = PASSWORD_CHANGE_BATCH_PAGE.split("#");
+        const created = await BrowserApi.createWindow({
+          url: `${chrome.runtime.getURL(path)}?uilocation=popout#${route}`,
+          type: "normal",
+          state: "normal",
+          focused: true,
+        });
+        return created?.id == null
+          ? null
+          : { windowId: created.id, pageTabId: created.tabs?.[0]?.id ?? null };
+      },
+      openTabIn: (windowId, url) =>
+        new Promise((resolve) =>
+          chrome.tabs.create({ windowId, url, active: true }, (tab) => {
+            void chrome.runtime.lastError;
+            resolve(tab);
+          }),
+        ),
+      closeTab: (tabId) => BrowserApi.closeTab(tabId),
+      showTab: async (tabId) => BrowserApi.focusTab(tabId),
+      windowShown: async (windowId) => {
+        const shown = await BrowserApi.getWindowById(windowId);
+        void chrome.runtime.lastError;
+        return shown != null && shown.state !== "minimized";
+      },
+      // Counts only, never a site or a login's name: a notification can show on a locked screen.
+      notify: async (id, title, message) => {
+        await chrome.notifications?.create(id, {
+          type: "basic",
+          iconUrl: chrome.runtime.getURL("images/icon128.png"),
+          title,
+          message,
+          priority: 1,
+        });
+      },
+      // The login's current authenticator code, for a code a batch's site asks for.
+      totpCode: async (cipher) =>
+        cipher.login?.totp
+          ? ((await firstValueFrom(this.totpService.getCode$(cipher.login.totp)))?.code ?? null)
+          : null,
       logError: (error) => this.logService.error(error),
     });
     this.keykeeperPasswordChange.init();

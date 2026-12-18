@@ -44,6 +44,9 @@ import {
 } from "../autofill/keykeeper/fill-field-menu";
 import { OPEN_AND_FILL } from "../autofill/keykeeper/open-and-fill-message";
 import {
+  PASSWORD_CHANGE_BATCH,
+  PASSWORD_CHANGE_BATCH_START,
+  PASSWORD_CHANGE_BATCH_STOP,
   PASSWORD_CHANGE_HAND_OFF,
   PASSWORD_CHANGE_RESULTS,
   PASSWORD_CHANGE_START,
@@ -141,6 +144,10 @@ export default class RuntimeBackground {
         PASSWORD_CHANGE_WALK,
         PASSWORD_CHANGE_WALK_SKIP,
         PASSWORD_CHANGE_WALK_END,
+        // Keykeeper: "Change several" (a batch), only from the extension's own pages.
+        PASSWORD_CHANGE_BATCH_START,
+        PASSWORD_CHANGE_BATCH,
+        PASSWORD_CHANGE_BATCH_STOP,
         "getUserPremiumStatus",
         "getUrlAutofillTargetingRules",
         "collectPageDetailsForPopup",
@@ -345,6 +352,21 @@ export default class RuntimeBackground {
       }
       case PASSWORD_CHANGE_WALK_END: {
         return (await this.main.keykeeperPasswordChange?.endWalk(sender)) ?? false;
+      }
+      // Keykeeper: "Change several", only from the extension's own pages, which it checks itself.
+      case PASSWORD_CHANGE_BATCH_START: {
+        return (
+          (await this.main.keykeeperPasswordChange?.startBatch(msg, sender)) ?? {
+            started: false,
+            reason: "notAllowed",
+          }
+        );
+      }
+      case PASSWORD_CHANGE_BATCH: {
+        return this.main.keykeeperPasswordChange?.batchState(sender) ?? null;
+      }
+      case PASSWORD_CHANGE_BATCH_STOP: {
+        return (await this.main.keykeeperPasswordChange?.stopBatchFrom(sender)) ?? false;
       }
       // Keykeeper: the master password prompt's answer for a fill picker
       // choice (autofill/keykeeper/fill-field-menu.ts), only from the prompt.

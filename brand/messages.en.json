@@ -1770,6 +1770,247 @@
   "keykeeperChangeOnSiteRunning": {
     "message": "Another password change is still running in this browser. Finish it or close its tab first."
   },
+  "keykeeperPasswordChangeBlockedTooMany": {
+    "message": "$SITE$ says there have been too many attempts, so this stopped here and won't try again.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperPasswordChangeBlockedAccountLocked": {
+    "message": "$SITE$ says the account is locked, so this stopped here and won't try again.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperPasswordChangeBlockedSuspicious": {
+    "message": "$SITE$ reports suspicious activity, so this stopped here and won't try again.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperPasswordChangeBlockedNewCaptcha": {
+    "message": "$SITE$ asked you to prove you're not a robot after a button was pressed, so this stopped here and won't try again.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "accounts.example.com"
+      }
+    }
+  },
+  "keykeeperPasswordChangeHandoverAuthenticator": {
+    "message": "The site asks for a code from an authenticator app, and this item has no authenticator key. Enter the code, then submit the form."
+  },
+  "keykeeperPasswordChangeHandoverSms": {
+    "message": "The site sent a code by text message. Enter it, then submit the form."
+  },
+  "keykeeperPasswordChangeHandoverEmailCode": {
+    "message": "The site sent a code by email. Enter it, then submit the form."
+  },
+  "keykeeperPasswordChangeHandoverPush": {
+    "message": "The site sent a request to your phone or an app. Approve it there to go on."
+  },
+  "keykeeperPasswordChangeHandoverSecurityKey": {
+    "message": "The site wants your security key. Use it to go on."
+  },
+  "keykeeperPasswordChangeHandoverPasskey": {
+    "message": "The site wants a passkey. Use it to go on."
+  },
+  "keykeeperPasswordChangeHandoverDevice": {
+    "message": "The site wants you to approve this on another device. Approve it there to go on."
+  },
+  "keykeeperChangeSeveralTitle": {
+    "message": "Change several"
+  },
+  "keykeeperChangeSeveralSettingsLink": {
+    "message": "Change several passwords on their sites"
+  },
+  "keykeeperChangeSeveralAllOnList": {
+    "message": "Change all on this list"
+  },
+  "keykeeperChangeSeveralIntro": {
+    "message": "Pick which logins to change. A window opens and goes through them one site at a time, and where a site needs you, its tab stays open for you."
+  },
+  "keykeeperChangeSeveralWeak": {
+    "message": "Weak passwords"
+  },
+  "keykeeperChangeSeveralReused": {
+    "message": "Reused passwords"
+  },
+  "keykeeperChangeSeveralExposed": {
+    "message": "Exposed passwords"
+  },
+  "keykeeperChangeSeveralFolder": {
+    "message": "A folder"
+  },
+  "keykeeperChangeSeveralPick": {
+    "message": "Pick logins"
+  },
+  "keykeeperChangeSeveralHanded": {
+    "message": "The list from the web vault"
+  },
+  "keykeeperChangeSeveralChecking": {
+    "message": "Checking passwords against known breaches. Only the first 5 characters of each password's hash leave this browser."
+  },
+  "keykeeperChangeSeveralCheckFailed": {
+    "message": "The breach check couldn't finish. Try again."
+  },
+  "keykeeperChangeSeveralNone": {
+    "message": "None of these logins can be changed on their sites here."
+  },
+  "keykeeperChangeSeveralAtMost": {
+    "message": "At most $COUNT$ at a time, so only the first ones are ticked.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "50"
+      }
+    }
+  },
+  "keykeeperChangeSeveralChangeN": {
+    "message": "Change $COUNT$ passwords",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "keykeeperChangeSeveralConfirmTitle": {
+    "message": "Change $COUNT$ passwords?",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "keykeeperChangeSeveralConfirmText": {
+    "message": "A window opens and goes through these sites one at a time. Each new password is saved to its item before its site is touched, and the old one stays in password history. Where a site needs you (to sign in, prove you're not a robot, or enter a code), its tab stays open for you and the next site starts. Closing the window stops it all. You'll enter your master password to start."
+  },
+  "keykeeperChangeSeveralOutlook": {
+    "message": "$ONITSOWN$ have an authenticator key and will likely go through on their own. $NEEDYOU$ probably need you. $UNKNOWN$ can't be told until their sites open.",
+    "placeholders": {
+      "onitsown": {
+        "content": "$1",
+        "example": "4"
+      },
+      "needyou": {
+        "content": "$2",
+        "example": "2"
+      },
+      "unknown": {
+        "content": "$3",
+        "example": "6"
+      }
+    }
+  },
+  "keykeeperChangeSeveralStart": {
+    "message": "Start"
+  },
+  "keykeeperChangeSeveralRunning": {
+    "message": "Going through the list. Sites that need you stay open in their tabs."
+  },
+  "keykeeperChangeSeveralDone": {
+    "message": "Done. This is how it went."
+  },
+  "keykeeperChangeSeveralStopped": {
+    "message": "Stopped. Nothing more starts, and each item whose new password was saved asks \"Did the new password work?\"."
+  },
+  "keykeeperChangeSeveralStop": {
+    "message": "Stop"
+  },
+  "keykeeperChangeSeveralWaiting": {
+    "message": "Waiting for you"
+  },
+  "keykeeperChangeSeveralBlocked": {
+    "message": "Stopped by the site"
+  },
+  "keykeeperChangeSeveralSkipped": {
+    "message": "Skipped"
+  },
+  "keykeeperChangeSeveralNotStarted": {
+    "message": "The batch stopped before this one."
+  },
+  "keykeeperChangeSeveralNotStartedNotAllowed": {
+    "message": "None of these logins can be changed here."
+  },
+  "keykeeperChangeSeveralNotStartedVerify": {
+    "message": "Confirm your master password first."
+  },
+  "keykeeperChangeSeveralNoMasterPassword": {
+    "message": "Change several asks for your master password to start, and this account has none."
+  },
+  "keykeeperChangeSeveralNotStartedTooMany": {
+    "message": "At most 50 at a time."
+  },
+  "keykeeperChangeSeveralNotStartedWindow": {
+    "message": "The window for changing passwords couldn't open."
+  },
+  "keykeeperChangeSeveralNotifyWaiting": {
+    "message": "Sites waiting for you: $COUNT$. Their tabs are open in the window $PRODUCT$ opened for changing passwords.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      },
+      "product": {
+        "content": "$2",
+        "example": "PassBundle"
+      }
+    }
+  },
+  "keykeeperChangeSeveralNotifyDone": {
+    "message": "Done: $CHANGED$ changed, $WAITING$ waiting for you. The report is in the window for changing passwords.",
+    "placeholders": {
+      "changed": {
+        "content": "$1",
+        "example": "8"
+      },
+      "waiting": {
+        "content": "$2",
+        "example": "2"
+      }
+    }
+  },
+  "keykeeperChangeSeveralNeedSignIn": {
+    "message": "Sign in"
+  },
+  "keykeeperChangeSeveralNeedPage": {
+    "message": "Go to the change-password page"
+  },
+  "keykeeperChangeSeveralNeedCaptcha": {
+    "message": "Prove you're not a robot"
+  },
+  "keykeeperChangeSeveralNeedCode": {
+    "message": "Enter a code"
+  },
+  "keykeeperChangeSeveralNeedSms": {
+    "message": "Enter the code from a text message"
+  },
+  "keykeeperChangeSeveralNeedEmailCode": {
+    "message": "Enter the code from an email"
+  },
+  "keykeeperChangeSeveralNeedEmailLink": {
+    "message": "Follow the link in an email"
+  },
+  "keykeeperChangeSeveralNeedApprove": {
+    "message": "Approve on your phone or another device"
+  },
+  "keykeeperChangeSeveralNeedKey": {
+    "message": "Use your security key or passkey"
+  },
+  "keykeeperChangeSeveralNeedFinish": {
+    "message": "Finish the form"
+  },
   "keykeeperPasswordChangedItemId": {
     "message": "Changed the password of item $ID$ on its website.",
     "placeholders": {

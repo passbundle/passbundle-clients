@@ -14,34 +14,51 @@ import AutofillField from "../../models/autofill-field";
 import AutofillScript from "../../models/autofill-script";
 import { isOneTimeCodeField } from "../one-time-code-fields";
 
-import { ChangeFormPlan, findChangePasswordForm, FormReading } from "./password-change-form";
 import {
+  ChangeFormPlan,
+  findChangePasswordForm,
+  FormReading,
+  isCodeEntryField,
+  isReauth,
+  isUsablePasswordField,
+  roleOf,
+} from "./password-change-form";
+import {
+  CodeRequest,
   FillAnswer,
   FillRequest,
   Mismatch,
   NoteRequest,
+  PAGE_CODE,
   PAGE_FILL,
   PAGE_NOTE,
   PAGE_READ,
+  PAGE_SIGN_IN,
   PAGE_STEP,
   PAGE_WATCH,
   PageReading,
+  PressAnswer,
   ReadRequest,
+  SignInRequest,
   StepRequest,
   WatchRequest,
 } from "./password-change-messages";
 import {
   anyFailsValidation,
   anyMarkedInvalid,
+  asksAuthenticatorCode,
   changedMessages,
   confirmMessages,
   errorMessages,
   findSubmitButton,
   hasCaptcha,
   isShown,
+  personAsk,
   recipeElement,
   restOfFormInvalid,
+  SIGN_IN_WORDS,
   signShown,
+  stopSign,
 } from "./password-change-page";
 
 /** What the content script needs of upstream's collection and fill. */
@@ -145,6 +162,10 @@ export class PasswordChangeContent {
         return this.watch(message as WatchRequest);
       case PAGE_NOTE:
         return Promise.resolve(this.showNote(message as NoteRequest));
+      case PAGE_SIGN_IN:
+        return this.signIn(message as SignInRequest);
+      case PAGE_CODE:
+        return this.code(message as CodeRequest);
       default:
         return null;
     }
@@ -164,24 +185,137 @@ export class PasswordChangeContent {
     if (moved) {
       return moved;
     }
-    // Upstream's collection keeps what it found until its own observer, which
-    // isn't running here, says the page changed: it forgets first.
-    this.services ??= this.makeServices();
-    this.services.collect.stopMonitoring?.();
-    const details = await this.services.collect.getPageDetails();
-    const fields = details.fields.map((field) => {
-      const element = this.services!.collect.getAutofillFieldElementByOpid(field.opid);
-      // Upstream's "viewable" also needs a field in view and not under
-      // anything (a note of ours, say); a form lower on the page counts here.
-      return { ...field, viewable: element != null && this.shown(element) };
-    });
+    const fields = await this.fields();
     const found = this.recipeForm(request.recipe, fields) ?? findChangePasswordForm(fields);
     if (found.kind === "form") {
       this.plan = this.planFor(found.plan);
     } else {
       this.plan = null;
     }
-    return this.reading(request.recipe, request.step, found);
+    return this.reading(request.recipe, request.step, found, found.kind === "none" && isReauth(fields));
+  }
+
+  /** The page's fields, read afresh with upstream's collection, each shown or not. */
+  private async fields(): Promise<AutofillField[]> {
+    // Upstream's collection keeps what it found until its own observer, which
+    // isn't running here, says the page changed: it forgets first.
+    this.services ??= this.makeServices();
+    this.services.collect.stopMonitoring?.();
+    const details = await this.services.collect.getPageDetails();
+    return details.fields.map((field) => {
+      const element = this.services!.collect.getAutofillFieldElementByOpid(field.opid);
+      // Upstream's "viewable" also needs a field in view and not under
+      // anything (a note of ours, say); a form lower on the page counts here.
+      return { ...field, viewable: element != null && this.shown(element) };
+    });
+  }
+
+  /**
+   * A batch's change (DESIGN.md, "Change several"): signs in, or gives the
+   * current password a page asks for again, with the item's own username
+   * and password, as autofill fills a sign-in: the page's one password field
+   * that isn't a new one, and the username field of its form. Then presses
+   * the form's button, when it's sure which. Nothing else is filled.
+   */
+  async signIn(request: SignInRequest): Promise<PressAnswer | Mismatch> {
+    const moved = this.mismatch(request.url);
+    if (moved) {
+      return moved;
+    }
+    const nothing: PressAnswer = { url: this.url, filled: false, submitted: false };
+    const fields = await this.fields();
+    const passwords = fields.filter(isUsablePasswordField);
+    const role = passwords.length === 1 ? roleOf(passwords[0]) : null;
+    if (passwords.length !== 1 || role === "new" || role === "confirm") {
+      return nothing;
+    }
+    const password = passwords[0];
+    const passwordElement = this.services!.collect.getAutofillFieldElementByOpid(password.opid);
+    if (!isPasswordInput(passwordElement)) {
+      return nothing;
+    }
+    const username =
+      request.username == null || request.username === ""
+        ? null
+        : (fields.find(
+            (f) =>
+              (f.form ?? "") === (password.form ?? "") &&
+              f.viewable === true &&
+              (f.type === "text" || f.type === "email") &&
+              !isCodeEntryField(f),
+          ) ?? null);
+    const usernameElement =
+      username == null
+        ? null
+        : (this.services!.collect.getAutofillFieldElementByOpid(
+            username.opid,
+          ) as HTMLInputElement | null);
+    const script = new AutofillScript();
+    if (username != null) {
+      script.script.push(["fill_by_opid", username.opid, request.username!]);
+    }
+    script.script.push(["fill_by_opid", password.opid, request.password]);
+    await this.fillScript(script);
+    const filled =
+      passwordElement.value === request.password &&
+      (usernameElement == null || usernameElement.value === request.username);
+    return this.press(filled, passwordElement);
+  }
+
+  /**
+   * A batch's change: enters an authenticator code in the page's one code
+   * field (none of the change form's own), then presses its button, when
+   * it's sure which. The background sends one only where the page says the
+   * code comes from an authenticator app.
+   */
+  async code(request: CodeRequest): Promise<PressAnswer | Mismatch> {
+    const moved = this.mismatch(request.url);
+    if (moved) {
+      return moved;
+    }
+    const fields = await this.fields();
+    const ours = this.planElements();
+    const codes = fields.filter((f) => {
+      const element = this.services!.collect.getAutofillFieldElementByOpid(f.opid);
+      return isCodeEntryField(f) && !ours.includes(element as HTMLInputElement);
+    });
+    const element =
+      codes.length === 1
+        ? (this.services!.collect.getAutofillFieldElementByOpid(
+            codes[0].opid,
+          ) as HTMLInputElement | null)
+        : null;
+    if (element == null) {
+      return { url: this.url, filled: false, submitted: false };
+    }
+    const script = new AutofillScript();
+    script.script.push(["fill_by_opid", codes[0].opid, request.code]);
+    await this.fillScript(script);
+    return this.press(element.value === request.code, element);
+  }
+
+  /** Fills with upstream's fill, as a person's typing would. */
+  private async fillScript(script: AutofillScript) {
+    script.untrustedIframe = false;
+    this.setFilling(true);
+    try {
+      await this.services!.insert.fillForm(script);
+    } finally {
+      this.setFilling(false);
+    }
+  }
+
+  /** Presses the button of a field's form that signs in or sends it, if the field took its value and passes the browser's checks. */
+  private press(filled: boolean, field: HTMLInputElement): PressAnswer {
+    if (!filled || anyFailsValidation([field])) {
+      return { url: this.url, filled, submitted: false };
+    }
+    const button = findSubmitButton(field.form, field, SIGN_IN_WORDS);
+    if (!(button instanceof HTMLElement)) {
+      return { url: this.url, filled, submitted: false };
+    }
+    button.click();
+    return { url: this.url, filled, submitted: true };
   }
 
   /** The form as a recipe names its fields, when it does. */
@@ -261,6 +395,7 @@ export class PasswordChangeContent {
     recipe: PasswordChangeRecipe | null,
     step: number,
     found: FormReading,
+    reauth = false,
   ): PageReading {
     const ours = this.planElements();
     const errors = errorMessages(this.doc);
@@ -304,6 +439,10 @@ export class PasswordChangeContent {
       submitButton: submit != null,
       stepReady: nextStep != null && recipeElement(this.doc, nextStep) != null,
       filledHere,
+      asks: personAsk(this.doc),
+      authenticatorCode: code && asksAuthenticatorCode(this.doc),
+      reauth,
+      stopSign: stopSign(this.doc),
     };
   }
 

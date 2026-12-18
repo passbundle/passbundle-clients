@@ -31,6 +31,61 @@ export const PASSWORD_CHANGE_WALK_END = "keykeeperPasswordChangeWalkEnd";
 /** The list page, as the toolbar button and its own window open it. */
 export const PASSWORD_CHANGE_WALK_PAGE = "popup/index.html#/password-change-walk";
 
+/**
+ * "Change several" starts a batch: the logins picked, and whether the page
+ * asked for the master password right then (DESIGN.md, "Change several").
+ */
+export const PASSWORD_CHANGE_BATCH_START = "keykeeperPasswordChangeBatchStart";
+/** The batch's page asks how the batch is going. */
+export const PASSWORD_CHANGE_BATCH = "keykeeperPasswordChangeBatch";
+/** The batch's page stops the batch. */
+export const PASSWORD_CHANGE_BATCH_STOP = "keykeeperPasswordChangeBatchStop";
+/** The batch's page, as Settings opens it, and as the batch's window shows it in its first tab. */
+export const PASSWORD_CHANGE_BATCH_PAGE = "popup/index.html#/password-change-several";
+/** The most logins a batch changes. */
+export const BATCH_MAX = 50;
+
+/** Why a batch didn't start, for the page to say. */
+export type BatchRefusal =
+  | "notAllowed"
+  | "verify"
+  | "noMasterPassword"
+  | "tooMany"
+  | "running"
+  | "locked"
+  | "window";
+
+export type BatchAnswer = { started: true } | { started: false; reason: BatchRefusal };
+
+/**
+ * How a batch's login went: still running, waiting for the person, or how it
+ * ended (changed, refused by the site, can't tell, skipped, or stopped
+ * because the site said to: too many attempts, a locked account, suspicious
+ * activity, a new CAPTCHA after a press).
+ */
+export type BatchResult =
+  | "running"
+  | "waiting"
+  | "changed"
+  | "refused"
+  | "unsure"
+  | "skipped"
+  | "blocked";
+
+/** A batch, as its page shows it. */
+export type BatchState = {
+  /**
+   * Every login on it, in order, with how it went and why, as a message's
+   * key: for one skipped or stopped by its site, the reason; for one waiting
+   * for the person, what they have to do there, to group them by.
+   */
+  rows: { cipherId: string; result: BatchResult | null; reason: string | null }[];
+  /** Every login was started (or skipped), and none is changing on its own any more. */
+  done: boolean;
+  /** Stopped by closing its window, Stop, or locking. */
+  stopped: boolean;
+};
+
 /** A list from the web vault, as the list page shows it. */
 export type WalkState = {
   list: HandOffList;
@@ -52,6 +107,14 @@ export const PAGE_FILL = "keykeeperPasswordChangeFill";
 export const PAGE_WATCH = "keykeeperPasswordChangeWatch";
 /** The background asks the content script to show a note on the page, or (no text) take it away. */
 export const PAGE_NOTE = "keykeeperPasswordChangeNote";
+/**
+ * A batch's change: the background asks the content script to sign in, or
+ * to give the current password asked for again, with the item's own
+ * username and password, and to press the form's button.
+ */
+export const PAGE_SIGN_IN = "keykeeperPasswordChangeSignIn";
+/** A batch's change: the background asks the content script to enter an authenticator code and press its button. */
+export const PAGE_CODE = "keykeeperPasswordChangeCode";
 
 /** The content script's file, as the build names it. */
 export const PASSWORD_CHANGE_SCRIPT = "content/keykeeper-password-change.js";
@@ -89,7 +152,28 @@ export type PageReading = {
   stepReady: boolean;
   /** Whether this is the page that was filled, rather than one that came after. */
   filledHere: boolean;
+  /** What the page asks the person for besides a password, when its words say: a code by text or email, and so on. */
+  asks: PersonAsk | null;
+  /** A code field the page says takes an authenticator app's code, and nothing else. */
+  authenticatorCode: boolean;
+  /** The page asks for the current password again: one password field, not a new one, without a username. */
+  reauth: boolean;
+  /** The site's sign to stop: too many attempts, a locked account, suspicious activity. */
+  stopSign: StopSign | null;
 };
+
+/** What the page wants from the person besides a password, as it says it. */
+export type PersonAsk =
+  | "sms"
+  | "emailCode"
+  | "push"
+  | "securityKey"
+  | "passkey"
+  | "emailLink"
+  | "device";
+
+/** A site's sign to stop at once and never try again. */
+export type StopSign = "tooMany" | "accountLocked" | "suspicious";
 
 export type ReadRequest = {
   command: typeof PAGE_READ;
@@ -132,6 +216,19 @@ export type WatchRequest = {
   ms: number;
   recipe: PasswordChangeRecipe | null;
 };
+
+export type SignInRequest = {
+  command: typeof PAGE_SIGN_IN;
+  url: string;
+  /** The item's username, for a sign-in form; null where only the password is asked for. */
+  username: string | null;
+  password: string;
+};
+
+export type CodeRequest = { command: typeof PAGE_CODE; url: string; code: string };
+
+/** Whether the fields took the values, and whether the form's button was pressed. */
+export type PressAnswer = { url: string; filled: boolean; submitted: boolean };
 
 export type NoteRequest = {
   command: typeof PAGE_NOTE;

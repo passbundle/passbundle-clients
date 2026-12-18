@@ -25,6 +25,14 @@
 // the extension's own list page, where the person starts each change with a
 // click, and after each one the note on the site's page points to the toolbar
 // button for the next (DESIGN.md, "From the web vault, a list at a time").
+//
+// "Change several" runs a batch with one start, from the extension's own
+// pages and with the master password entered right then: at most 50 logins,
+// one site at a time, each a change as above, in a window of its own that
+// the person sees. A site that needs the person stays open in its tab, its
+// change carrying on when they finish, and the batch goes on to the next.
+// Closing the window, Stop, or locking stops it all (DESIGN.md, "Change
+// several").
 
 import { firstValueFrom } from "rxjs";
 
@@ -82,6 +90,17 @@ import {
   PageReading,
   StartAnswer,
   WalkState,
+  BATCH_MAX,
+  BatchAnswer,
+  BatchRefusal,
+  BatchResult,
+  BatchState,
+  PAGE_CODE,
+  PAGE_SIGN_IN,
+  PersonAsk,
+  PressAnswer,
+  StartRefusal,
+  StopSign,
 } from "./password-change-messages";
 
 export { PASSWORD_CHANGE_START, PASSWORD_CHANGE_STATUS } from "./password-change-messages";
@@ -104,6 +123,12 @@ export const PASSWORD_CHANGED_EVENT = 1192;
 const TICK_MS = 1_000;
 /** How often a page without the form is read again, besides on a load or a return to the front. */
 const READ_AGAIN_MS = 2_000;
+/** How long a batch's site that waits for the person stays open for them, while its window does. */
+export const PARKED_MS = 60 * 60_000;
+/** The browser notification a batch shows, which each newer one replaces. */
+export const BATCH_NOTIFICATION = "keykeeper-password-change-batch";
+/** The most times a batch's change signs in, or gives a password asked for again, for one site. */
+const MAX_SIGN_INS = 2;
 
 /** Why a change stopped before its new password was saved. Nothing was changed. */
 type StopReason =
@@ -116,7 +141,12 @@ type StopReason =
   | "ambiguous"
   | "rules"
   | "changedMeanwhile"
-  | "saveFailed";
+  | "saveFailed"
+  // A batch's site said to stop, or showed a new CAPTCHA after a press: it isn't tried again.
+  | Blocked;
+
+/** A batch's site's sign to stop at once and never try again. */
+type Blocked = StopSign | "newCaptcha";
 
 /** What the note on the page says, by its message's key. */
 type NoteKey =
@@ -136,7 +166,15 @@ type NoteKey =
   | "unsure"
   | `stopped.${StopReason}`
   | "elsewhereAfterSave"
-  | "lockedAfterSave";
+  | "lockedAfterSave"
+  // A batch's hand-overs, naming what the site wants.
+  | "handoverAuthenticator"
+  | "handoverSms"
+  | "handoverEmailCode"
+  | "handoverPush"
+  | "handoverSecurityKey"
+  | "handoverPasskey"
+  | "handoverDevice";
 
 /** Each note's message (brand/messages.en.json). Each gets the site's host as $SITE$. */
 const NOTE_MESSAGES: Record<NoteKey, string> = {
@@ -166,6 +204,47 @@ const NOTE_MESSAGES: Record<NoteKey, string> = {
   "stopped.saveFailed": "keykeeperPasswordChangeStoppedSaveFailed",
   elsewhereAfterSave: "keykeeperPasswordChangeElsewhereAfterSave",
   lockedAfterSave: "keykeeperPasswordChangeLockedAfterSave",
+  "stopped.tooMany": "keykeeperPasswordChangeBlockedTooMany",
+  "stopped.accountLocked": "keykeeperPasswordChangeBlockedAccountLocked",
+  "stopped.suspicious": "keykeeperPasswordChangeBlockedSuspicious",
+  "stopped.newCaptcha": "keykeeperPasswordChangeBlockedNewCaptcha",
+  handoverAuthenticator: "keykeeperPasswordChangeHandoverAuthenticator",
+  handoverSms: "keykeeperPasswordChangeHandoverSms",
+  handoverEmailCode: "keykeeperPasswordChangeHandoverEmailCode",
+  handoverPush: "keykeeperPasswordChangeHandoverPush",
+  handoverSecurityKey: "keykeeperPasswordChangeHandoverSecurityKey",
+  handoverPasskey: "keykeeperPasswordChangeHandoverPasskey",
+  handoverDevice: "keykeeperPasswordChangeHandoverDevice",
+};
+
+/** A batch's hand-over note for what the page asks the person for. */
+const ASK_NOTES: Record<PersonAsk, NoteKey> = {
+  sms: "handoverSms",
+  emailCode: "handoverEmailCode",
+  push: "handoverPush",
+  securityKey: "handoverSecurityKey",
+  passkey: "handoverPasskey",
+  emailLink: "handoverEmail",
+  device: "handoverDevice",
+};
+
+/** What the person has to do on a batch's site that waits for them, by its note, for the batch's page to group them. */
+const WAITING_FOR: Partial<Record<NoteKey, string>> = {
+  signIn: "keykeeperChangeSeveralNeedSignIn",
+  noForm: "keykeeperChangeSeveralNeedPage",
+  captchaFirst: "keykeeperChangeSeveralNeedCaptcha",
+  handoverCaptcha: "keykeeperChangeSeveralNeedCaptcha",
+  handoverCode: "keykeeperChangeSeveralNeedCode",
+  handoverAuthenticator: "keykeeperChangeSeveralNeedCode",
+  handoverSms: "keykeeperChangeSeveralNeedSms",
+  handoverEmailCode: "keykeeperChangeSeveralNeedEmailCode",
+  handoverEmail: "keykeeperChangeSeveralNeedEmailLink",
+  handoverPush: "keykeeperChangeSeveralNeedApprove",
+  handoverDevice: "keykeeperChangeSeveralNeedApprove",
+  handoverSecurityKey: "keykeeperChangeSeveralNeedKey",
+  handoverPasskey: "keykeeperChangeSeveralNeedKey",
+  handoverForm: "keykeeperChangeSeveralNeedFinish",
+  handoverButton: "keykeeperChangeSeveralNeedFinish",
 };
 
 type Phase = "finding" | "busy" | "fill" | "watching" | "handover";
@@ -199,6 +278,20 @@ type Run = {
   saving: boolean;
   /** Started from the list page, for the login the list offered: its notes point to the next one. */
   walk: boolean;
+  /** The batch it's part of, from "Change several". */
+  batch: Batch | null;
+  /** A look at its tab is going on: another waits for it. */
+  looking: boolean;
+  /** Something asked for another look while one went on. */
+  lookAgain: boolean;
+  /** A batch's change signed in (or gave the password asked for again) this many times. */
+  signIns: number;
+  /** The pages a batch's change entered an authenticator code on: never twice on one. */
+  codesEntered: Set<string>;
+  /** The change pressed a button on the site: a CAPTCHA that shows after that is a new one. */
+  pressed: boolean;
+  /** A batch's site said to stop: the report says why. */
+  blocked: Blocked | null;
   /** A page without the form is read again on a load, a return to the front, or after this. */
   nextReadAt: number;
   stopRequested: StopReason | null;
@@ -230,6 +323,36 @@ type Walk = {
   picked: string | null;
   /** Where the list goes on from: after the last login started or skipped. */
   from: number;
+};
+
+/** A batch from "Change several", in the background's memory only, for the account unlocked then. */
+type Batch = {
+  userId: UserId;
+  /** The window it opened and works in. */
+  windowId: number;
+  /** The batch's page, the window's first tab. */
+  pageTabId: number | null;
+  /** The logins, in the order picked. */
+  ids: string[];
+  /** The next login to start. */
+  at: number;
+  /** How each login went, and why one was skipped (a message's key). */
+  outcomes: Map<string, { result: BatchResult; reason: string | null }>;
+  stopped: boolean;
+  /** Its end was told in a notification. */
+  announced: boolean;
+};
+
+/** Notes that mean a batch's site needs the person: it stays open for them, and the batch goes on. */
+const WAITING_NOTES: ReadonlySet<string> = new Set(Object.keys(WAITING_FOR));
+
+/** Why a batch's login didn't start, as the report says it. */
+const NOT_STARTED: Record<StartRefusal, string> = {
+  running: "keykeeperPasswordChangeNotStartedRunning",
+  notAllowed: "keykeeperPasswordChangeNotStartedNotAllowed",
+  noWebsite: "keykeeperPasswordChangeNotStartedNoWebsite",
+  locked: "keykeeperPasswordChangeNotStartedLocked",
+  reprompt: "keykeeperPasswordChangeNotStartedReprompt",
 };
 
 export type PasswordChangeDependencies = {
@@ -274,6 +397,25 @@ export type PasswordChangeDependencies = {
   openWalkPage?: (windowId: number | undefined) => Promise<void>;
   /** Points the toolbar button at the list page, or back at the items. */
   showWalkInToolbar?: (show: boolean) => Promise<void>;
+  /** Whether the account has a master password, to confirm a batch with. Without it, no batch starts. */
+  hasMasterPassword?: () => Promise<boolean>;
+  /**
+   * Opens a batch's window: a normal one, focused, not minimized, placed by
+   * the browser, with the batch's page in its first tab. Null when it can't.
+   */
+  openBatchWindow?: () => Promise<{ windowId: number; pageTabId: number | null } | null>;
+  /** Opens a site in a new tab of the batch's window, in front. */
+  openTabIn?: (windowId: number, url: string) => Promise<chrome.tabs.Tab | undefined>;
+  /** Closes a batch's site tab once its result is in. */
+  closeTab?: (tabId: number) => Promise<void>;
+  /** Brings a tab to the front of its window. */
+  showTab?: (tabId: number) => Promise<void>;
+  /** Whether a window is in sight: still there, and not minimized. */
+  windowShown?: (windowId: number) => Promise<boolean>;
+  /** Shows a browser notification, in place of an earlier one with the same id. */
+  notify?: (id: string, title: string, message: string) => Promise<void>;
+  /** The login's current authenticator code, from its authenticator key; null without one. */
+  totpCode?: (cipher: CipherView) => Promise<string | null>;
   logError: (error: unknown) => void;
   now?: () => number;
 };
@@ -324,6 +466,35 @@ function webPageOf(sender: chrome.runtime.MessageSender | undefined): string | n
   return sender.url;
 }
 
+/** Reads a batch's start: its logins and whether the page asked for the master password right then. */
+export function readBatchRequest(message: unknown): { ids: string[]; verified: boolean } | null {
+  const m = message as { ids?: unknown; verified?: unknown } | null;
+  if (
+    m == null ||
+    !Array.isArray(m.ids) ||
+    m.ids.length === 0 ||
+    !m.ids.every((id) => typeof id === "string" && id !== "" && id.length <= 64)
+  ) {
+    return null;
+  }
+  return { ids: [...new Set(m.ids as string[])], verified: m.verified === true };
+}
+
+/** How a batch's login reads on its report, by the change's last word. */
+function batchResultOf(note: NoteKey, result: PasswordChangeStatus["result"]): BatchResult {
+  switch (result) {
+    case "changed":
+    case "refused":
+      return result;
+    case "unsure":
+    case "pending":
+      return "unsure";
+    case "stopped":
+      return "skipped";
+  }
+  return WAITING_NOTES.has(note) ? "waiting" : "running";
+}
+
 /** How a change's last word reads on a list. */
 function walkResultOf(note: NoteKey, result: PasswordChangeStatus["result"]): WalkResult {
   switch (result) {
@@ -339,10 +510,15 @@ function walkResultOf(note: NoteKey, result: PasswordChangeStatus["result"]): Wa
 }
 
 export class KeykeeperPasswordChange {
+  /** The change the background drives now. */
   private run: Run | null = null;
+  /** A batch's sites waiting for the person, by tab: their changes carry on when the person finishes. */
+  private readonly parked = new Map<number, Run>();
+  /** The batch from "Change several", while there is one. */
+  private batch: Batch | null = null;
+  /** The batch's next login is being started. */
+  private startingNext = false;
   private last: PasswordChangeStatus | null = null;
-  private busy = false;
-  private again = false;
   private ticker: ReturnType<typeof setInterval> | null = null;
   /** The list the web vault handed over last, if the person hasn't said they're done with it. */
   private walk: Walk | null = null;
@@ -359,6 +535,20 @@ export class KeykeeperPasswordChange {
   private readonly webVaultOrigin: (userId: UserId) => Promise<string | null>;
   private readonly openWalkPage: (windowId: number | undefined) => Promise<void>;
   private readonly showWalkInToolbar: (show: boolean) => Promise<void>;
+  private readonly hasMasterPassword: () => Promise<boolean>;
+  private readonly openBatchWindow: () => Promise<{
+    windowId: number;
+    pageTabId: number | null;
+  } | null>;
+  private readonly openTabIn: (
+    windowId: number,
+    url: string,
+  ) => Promise<chrome.tabs.Tab | undefined>;
+  private readonly closeTab: (tabId: number) => Promise<void>;
+  private readonly showTab: (tabId: number) => Promise<void>;
+  private readonly windowShown: (windowId: number) => Promise<boolean>;
+  private readonly notify: (id: string, title: string, message: string) => Promise<void>;
+  private readonly totpCode: (cipher: CipherView) => Promise<string | null>;
 
   constructor(private readonly deps: PasswordChangeDependencies) {
     this.now = deps.now ?? (() => Date.now());
@@ -368,19 +558,28 @@ export class KeykeeperPasswordChange {
     this.webVaultOrigin = deps.webVaultOrigin ?? (async () => null);
     this.openWalkPage = deps.openWalkPage ?? (async () => {});
     this.showWalkInToolbar = deps.showWalkInToolbar ?? (async () => {});
+    this.hasMasterPassword = deps.hasMasterPassword ?? (async () => false);
+    this.openBatchWindow = deps.openBatchWindow ?? (async () => null);
+    this.openTabIn = deps.openTabIn ?? (async () => undefined);
+    this.closeTab = deps.closeTab ?? (async () => {});
+    this.showTab = deps.showTab ?? (async () => {});
+    this.windowShown = deps.windowShown ?? (async () => true);
+    this.notify = deps.notify ?? (async () => {});
+    this.totpCode = deps.totpCode ?? (async () => null);
   }
 
   init() {
     BrowserApi.addListener(chrome.tabs.onRemoved, (tabId: number) => {
-      if (this.run?.tabId === tabId) {
-        void this.stop(this.run, "closed");
+      const run = this.runFor(tabId);
+      if (run != null) {
+        void this.stop(run, "closed");
       }
     });
     BrowserApi.addListener(
       chrome.tabs.onUpdated,
       (tabId: number, changeInfo: chrome.tabs.OnUpdatedInfo) => {
-        const run = this.run;
-        if (run?.tabId !== tabId) {
+        const run = this.runFor(tabId);
+        if (run == null) {
           return;
         }
         if (changeInfo.status === "loading") {
@@ -389,40 +588,54 @@ export class KeykeeperPasswordChange {
         if (changeInfo.status === "complete") {
           run.loadedAt = this.now();
           run.nextReadAt = 0;
-          this.trigger();
+          this.trigger(run);
         }
       },
     );
     BrowserApi.addListener(chrome.tabs.onActivated, ({ tabId }: chrome.tabs.OnActivatedInfo) => {
-      if (this.run?.tabId === tabId) {
-        this.run.nextReadAt = 0;
-        this.trigger();
+      const run = this.runFor(tabId);
+      if (run != null) {
+        run.nextReadAt = 0;
+        this.trigger(run);
       }
     });
     if (chrome.webNavigation?.onCommitted != null) {
       BrowserApi.addListener(
         chrome.webNavigation.onCommitted,
         (details: chrome.webNavigation.WebNavigationTransitionCallbackDetails) => {
-          if (details.frameId === 0 && this.run?.tabId === details.tabId) {
-            void this.onCommitted(this.run, details.url);
+          const run = details.frameId === 0 ? this.runFor(details.tabId) : null;
+          if (run != null) {
+            void this.onCommitted(run, details.url);
           }
         },
       );
     }
-    // Locking, signing out, or switching accounts stops it, and forgets the list and its results.
+    // Closing a batch's window stops the batch at once.
+    if (chrome.windows?.onRemoved != null) {
+      BrowserApi.addListener(chrome.windows.onRemoved, (windowId: number) => {
+        if (this.batch?.windowId === windowId) {
+          void this.stopBatch(this.batch);
+        }
+      });
+    }
+    // Locking, signing out, or switching accounts stops every change, and
+    // forgets the list, the batch, and their results.
     this.deps.authService.activeAccountStatus$.subscribe((status) => {
-      if (this.run != null && status !== AuthenticationStatus.Unlocked) {
-        void this.stop(this.run, "locked");
-      }
       if (status !== AuthenticationStatus.Unlocked) {
+        this.stopAll("locked");
         this.forgetLists();
       }
     });
     this.deps.accountService.activeAccount$.subscribe((account) => {
-      if (this.run != null && account?.id !== this.run.userId) {
-        void this.stop(this.run, "locked");
+      for (const run of this.allRuns()) {
+        if (account?.id !== run.userId) {
+          void this.stop(run, "locked");
+        }
       }
       if (this.listsUser != null && account?.id !== this.listsUser) {
+        this.forgetLists();
+      }
+      if (this.batch != null && account?.id !== this.batch.userId) {
         this.forgetLists();
       }
     });
@@ -438,9 +651,53 @@ export class KeykeeperPasswordChange {
     return this.last;
   }
 
-  /** Whether a change is running in this tab. For tests. */
+  /** Whether a change is running in this tab, driven or waiting for the person. For tests. */
   isRunning(tabId: number): boolean {
-    return this.run?.tabId === tabId;
+    return this.runFor(tabId) != null;
+  }
+
+  /** The change working in a tab: the one driven now, or a batch's site waiting for the person. */
+  private runFor(tabId: number): Run | null {
+    return this.run?.tabId === tabId ? this.run : (this.parked.get(tabId) ?? null);
+  }
+
+  /** Every change going on. */
+  private allRuns(): Run[] {
+    return [...(this.run != null ? [this.run] : []), ...this.parked.values()];
+  }
+
+  /** Whether a change is still going on: one ended, or replaced, is never acted on again. */
+  private alive(run: Run): boolean {
+    return this.run === run || this.parked.get(run.tabId) === run;
+  }
+
+  /** Takes an ended change off. */
+  private drop(run: Run) {
+    if (this.run === run) {
+      this.run = null;
+    } else if (this.parked.get(run.tabId) === run) {
+      this.parked.delete(run.tabId);
+    }
+  }
+
+  /** Stops every change going on, and the batch. */
+  private stopAll(reason: StopReason) {
+    if (this.batch != null) {
+      this.batch.stopped = true;
+    }
+    for (const run of this.allRuns()) {
+      void this.stop(run, reason);
+    }
+  }
+
+  /** Whether changes are going on, or a batch still has logins to start: nothing else starts meanwhile. */
+  private busyWithChanges(): boolean {
+    const batch = this.batch;
+    return (
+      this.run != null ||
+      this.parked.size > 0 ||
+      (batch != null && !batch.stopped && batch.at < batch.ids.length)
+    );
   }
 
   /**
@@ -465,7 +722,7 @@ export class KeykeeperPasswordChange {
         await this.finish(handedOver, "unsure");
       }
     }
-    if (this.run != null) {
+    if (this.busyWithChanges()) {
       return { started: false, reason: "running" };
     }
     const userId = await this.activeUnlockedUser();
@@ -479,16 +736,37 @@ export class KeykeeperPasswordChange {
     if (!request.repromptPassed && (await this.deps.passwordRepromptRequired(cipher))) {
       return { started: false, reason: "reprompt" };
     }
+    return this.open(userId, cipher, request.walk, null);
+  }
+
+  /**
+   * Opens the change's own new tab, at the page it starts from, and starts
+   * it: in front, in a window of the browser's choosing, or in the batch's
+   * window for a batch's login.
+   */
+  private async open(
+    userId: UserId,
+    cipher: CipherView,
+    walk: boolean,
+    batch: Batch | null,
+  ): Promise<StartAnswer> {
     const start = await this.startPage(cipher);
     if (start == null) {
       return { started: false, reason: "noWebsite" };
     }
-    if (this.run != null) {
+    if (this.run != null || (batch == null && this.busyWithChanges())) {
       return { started: false, reason: "running" };
     }
-    const tab = await BrowserApi.createNewTab(start.url, true);
+    const tab =
+      batch == null
+        ? await BrowserApi.createNewTab(start.url, true)
+        : await this.openTabIn(batch.windowId, start.url);
     if (tab?.id == null) {
       return { started: false, reason: "notAllowed" };
+    }
+    if (this.run != null || (batch != null && (this.batch !== batch || batch.stopped))) {
+      // Something else started, or the batch stopped, while the tab opened: it's left as it is.
+      return { started: false, reason: "running" };
     }
     const now = this.now();
     this.run = {
@@ -509,12 +787,19 @@ export class KeykeeperPasswordChange {
       navigatedSinceFill: false,
       shownNote: null,
       saving: false,
-      walk: request.walk,
+      walk,
+      batch,
+      looking: false,
+      lookAgain: false,
+      signIns: 0,
+      codesEntered: new Set(),
+      pressed: false,
+      blocked: null,
       stopRequested: null,
       nextReadAt: 0,
     };
     this.useLists(userId);
-    if (request.walk) {
+    if (walk) {
       this.wentOn(cipher.id);
     }
     this.setStatus(this.run, "finding", true);
@@ -543,7 +828,10 @@ export class KeykeeperPasswordChange {
     if (!(await this.fromWebVault(userId, page))) {
       return refuse("otherAccount");
     }
-    if (this.run != null && this.run.phase !== "handover") {
+    if ((this.run != null && this.run.phase !== "handover") || this.parked.size > 0) {
+      return refuse("running");
+    }
+    if (this.batch != null && !this.batch.stopped && this.batch.at < this.batch.ids.length) {
       return refuse("running");
     }
     const ciphers = await this.deps.cipherService.getAllDecrypted(userId);
@@ -652,6 +940,178 @@ export class KeykeeperPasswordChange {
     return true;
   }
 
+  /**
+   * "Change several": starts a batch, from the extension's own pages only,
+   * once the page asked for the master password right then, for an account
+   * that has one; at most 50 logins, and not while other changes go on. It
+   * opens the batch's window, in sight, and starts the first login there.
+   */
+  async startBatch(message: unknown, sender: chrome.runtime.MessageSender): Promise<BatchAnswer> {
+    const refuse = (reason: BatchRefusal): BatchAnswer => ({ started: false, reason });
+    const request = readBatchRequest(message);
+    if (request == null || !fromExtensionPage(sender)) {
+      return refuse("notAllowed");
+    }
+    if (!request.verified) {
+      return refuse("verify");
+    }
+    if (request.ids.length > BATCH_MAX) {
+      return refuse("tooMany");
+    }
+    if (this.busyWithChanges()) {
+      return refuse("running");
+    }
+    const userId = await this.activeUnlockedUser();
+    if (userId == null) {
+      return refuse("locked");
+    }
+    if (!(await this.hasMasterPassword())) {
+      return refuse("noMasterPassword");
+    }
+    const ciphers = await this.deps.cipherService.getAllDecrypted(userId);
+    const byId = new Map(ciphers.map((c) => [c.id, c]));
+    const allows = await this.organizationsAllowing(userId);
+    if (!request.ids.some((id) => mayChangePassword(byId.get(id), allows))) {
+      return refuse("notAllowed");
+    }
+    let opened: { windowId: number; pageTabId: number | null } | null = null;
+    try {
+      opened = await this.openBatchWindow();
+    } catch (error) {
+      this.deps.logError(error);
+    }
+    if (opened == null) {
+      return refuse("window");
+    }
+    if (this.busyWithChanges()) {
+      return refuse("running");
+    }
+    this.useLists(userId);
+    this.batch = {
+      userId,
+      windowId: opened.windowId,
+      pageTabId: opened.pageTabId,
+      ids: request.ids,
+      at: 0,
+      outcomes: new Map(),
+      stopped: false,
+      announced: false,
+    };
+    void this.nextInBatch();
+    return { started: true };
+  }
+
+  /** The batch, for its page: each login with how it went, and whether it's done or stopped. */
+  batchState(sender: chrome.runtime.MessageSender): BatchState | null {
+    const batch = this.batch;
+    if (!fromExtensionPage(sender) || batch == null) {
+      return null;
+    }
+    return {
+      rows: batch.ids.map((cipherId) => {
+        const outcome = batch.outcomes.get(cipherId);
+        return { cipherId, result: outcome?.result ?? null, reason: outcome?.reason ?? null };
+      }),
+      done: batch.stopped || (batch.at >= batch.ids.length && this.run?.batch !== batch),
+      stopped: batch.stopped,
+    };
+  }
+
+  /** Stop, on the batch's page: the batch stops at once, as closing its window does. */
+  async stopBatchFrom(sender: chrome.runtime.MessageSender): Promise<boolean> {
+    if (!fromExtensionPage(sender) || this.batch == null) {
+      return false;
+    }
+    await this.stopBatch(this.batch);
+    return true;
+  }
+
+  /**
+   * Stops a batch at once: nothing more starts, and every change it has
+   * going stops as a single change does (an item whose new password was
+   * saved keeps both and asks). Its report stays until the extension locks.
+   */
+  private async stopBatch(batch: Batch) {
+    if (batch.stopped) {
+      return;
+    }
+    batch.stopped = true;
+    for (const cipherId of batch.ids.slice(batch.at)) {
+      batch.outcomes.set(cipherId, {
+        result: "skipped",
+        reason: "keykeeperChangeSeveralNotStarted",
+      });
+    }
+    batch.at = batch.ids.length;
+    const going = this.allRuns().filter((r) => r.batch === batch);
+    await Promise.all(going.map((r) => this.stop(r, "closed")));
+  }
+
+  /**
+   * Starts the batch's next login, one at a time: only while nothing else is
+   * driven. A login it can't start is skipped with the reason, and the next
+   * one tried. At the end, the batch's page comes to the front and a
+   * notification says how it went.
+   */
+  private async nextInBatch(): Promise<void> {
+    const batch = this.batch;
+    if (batch == null || batch.stopped || this.run != null || this.startingNext) {
+      return;
+    }
+    this.startingNext = true;
+    try {
+      while (
+        this.batch === batch &&
+        !batch.stopped &&
+        this.run == null &&
+        batch.at < batch.ids.length
+      ) {
+        const cipherId = batch.ids[batch.at++];
+        const answer = await this.startInBatch(batch, cipherId);
+        if (answer.started) {
+          return;
+        }
+        batch.outcomes.set(cipherId, { result: "skipped", reason: NOT_STARTED[answer.reason] });
+      }
+    } finally {
+      this.startingNext = false;
+    }
+    if (this.batch === batch && !batch.stopped && this.run == null && !batch.announced) {
+      batch.announced = true;
+      await this.tellDone(batch);
+    }
+  }
+
+  /** A batch's login: checked as a single change is at its start, except the master password asked at the batch's. */
+  private async startInBatch(batch: Batch, cipherId: string): Promise<StartAnswer> {
+    if ((await this.activeUnlockedUser()) !== batch.userId) {
+      return { started: false, reason: "locked" };
+    }
+    const cipher = await this.cipherFor(batch.userId, cipherId);
+    if (cipher == null || !mayChangePassword(cipher, await this.organizationsAllowing(batch.userId))) {
+      return { started: false, reason: "notAllowed" };
+    }
+    return this.open(batch.userId, cipher, false, batch);
+  }
+
+  /** The batch's end: its page in front, and a notification with the totals, never a site or a name. */
+  private async tellDone(batch: Batch) {
+    const count = (result: BatchResult) =>
+      String([...batch.outcomes.values()].filter((o) => o.result === result).length);
+    try {
+      if (batch.pageTabId != null) {
+        await this.showTab(batch.pageTabId);
+      }
+      await this.notify(
+        BATCH_NOTIFICATION,
+        this.deps.t("keykeeperChangeSeveralTitle"),
+        this.deps.t("keykeeperChangeSeveralNotifyDone", count("changed"), count("waiting")),
+      );
+    } catch (error) {
+      this.deps.logError(error);
+    }
+  }
+
   /** The login the list offers now: the one picked in the web vault, then the next one not done yet. */
   private offered(): string | null {
     const walk = this.walk;
@@ -705,6 +1165,10 @@ export class KeykeeperPasswordChange {
     this.walk = null;
     this.results.clear();
     this.listsUser = null;
+    if (this.batch != null) {
+      this.batch.stopped = true;
+      this.batch = null;
+    }
     if (had) {
       void this.toolbar();
     }
@@ -795,7 +1259,7 @@ export class KeykeeperPasswordChange {
       run.navigatedSinceFill = run.saved;
     }
     const cipher = await this.cipherFor(run.userId, run.cipherId);
-    if (this.run !== run) {
+    if (!this.alive(run)) {
       return;
     }
     if (cipher == null) {
@@ -806,34 +1270,37 @@ export class KeykeeperPasswordChange {
     }
   }
 
-  /** Starts a look at the tab now, or right after the one running. */
-  private trigger() {
-    if (this.run == null) {
-      return;
-    }
-    if (this.busy) {
-      this.again = true;
-      return;
-    }
-    this.busy = true;
-    void (async () => {
-      try {
-        do {
-          this.again = false;
-          await this.advance();
-        } while (this.again && this.run != null);
-      } catch (error) {
-        this.deps.logError(error);
-      } finally {
-        this.busy = false;
+  /**
+   * Starts a look at a change's tab now, or right after the one going on:
+   * the given change's, or every change's. Each change looks at its own tab
+   * on its own, so a batch's site waiting for the person never holds up the
+   * next one.
+   */
+  private trigger(only?: Run) {
+    for (const run of only != null ? [only] : this.allRuns()) {
+      if (run.looking) {
+        run.lookAgain = true;
+        continue;
       }
-    })();
+      run.looking = true;
+      void (async () => {
+        try {
+          do {
+            run.lookAgain = false;
+            await this.advance(run);
+          } while (run.lookAgain && this.alive(run));
+        } catch (error) {
+          this.deps.logError(error);
+        } finally {
+          run.looking = false;
+        }
+      })();
+    }
   }
 
-  /** One look at the tab, and the next step if there is one. */
-  private async advance(): Promise<void> {
-    const run = this.run;
-    if (run == null || run.phase === "busy") {
+  /** One look at a change's tab, and the next step if there is one. */
+  private async advance(run: Run): Promise<void> {
+    if (!this.alive(run) || run.phase === "busy") {
       return;
     }
     const now = this.now();
@@ -856,7 +1323,7 @@ export class KeykeeperPasswordChange {
     if (!(await this.isSite(run, cipher, url))) {
       return this.stop(run, "elsewhere");
     }
-    if (this.run !== run) {
+    if (!this.alive(run)) {
       return;
     }
     switch (run.phase) {
@@ -868,9 +1335,12 @@ export class KeykeeperPasswordChange {
         if (!tab.active || tab.status !== "complete" || now < run.nextReadAt) {
           return;
         }
+        if (!(await this.inSight(run, tab))) {
+          return;
+        }
         return this.find(run, tab, cipher);
       case "fill":
-        if (!tab.active) {
+        if (!tab.active || !(await this.inSight(run, tab))) {
           return this.overdue(run, now);
         }
         return this.fillNow(run, tab);
@@ -883,6 +1353,19 @@ export class KeykeeperPasswordChange {
           return;
         }
         return this.watch(run, tab);
+    }
+  }
+
+  /** A batch's tab is worked in only while its window is in sight: a minimized one waits. */
+  private async inSight(run: Run, tab: chrome.tabs.Tab): Promise<boolean> {
+    if (run.batch == null) {
+      return true;
+    }
+    try {
+      return await this.windowShown(tab.windowId);
+    } catch (error) {
+      this.deps.logError(error);
+      return false;
     }
   }
 
@@ -911,7 +1394,7 @@ export class KeykeeperPasswordChange {
     inject = false,
   ): Promise<T | Mismatch | undefined> {
     let answer = await this.deps.send(run.tabId, message);
-    if (answer === undefined && inject && this.run === run) {
+    if (answer === undefined && inject && this.alive(run)) {
       await this.deps.inject(run.tabId);
       answer = await this.deps.send(run.tabId, message);
     }
@@ -924,7 +1407,7 @@ export class KeykeeperPasswordChange {
       { command: PAGE_READ, url: tab.url, recipe: run.recipe, step: run.step },
       true,
     );
-    if (answer == null || isMismatch(answer) || this.run !== run) {
+    if (answer == null || isMismatch(answer) || !this.alive(run)) {
       return null;
     }
     return answer;
@@ -938,6 +1421,10 @@ export class KeykeeperPasswordChange {
     }
     // A page without the form is read again in a moment, sooner when it loads or comes to the front.
     run.nextReadAt = this.now() + READ_AGAIN_MS;
+    // A batch's site that says to stop, or shows a CAPTCHA after a press, is stopped for good.
+    if (run.batch != null && (reading.stopSign != null || (reading.captcha && run.pressed))) {
+      return this.block(run, reading.stopSign ?? "newCaptcha");
+    }
     if (reading.form === "form") {
       return this.change(run, tab, cipher, reading);
     }
@@ -959,10 +1446,13 @@ export class KeykeeperPasswordChange {
     if (reading.form === "ambiguous") {
       return this.stop(run, "ambiguous");
     }
+    if (run.batch != null && (await this.helpInBatch(run, tab, cipher, reading))) {
+      return;
+    }
     if (reading.captcha) {
       return this.note(run, "captchaFirst");
     }
-    if (reading.form === "signIn") {
+    if (reading.form === "signIn" || (run.batch != null && reading.reauth)) {
       return this.note(run, "signIn");
     }
     const drawing = run.loadedAt == null || this.now() - run.loadedAt < DRAWING_MS;
@@ -1001,7 +1491,7 @@ export class KeykeeperPasswordChange {
     }
     // The tab, still at that page and in front, right before the save.
     const before = await this.liveTab(run.tabId);
-    if (this.run !== run) {
+    if (!this.alive(run)) {
       return;
     }
     if (before?.url !== tab.url || !before.active) {
@@ -1050,7 +1540,7 @@ export class KeykeeperPasswordChange {
       handover: handover ?? "handoverButton",
     };
     run.phase = "fill";
-    if (this.run !== run) {
+    if (!this.alive(run)) {
       return;
     }
     const now = await this.liveTab(run.tabId);
@@ -1079,7 +1569,7 @@ export class KeykeeperPasswordChange {
       submit: fill.submit,
       recipe: run.recipe,
     });
-    if (this.run !== run) {
+    if (!this.alive(run)) {
       return;
     }
     if (isMismatch(answer)) {
@@ -1088,6 +1578,7 @@ export class KeykeeperPasswordChange {
     }
     if (answer == null) {
       // No answer: the press likely took the page away as it went. Watch what comes next.
+      run.pressed = fill.submit;
       run.phase = "watching";
       run.navigatedSinceFill = true;
       run.watchUntil = this.now() + RESULT_MS;
@@ -1099,6 +1590,7 @@ export class KeykeeperPasswordChange {
     }
     run.navigatedSinceFill = false;
     if (answer.submitted) {
+      run.pressed = true;
       run.phase = "watching";
       run.watchUntil = this.now() + RESULT_MS;
       return this.note(run, "submitting");
@@ -1120,7 +1612,7 @@ export class KeykeeperPasswordChange {
     if (run.navigatedSinceFill) {
       // The page that came after: what it says as it arrives.
       reading = await this.read(run, tab);
-      if (reading != null && !this.decisive(reading) && !reading.codeField) {
+      if (reading != null && !this.decisive(reading, run) && !reading.codeField) {
         const settled = run.loadedAt != null && this.now() - run.loadedAt >= NEXT_PAGE_MS;
         if (settled && run.phase === "watching") {
           return this.finish(run, "unsure");
@@ -1140,13 +1632,13 @@ export class KeykeeperPasswordChange {
         run.navigatedSinceFill = true;
       }
     }
-    if (reading == null || this.run !== run) {
+    if (reading == null || !this.alive(run)) {
       return;
     }
     return this.judge(run, reading);
   }
 
-  private decisive(r: PageReading): boolean {
+  private decisive(r: PageReading, run: Run): boolean {
     return (
       r.changedMessage ||
       r.recipeChanged ||
@@ -1154,8 +1646,156 @@ export class KeykeeperPasswordChange {
       ((r.errorMessage || r.invalidField) && r.form === "form") ||
       r.captcha ||
       r.codeField ||
-      r.confirmMessage
+      r.confirmMessage ||
+      // A batch's next page that asks for something only the person has, or says to stop.
+      (run.batch != null && (r.asks != null || r.stopSign != null))
     );
+  }
+
+  /**
+   * A batch's change, before its form: what the page wants first. An
+   * authenticator code it enters from the item's key; the item's password,
+   * to sign in or where it's asked for again; or something only the person
+   * has, which its note names. Answers whether it did something.
+   */
+  private async helpInBatch(
+    run: Run,
+    tab: chrome.tabs.Tab,
+    cipher: CipherView,
+    reading: PageReading,
+  ): Promise<boolean> {
+    if (reading.captcha) {
+      // The person proves they're not a robot: never PassBundle.
+      return false;
+    }
+    const url = tab.url!;
+    if (reading.codeField) {
+      if (reading.authenticatorCode && !run.codesEntered.has(url)) {
+        const entered = await this.enterCode(run, cipher, url);
+        if (entered != null) {
+          if (!entered) {
+            await this.note(run, "handoverButton");
+          }
+          return true;
+        }
+      }
+      await this.note(run, this.codeNote(reading));
+      return true;
+    }
+    if (
+      (reading.form === "signIn" || reading.reauth) &&
+      run.signIns < MAX_SIGN_INS &&
+      !reading.errorMessage
+    ) {
+      run.signIns++;
+      const answer = await this.ask<PressAnswer>(run, {
+        command: PAGE_SIGN_IN,
+        url,
+        username: reading.form === "signIn" ? (cipher.login.username ?? "") : null,
+        password: run.oldPassword,
+      });
+      if (answer != null && !isMismatch(answer) && answer.submitted) {
+        run.pressed = true;
+        return true;
+      }
+      return false;
+    }
+    if (reading.asks != null && reading.form === "none" && !reading.reauth) {
+      await this.note(run, ASK_NOTES[reading.asks]);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * A batch's change, after the press: an authenticator code the page asks
+   * for, entered from the item's key once, or a hand-over that names what
+   * the site wants. Answers whether it did something.
+   */
+  private async judgeInBatch(run: Run, r: PageReading): Promise<boolean> {
+    if (r.codeField && r.authenticatorCode && !run.codesEntered.has(r.url)) {
+      const cipher = await this.cipherFor(run.userId, run.cipherId);
+      const entered = cipher == null ? null : await this.enterCode(run, cipher, r.url);
+      if (entered === true) {
+        // The site's answer comes on this page or the next.
+        run.watchUntil = Math.max(run.watchUntil, this.now() + RESULT_MS);
+        return true;
+      }
+      if (entered === false) {
+        // The code is in; the person presses the button.
+        run.phase = "handover";
+        run.watchUntil = this.now() + HANDOVER_MS;
+        await this.note(run, "handoverButton");
+        return true;
+      }
+    }
+    const handover: NoteKey | null = r.captcha
+      ? "handoverCaptcha"
+      : r.codeField
+        ? this.codeNote(r)
+        : r.asks != null
+          ? ASK_NOTES[r.asks]
+          : r.confirmMessage
+            ? "handoverEmail"
+            : null;
+    if (handover == null) {
+      return false;
+    }
+    if (run.phase !== "handover") {
+      run.phase = "handover";
+      run.watchUntil = this.now() + HANDOVER_MS;
+    }
+    await this.note(run, handover);
+    return true;
+  }
+
+  /** A code field's hand-over: what the page says sends the code, or a code only the person has. */
+  private codeNote(r: PageReading): NoteKey {
+    if (r.authenticatorCode) {
+      return "handoverAuthenticator";
+    }
+    return r.asks === "sms" || r.asks === "emailCode" ? ASK_NOTES[r.asks] : "handoverCode";
+  }
+
+  /**
+   * Enters the login's current authenticator code in the page's code field,
+   * once a page, on the item's own site in its tab, and presses its button.
+   * True when it pressed, false when it filled but wasn't sure of the
+   * button, null when it couldn't (no key, or no single code field).
+   */
+  private async enterCode(run: Run, cipher: CipherView, url: string): Promise<boolean | null> {
+    run.codesEntered.add(url);
+    let code: string | null = null;
+    try {
+      code = await this.totpCode(cipher);
+    } catch (error) {
+      this.deps.logError(error);
+    }
+    if (code == null || code === "" || !this.alive(run)) {
+      return null;
+    }
+    const answer = await this.ask<PressAnswer>(run, { command: PAGE_CODE, url, code });
+    if (answer == null || isMismatch(answer) || !answer.filled) {
+      return null;
+    }
+    if (answer.submitted) {
+      run.pressed = true;
+    }
+    return answer.submitted;
+  }
+
+  /**
+   * A batch's site said to stop (too many attempts, a locked account,
+   * suspicious activity), or showed a new CAPTCHA after a press: the change
+   * stops for that site at once and the batch never tries it again. After
+   * the save, the item keeps both passwords and asks.
+   */
+  private async block(run: Run, kind: Blocked) {
+    run.blocked = kind;
+    if (run.saved) {
+      return this.finish(run, "unsure");
+    }
+    return this.stop(run, kind);
   }
 
   /** What the page says about the change. */
@@ -1163,8 +1803,15 @@ export class KeykeeperPasswordChange {
     if (r.recipeChanged || r.changedMessage) {
       return this.finish(run, "changed");
     }
+    // A batch's site that says to stop, or shows a new CAPTCHA after the press, is stopped for good.
+    if (run.batch != null && (r.stopSign != null || (r.captcha && run.pressed))) {
+      return this.block(run, r.stopSign ?? "newCaptcha");
+    }
     if (r.recipeRefused || ((r.errorMessage || r.invalidField) && r.form === "form")) {
       return this.finish(run, "refused");
+    }
+    if (run.batch != null && (await this.judgeInBatch(run, r))) {
+      return;
     }
     const handover: NoteKey | null = r.captcha
       ? "handoverCaptcha"
@@ -1192,10 +1839,11 @@ export class KeykeeperPasswordChange {
    * asks. If that save fails, the marker still says pending, which asks too.
    */
   private async finish(run: Run, result: PasswordChangeState | "changed") {
-    if (this.run !== run) {
+    if (!this.alive(run)) {
       return;
     }
-    this.run = null;
+    const driven = this.run === run;
+    this.drop(run);
     this.stopTicking();
     const key: NoteKey =
       result === "changed" ? "changed" : result === "refused" ? "refused" : "unsure";
@@ -1214,6 +1862,7 @@ export class KeykeeperPasswordChange {
       this.deps.logError(error);
     }
     await this.note(run, key, false, result === "pending" ? "unsure" : result);
+    await this.ended(run, driven, true);
   }
 
   /**
@@ -1221,7 +1870,7 @@ export class KeykeeperPasswordChange {
    * why. After it, the item keeps both passwords and asks.
    */
   private async stop(run: Run, reason: StopReason) {
-    if (this.run !== run) {
+    if (!this.alive(run)) {
       return;
     }
     if (run.saving) {
@@ -1229,9 +1878,12 @@ export class KeykeeperPasswordChange {
       run.stopRequested ??= reason;
       return;
     }
+    const driven = this.run === run;
+    // A tab the person closed, left for another site, or can't see while locked is left as it is.
+    const leaveTab = reason === "elsewhere" || reason === "closed" || reason === "locked";
     if (run.saved) {
-      if (reason === "elsewhere" || reason === "closed" || reason === "locked") {
-        this.run = null;
+      if (leaveTab) {
+        this.drop(run);
         this.stopTicking();
         // Locked or elsewhere: nothing more can be saved or shown on that page.
         this.setStatus(
@@ -1243,15 +1895,37 @@ export class KeykeeperPasswordChange {
         if (reason !== "locked") {
           await this.saveState(run, "unsure");
         }
+        await this.ended(run, driven, false);
         return;
       }
       return this.finish(run, "unsure");
     }
-    this.run = null;
+    this.drop(run);
     this.stopTicking();
     // A note on another site would tell it something: only the item's own site gets one.
     const quiet = reason === "elsewhere" || reason === "closed";
     await this.note(run, `stopped.${reason}`, false, "stopped", quiet);
+    await this.ended(run, driven, !leaveTab);
+  }
+
+  /**
+   * After a batch's change ends: its tab closes if the batch was driving it
+   * (one the person was finishing stays open for them), and the batch goes
+   * on to its next login.
+   */
+  private async ended(run: Run, driven: boolean, closeTab: boolean) {
+    if (run.batch == null) {
+      return;
+    }
+    // A site that said to stop stays open, for the person to see what it said.
+    if (driven && closeTab && run.blocked == null) {
+      try {
+        await this.closeTab(run.tabId);
+      } catch (error) {
+        this.deps.logError(error);
+      }
+    }
+    void this.nextInBatch();
   }
 
   private async saveState(run: Run, state: PasswordChangeState) {
@@ -1267,7 +1941,7 @@ export class KeykeeperPasswordChange {
   }
 
   private stopTicking() {
-    if (this.ticker != null && this.run == null) {
+    if (this.ticker != null && this.run == null && this.parked.size === 0) {
       clearInterval(this.ticker);
       this.ticker = null;
     }
@@ -1284,12 +1958,72 @@ export class KeykeeperPasswordChange {
     if (run.userId === this.listsUser) {
       this.results.set(run.cipherId, outcome);
     }
+    if (run.batch != null) {
+      this.recordInBatch(run, note, result);
+    }
     const next = this.nextLine(run, outcome);
     this.last = { cipherId: run.cipherId, tabId: run.tabId, running, note, text, result };
     if (next != null) {
       this.last.next = next;
     }
     return text;
+  }
+
+  /**
+   * A batch's login on its report: how it went, and why for one skipped,
+   * stopped by the site, or waiting for the person. A site that now waits
+   * for the person is left to them, and the batch goes on.
+   */
+  private recordInBatch(run: Run, note: NoteKey, result: PasswordChangeStatus["result"]) {
+    const batch = run.batch!;
+    const outcome: BatchResult =
+      run.blocked != null && result != null ? "blocked" : batchResultOf(note, result);
+    const blockedNote: NoteKey | null = run.blocked == null ? null : `stopped.${run.blocked}`;
+    const reason =
+      outcome === "blocked" && blockedNote != null
+        ? NOTE_MESSAGES[blockedNote]
+        : outcome === "skipped"
+          ? NOTE_MESSAGES[note]
+          : outcome === "waiting"
+            ? (WAITING_FOR[note] ?? null)
+            : null;
+    batch.outcomes.set(run.cipherId, { result: outcome, reason });
+    if (outcome === "waiting" && this.run === run && result == null) {
+      this.park(run);
+    }
+  }
+
+  /**
+   * Leaves a batch's site to the person: its change keeps watching its tab,
+   * for up to an hour, and carries on when they finish; the batch tells them
+   * and goes on to its next login.
+   */
+  private park(run: Run) {
+    this.run = null;
+    this.parked.set(run.tabId, run);
+    const until = this.now() + PARKED_MS;
+    run.findUntil = Math.max(run.findUntil, until);
+    run.watchUntil = Math.max(run.watchUntil, until);
+    void this.tellWaiting(run.batch!);
+    void this.nextInBatch();
+  }
+
+  /** The browser notification for sites waiting for the person: how many, never which. */
+  private async tellWaiting(batch: Batch) {
+    const waiting = [...batch.outcomes.values()].filter((o) => o.result === "waiting").length;
+    try {
+      await this.notify(
+        BATCH_NOTIFICATION,
+        this.deps.t("keykeeperChangeSeveralTitle"),
+        this.deps.t(
+          "keykeeperChangeSeveralNotifyWaiting",
+          String(waiting),
+          this.deps.t("keykeeperProductName"),
+        ),
+      );
+    } catch (error) {
+      this.deps.logError(error);
+    }
   }
 
   /**
@@ -1316,7 +2050,7 @@ export class KeykeeperPasswordChange {
   private async note(
     run: Run,
     key: NoteKey,
-    running = this.run === run,
+    running = this.alive(run),
     result?: PasswordChangeStatus["result"],
     quiet = false,
   ) {

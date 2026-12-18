@@ -178,15 +178,28 @@ const hostOf = (url: string | null): string => {
               </li>
             }
           </ul>
-          <button
-            type="button"
-            bitButton
-            buttonType="secondary"
-            [bitAction]="done"
-            data-testid="keykeeper-walk-done"
-          >
-            {{ "done" | i18n }}
-          </button>
+          <div class="tw-flex tw-flex-wrap tw-gap-2">
+            @if (offered() != null && !waiting()) {
+              <button
+                type="button"
+                bitButton
+                buttonType="secondary"
+                (click)="changeAll()"
+                data-testid="keykeeper-walk-change-all"
+              >
+                {{ "keykeeperChangeSeveralAllOnList" | i18n }}
+              </button>
+            }
+            <button
+              type="button"
+              bitButton
+              buttonType="secondary"
+              [bitAction]="done"
+              data-testid="keykeeper-walk-done"
+            >
+              {{ "done" | i18n }}
+            </button>
+          </div>
         </section>
       } @else if (loaded()) {
         <p bitTypography="body2" class="tw-px-1 tw-py-2" data-testid="keykeeper-walk-none">
@@ -327,6 +340,14 @@ export class KeykeeperPasswordChangeWalkPageComponent implements OnInit, OnDestr
     }
     await this.router.navigate(["/tabs/vault"]);
   };
+
+  /**
+   * Change all on this list: "Change several", with this list picked. The
+   * batch starts there, with the master password.
+   */
+  protected async changeAll() {
+    await this.router.navigate(["/password-change-several"], { queryParams: { from: "walk" } });
+  }
 
   /** The toolbar's popup closes; the list's own window does too. */
   private close() {

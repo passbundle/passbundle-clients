@@ -70,6 +70,19 @@
         <i slot="end" class="bwi bwi-angle-right" aria-hidden="true"></i>
       </a>
     </bit-item>
+    <!-- Keykeeper: "Change several" (DESIGN.md, "Assisted password change", "Change several"). -->
+    <bit-item>
+      <a
+        bit-item-content
+        routerLink="/password-change-several"
+        [truncate]="false"
+        data-testid="keykeeper-change-several-link"
+      >
+        <i slot="start" class="bwi bwi-key" aria-hidden="true"></i>
+        {{ "keykeeperChangeSeveralSettingsLink" | i18n }}
+        <i slot="end" class="bwi bwi-angle-right" aria-hidden="true"></i>
+      </a>
+    </bit-item>
     <bit-item>
       <a bit-item-content routerLink="/appearance" [truncate]="false">
         <i slot="start" class="bwi bwi-brush" aria-hidden="true"></i>

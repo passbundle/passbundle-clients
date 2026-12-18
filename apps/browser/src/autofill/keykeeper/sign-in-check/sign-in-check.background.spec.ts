@@ -7,8 +7,10 @@ import { UriMatchStrategy } from "@bitwarden/common/models/domain/domain-service
 import { UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { CipherRepromptType, CipherType } from "@bitwarden/common/vault/enums";
-import { editableCopy } from "@bitwarden/common/vault/keykeeper/password-change";
-import { lastSignInCheck, withSignInCheck } from "@bitwarden/common/vault/keykeeper/sign-in-check";
+import {
+  SignInChecks,
+  withSignInCheck,
+} from "@bitwarden/common/vault/keykeeper/sign-in-check";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { LoginUriView } from "@bitwarden/common/vault/models/view/login-uri.view";
 import { LoginView } from "@bitwarden/common/vault/models/view/login.view";
@@ -90,7 +92,9 @@ describe("Keykeeper Check sign-in: the background", () => {
   let signIn: jest.Mock<PressAnswer, [object]>;
   let code: jest.Mock<PressAnswer, [object]>;
   let send: jest.Mock;
-  let save: jest.Mock;
+  /** The account's records of checks, as the extension keeps them. */
+  let checks: SignInChecks;
+  let getAll: jest.Mock;
   let changeRunning: boolean;
   let openCheckPage: jest.Mock;
   let service: KeykeeperSignInCheck;
@@ -131,10 +135,8 @@ describe("Keykeeper Check sign-in: the background", () => {
       submitted: (message as { submit?: boolean }).submit !== false,
     }));
     code = jest.fn(() => ({ url: loginPage, filled: true, submitted: true }));
-    save = jest.fn(async (draft: CipherView) => {
-      item = editableCopy(draft);
-      return item;
-    });
+    checks = {};
+    getAll = jest.fn(async () => [item]);
     send = jest.fn(async (_tabId: number, message: { command: string }) => {
       switch (message.command) {
         case PAGE_READ:
@@ -162,10 +164,11 @@ describe("Keykeeper Check sign-in: the background", () => {
     });
 
     service = new KeykeeperSignInCheck({
-      cipherService: {
-        getAllDecrypted: jest.fn(async () => [item]),
-        updateWithServer: save,
-      } as unknown as CipherService,
+      cipherService: { getAllDecrypted: getAll } as unknown as CipherService,
+      lastCheck: async (_userId, id) => checks[id] ?? null,
+      recordCheck: async (_userId, id, result) => {
+        checks = withSignInCheck(checks, id, result, new Date());
+      },
       accountService: { activeAccount$ } as unknown as AccountService,
       authService: {
         activeAccountStatus$: status$,
@@ -206,9 +209,14 @@ describe("Keykeeper Check sign-in: the background", () => {
     expect(service.isRunning()).toBe(true);
   });
 
-  it("is only for logins the person may change, and asks for the master password where the item does", async () => {
-    item.edit = false;
+  it("is for logins whose password the person may see, view-only too, and asks for the master password where the item does", async () => {
+    item.viewPassword = false;
     expect(await start()).toEqual({ started: false, reason: "notAllowed" });
+    item = accountItem();
+    item.edit = false;
+    expect(await start({ cipherId, repromptPassed: true })).toEqual({ started: true });
+    listener(chrome.tabs.onRemoved)(7);
+    await wait(0);
     item = accountItem();
     item.reprompt = CipherRepromptType.Password;
     expect(await start()).toEqual({ started: false, reason: "reprompt" });
@@ -216,9 +224,9 @@ describe("Keykeeper Check sign-in: the background", () => {
   });
 
   it("waits an hour between checks, and after one that didn't work until the password changes", async () => {
-    item = withSignInCheck(item, "works", new Date(Date.now() - 30 * 60_000));
+    checks = withSignInCheck({}, cipherId, "works", new Date(Date.now() - 30 * 60_000));
     expect(await start()).toEqual({ started: false, reason: "recent" });
-    item = withSignInCheck(accountItem(), "failed", new Date(Date.now() - 3 * 60 * 60_000));
+    checks = withSignInCheck({}, cipherId, "failed", new Date(Date.now() - 3 * 60 * 60_000));
     expect(await start()).toEqual({ started: false, reason: "failedUnchanged" });
     expect(BrowserApi.createNewTab).not.toHaveBeenCalled();
   });
@@ -234,10 +242,9 @@ describe("Keykeeper Check sign-in: the background", () => {
     await load(homePage);
     await wait(1_000);
     expect(service.status(cipherId)).toMatchObject({ running: false, result: "works" });
-    // The record is all that changed in the item.
-    expect(lastSignInCheck(item)?.result).toBe("works");
+    // The date and the result are kept for the account; the item isn't saved at all.
+    expect(checks[cipherId]).toEqual({ at: expect.any(String), result: "works" });
     expect(item.login.password).toBe(PASSWORD);
-    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it("says it didn't work when the sign-in form comes back with an error", async () => {
@@ -248,7 +255,7 @@ describe("Keykeeper Check sign-in: the background", () => {
     await load(loginPage);
     await wait(1_000);
     expect(service.status(cipherId)?.result).toBe("failed");
-    expect(lastSignInCheck(item)?.result).toBe("failed");
+    expect(checks[cipherId]?.result).toBe("failed");
     // Not again until the password changes.
     expect(await start()).toEqual({ started: false, reason: "failedUnchanged" });
   });
@@ -261,7 +268,7 @@ describe("Keykeeper Check sign-in: the background", () => {
     await load(homePage);
     await wait(6_000);
     expect(service.status(cipherId)?.result).toBe("unsure");
-    expect(lastSignInCheck(item)?.result).toBe("unsure");
+    expect(checks[cipherId]?.result).toBe("unsure");
   });
 
   it("enters the authenticator code from the item's key once, and hands over a texted code", async () => {
@@ -340,7 +347,7 @@ describe("Keykeeper Check sign-in: the background", () => {
     await load("https://login.elsewhere.test/login");
     await wait(1_000);
     expect(service.status(cipherId)?.result).toBe("stopped");
-    expect(save).not.toHaveBeenCalled();
+    expect(checks).toEqual({});
     expect(signIn).not.toHaveBeenCalled();
   });
 

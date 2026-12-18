@@ -3565,5 +3565,72 @@ describe("AutofillOverlayContentService", () => {
         expect.objectContaining({ username: "lark-lantern", newPassword: "lantern-new-1" }),
       );
     });
+
+    it("offers the username a site put in its field itself, with only the password typed", async () => {
+      document.body.innerHTML = `
+      <form id="signin">
+        <input type="text" id="username" />
+        <input type="password" id="password" />
+      </form>
+      `;
+      await setUp(
+        {
+          username: field("username", "Username", {
+            form: "signin",
+            elementNumber: 0,
+            autoCompleteType: "username",
+          }),
+          password: field("password", "Password", {
+            form: "signin",
+            elementNumber: 1,
+            type: "password",
+            autoCompleteType: "current-password",
+          }),
+        },
+        ["signin"],
+      );
+
+      // The site's own script, after the page loaded: no input event.
+      element("username").value = "fen-fern";
+      type(element("password"), "fern-new-1");
+      document.getElementById("signin")!.dispatchEvent(new Event("submit"));
+
+      expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+        "formFieldSubmitted",
+        expect.objectContaining({ username: "fen-fern", password: "fern-new-1" }),
+      );
+    });
+
+    it("offers an account number just before the password, which the page doesn't call a username, as the username", async () => {
+      document.body.innerHTML = `
+      <form id="bank">
+        <input type="tel" id="account" />
+        <input type="password" id="password" />
+      </form>
+      `;
+      await setUp(
+        {
+          account: field("account", "Account number", {
+            form: "bank",
+            elementNumber: 0,
+            type: "tel",
+            htmlName: "acctno",
+          }),
+          password: field("password", "Password", {
+            form: "bank",
+            elementNumber: 1,
+            type: "password",
+          }),
+        },
+        ["bank"],
+      );
+
+      type(element("account"), "5550192837");
+      type(element("password"), "magnolia-new-1");
+
+      expect(autofillOverlayContentService["getFormFieldData"]()).toEqual(
+        expect.objectContaining({ username: "5550192837", password: "magnolia-new-1" }),
+      );
+    });
   });
 });

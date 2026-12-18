@@ -1143,7 +1143,11 @@ export default class AutofillService implements AutofillServiceInterface {
         filledFields,
         (field, value) => AutofillService.fillByOpid(fillScript, field, value),
       );
-      return AutofillService.setFillScriptForFocus(filledFields, fillScript);
+      // Nothing filled (a box never to fill, or no code): nothing to send,
+      // not even the focus on the box.
+      return fillScript.script.length
+        ? AutofillService.setFillScriptForFocus(filledFields, fillScript)
+        : fillScript;
     }
 
     const passwordFields = AutofillService.loadPasswordFields(

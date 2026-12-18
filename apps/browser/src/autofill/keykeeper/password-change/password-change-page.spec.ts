@@ -10,6 +10,7 @@ import {
   personAsk,
   restOfFormInvalid,
   SIGN_IN_WORDS,
+  signOutShown,
   signShown,
   stopSign,
 } from "./password-change-page";
@@ -217,6 +218,17 @@ describe("Keykeeper password change: what the page says", () => {
         <button type="button">Continue</button></div>`);
       const button = findSubmitButton(null, doc.getElementById("p")!, SIGN_IN_WORDS);
       expect(button?.textContent).toBe("Continue");
+    });
+  });
+
+  describe("the sign that someone is signed in (Check sign-in)", () => {
+    it("is something shown to sign out with", () => {
+      expect(signOutShown(page(`<a href="/logout">Sign out</a>`))).toBe(true);
+      expect(signOutShown(page(`<button aria-label="Log out"></button>`))).toBe(true);
+      expect(signOutShown(page(`<button>Logout</button>`))).toBe(true);
+      expect(signOutShown(page(`<button>Log in</button>`))).toBe(false);
+      expect(signOutShown(page(`<a href="/logout" hidden>Sign out</a>`))).toBe(false);
+      expect(signOutShown(page(`<p>Sign out of other devices from Settings.</p>`))).toBe(false);
     });
   });
 });

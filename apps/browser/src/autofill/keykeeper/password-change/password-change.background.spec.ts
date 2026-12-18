@@ -96,6 +96,7 @@ function formReading(more: Partial<PageReading> = {}): PageReading {
     authenticatorCode: false,
     reauth: false,
     stopSign: null,
+    signOut: false,
     ...more,
   };
 }

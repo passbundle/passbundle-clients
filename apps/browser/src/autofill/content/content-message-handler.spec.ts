@@ -6,12 +6,15 @@ import {
   HAND_OFF_ANSWER,
   RESULTS,
   RESULTS_ANSWER,
+  SIGN_IN_CHECK_HAND_OFF,
+  SIGN_IN_CHECK_HAND_OFF_ANSWER,
 } from "@bitwarden/common/vault/keykeeper/password-change-hand-off";
 
 import {
   PASSWORD_CHANGE_HAND_OFF,
   PASSWORD_CHANGE_RESULTS,
 } from "../keykeeper/password-change/password-change-messages";
+import { SIGN_IN_CHECK_HAND_OFF_BG } from "../keykeeper/sign-in-check/sign-in-check-messages";
 import { postWindowMessage, sendMockExtensionMessage } from "../spec/testing-utils";
 import { EventSecurity } from "../utils/event-security";
 
@@ -203,6 +206,28 @@ describe("ContentMessageHandler", () => {
 
       expect(sendMessageSpy).not.toHaveBeenCalled();
       expect(posted).not.toHaveBeenCalled();
+    });
+
+    it("carries the web vault's hand-off for Check sign-in the same way", () => {
+      answerWith({ result: { handedOver: true } });
+      postWindowMessage(
+        { command: SIGN_IN_CHECK_HAND_OFF, requestId: "req-5", cipherId: "c1" },
+        vault,
+        window,
+      );
+
+      expect(sendMessageSpy).toHaveBeenCalledWith(
+        {
+          command: SIGN_IN_CHECK_HAND_OFF_BG,
+          request: { requestId: "req-5", cipherId: "c1", list: undefined, ids: undefined },
+        },
+        expect.any(Function),
+      );
+      expect(posted).toHaveBeenCalledWith({
+        command: SIGN_IN_CHECK_HAND_OFF_ANSWER,
+        requestId: "req-5",
+        answer: { handedOver: true },
+      });
     });
 
     it("drops a request without a clean request id", () => {

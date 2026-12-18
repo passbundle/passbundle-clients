@@ -9,6 +9,11 @@ type ContentMessageWindowData = {
   data?: string;
   remember?: boolean;
   url?: ExtensionPageUrls;
+  // Keykeeper: an assisted password change's hand-off, or a question about its results.
+  requestId?: unknown;
+  cipherId?: unknown;
+  list?: unknown;
+  ids?: unknown;
 };
 type ContentMessageWindowEventParams = {
   data: ContentMessageWindowData;

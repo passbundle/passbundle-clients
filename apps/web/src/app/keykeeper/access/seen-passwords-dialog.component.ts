@@ -8,6 +8,10 @@ import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { DIALOG_DATA, DialogRef, DialogService, ToastService } from "@bitwarden/components";
 
 import { SharedModule } from "../../shared";
+import {
+  ChangeOnSiteRows,
+  KeykeeperChangeOnSiteComponent,
+} from "../password-change/change-on-site.component";
 
 import { listNames, passwordListText, SeenPassword } from "./access-review";
 
@@ -30,13 +34,16 @@ export type SeenPasswordsDialogData = {
  * Keykeeper: right after someone is removed or revoked, the logins whose
  * passwords they could see, to change. Names and shared folders only, never a
  * secret, and nothing is kept: the list is shown once. "Open" opens an item
- * over this dialog, so the list stays while each password is changed. See
- * DESIGN.md, "Access and offboarding".
+ * over this dialog, so the list stays while each password is changed. "Change
+ * on the site" hands a login to the browser extension, which changes it on
+ * its site and goes down this list with Next. See DESIGN.md, "Access and
+ * offboarding", and "Assisted password change", "From the web vault, a list
+ * at a time".
  */
 @Component({
   selector: "app-keykeeper-seen-passwords-dialog",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SharedModule, IconComponent],
+  imports: [SharedModule, IconComponent, KeykeeperChangeOnSiteComponent],
   template: `
     <bit-dialog dialogSize="large" [title]="title" data-testid="seen-passwords">
       <div bitDialogContent>
@@ -59,6 +66,7 @@ export type SeenPasswordsDialogData = {
                 @if (many) {
                   <th bitCell>{{ "keykeeperSeenPasswordsWho" | i18n }}</th>
                 }
+                <th bitCell></th>
                 <th bitCell class="tw-w-20"></th>
               </tr>
             </ng-container>
@@ -75,6 +83,15 @@ export type SeenPasswordsDialogData = {
                   @if (many) {
                     <td bitCell data-testid="seen-password-who">{{ who(seen) }}</td>
                   }
+                  <td bitCell class="tw-text-right">
+                    @if (data.items.get(seen.item.id); as cipher) {
+                      <app-keykeeper-change-on-site
+                        [cipher]="cipher"
+                        list="offboarding"
+                        [rows]="changeRows"
+                      />
+                    }
+                  </td>
                   <td bitCell class="tw-text-right">
                     <button
                       type="button"
@@ -117,6 +134,12 @@ export class KeykeeperSeenPasswordsDialogComponent {
 
   /** Several people were removed or revoked at once. */
   protected readonly many = (this.data.people?.length ?? 0) > 1;
+
+  /** The list's logins, in the order it shows them, for Change on the site's Next. */
+  readonly changeRows: ChangeOnSiteRows = () =>
+    this.data.passwords
+      .map((seen) => this.data.items.get(seen.item.id))
+      .filter((cipher): cipher is CipherView => cipher != null);
 
   constructor(
     @Inject(DIALOG_DATA) protected readonly data: SeenPasswordsDialogData,

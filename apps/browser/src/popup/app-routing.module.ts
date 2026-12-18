@@ -94,6 +94,7 @@ import { ImportShellBrowserComponent } from "../tools/popup/settings/import/impo
 import { SettingsV2Component } from "../tools/popup/settings/settings-v2.component";
 import { ShareItemComponent } from "../tools/popup/share/share-item.component";
 import { AtRiskPasswordsComponent } from "../vault/popup/components/at-risk-passwords/at-risk-passwords.component";
+import { KeykeeperPasswordChangeWalkPageComponent } from "../vault/popup/components/keykeeper-password-change-walk/password-change-walk-page.component";
 import { AddEditComponent } from "../vault/popup/components/vault/add-edit/add-edit.component";
 import { AssignCollections } from "../vault/popup/components/vault/assign-collections/assign-collections.component";
 import { AttachmentsComponent } from "../vault/popup/components/vault/attachments/attachments.component";
@@ -279,6 +280,16 @@ const routes: Routes = [
     component: KeykeeperSiteProblemPageComponent,
     canActivate: [authGuard],
     data: { elevation: 1 } satisfies RouteDataProperties,
+  },
+  {
+    // Keykeeper: a list the web vault handed over, to change its logins'
+    // passwords on their sites one at a time (assisted password change). Not
+    // kept as the page to come back to: the toolbar button opens it only
+    // while the list has a next login.
+    path: "password-change-walk",
+    component: KeykeeperPasswordChangeWalkPageComponent,
+    canActivate: [authGuard],
+    data: { elevation: 1, doNotSaveUrl: true } satisfies RouteDataProperties,
   },
   {
     // Keykeeper: new items from templates

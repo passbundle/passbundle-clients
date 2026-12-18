@@ -1,6 +1,17 @@
 import { ExtensionPageUrls } from "@bitwarden/common/vault/enums";
 import { VaultMessages } from "@bitwarden/common/vault/enums/vault-messages.enum";
+import {
+  HAND_OFF,
+  HAND_OFF_ANSWER,
+  isRequestId,
+  RESULTS,
+  RESULTS_ANSWER,
+} from "@bitwarden/common/vault/keykeeper/password-change-hand-off";
 
+import {
+  PASSWORD_CHANGE_HAND_OFF,
+  PASSWORD_CHANGE_RESULTS,
+} from "../keykeeper/password-change/password-change-messages";
 import { EventSecurity } from "../utils/event-security";
 
 import {
@@ -23,6 +34,10 @@ const windowMessageHandlers: ContentMessageWindowEventHandlers = {
   [VaultMessages.OpenAtRiskPasswords]: () => handleOpenAtRiskPasswordsMessage(),
   [VaultMessages.OpenBrowserExtensionToUrl]: ({ data }) =>
     handleOpenBrowserExtensionToUrlMessage(data),
+  // Keykeeper: the web vault hands a login to the extension for an assisted
+  // password change, and asks how the ones it handed over went.
+  [HAND_OFF]: ({ data }) => relayPasswordChange(PASSWORD_CHANGE_HAND_OFF, HAND_OFF_ANSWER, data),
+  [RESULTS]: ({ data }) => relayPasswordChange(PASSWORD_CHANGE_RESULTS, RESULTS_ANSWER, data),
 };
 
 /**
@@ -85,6 +100,32 @@ function handleOpenAtRiskPasswordsMessage() {
 
 function handleOpenBrowserExtensionToUrlMessage({ url }: { url?: ExtensionPageUrls }) {
   sendExtensionRuntimeMessage({ command: VaultMessages.OpenBrowserExtensionToUrl, url });
+}
+
+/**
+ * Keykeeper: carries the web vault's hand-off of a login, or its question
+ * about results, to the background, and posts the background's answer back
+ * to the page with the request's id (DESIGN.md, "Assisted password change",
+ * "From the web vault, a list at a time"). It decides nothing: the background
+ * reads the request itself and answers only the web vault of the account it
+ * has unlocked, by this page's address as the browser reports it, and a
+ * hand-off never starts a change.
+ */
+function relayPasswordChange(
+  command: string,
+  answerCommand: string,
+  data: ContentMessageWindowData,
+) {
+  const requestId = data.requestId;
+  if (!isRequestId(requestId)) {
+    return;
+  }
+  const request = { requestId, cipherId: data.cipherId, list: data.list, ids: data.ids };
+  chrome.runtime.sendMessage({ command, request }, (response?: { result?: unknown }) => {
+    // Nothing answered (the extension is reloading, say): the web vault says so.
+    void chrome.runtime.lastError;
+    window.postMessage({ command: answerCommand, requestId, answer: response?.result ?? null });
+  });
 }
 
 /**

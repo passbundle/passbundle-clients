@@ -29,6 +29,7 @@ import {
   Vfo1IconPipe,
 } from "@bitwarden/vault";
 
+import { KeykeeperChangeOnSiteComponent } from "../../../../keykeeper/password-change/change-on-site.component";
 import { HeaderModule } from "../../../../layouts/header/header.module";
 import { SharedModule } from "../../../../shared";
 import { OrganizationBadgeModule } from "../../../../vault/individual-vault/organization-badge/organization-badge.module";
@@ -52,6 +53,7 @@ import { WeakPasswordsReportComponent as BaseWeakPasswordsReportComponent } from
   ],
   imports: [
     KeykeeperItemTileComponent,
+    KeykeeperChangeOnSiteComponent,
     SharedModule,
     HeaderModule,
     OrganizationBadgeModule,

@@ -44,8 +44,13 @@ import {
 } from "../autofill/keykeeper/fill-field-menu";
 import { OPEN_AND_FILL } from "../autofill/keykeeper/open-and-fill-message";
 import {
+  PASSWORD_CHANGE_HAND_OFF,
+  PASSWORD_CHANGE_RESULTS,
   PASSWORD_CHANGE_START,
   PASSWORD_CHANGE_STATUS,
+  PASSWORD_CHANGE_WALK,
+  PASSWORD_CHANGE_WALK_END,
+  PASSWORD_CHANGE_WALK_SKIP,
 } from "../autofill/keykeeper/password-change/password-change-messages";
 import { AutofillLifecycleService } from "../autofill/services/abstractions/autofill-lifecycle.service";
 import { AutofillService } from "../autofill/services/abstractions/autofill.service";
@@ -127,9 +132,15 @@ export default class RuntimeBackground {
         REMOVE_BIOMETRICS,
         // Keykeeper: "Open and fill" answers whether it opened the tab.
         OPEN_AND_FILL,
-        // Keykeeper: assisted password change answers whether it started, and how it's going.
+        // Keykeeper: assisted password change answers whether it started, and how it's going;
+        // the web vault's hand-off and its results; and the list page's list.
         PASSWORD_CHANGE_START,
         PASSWORD_CHANGE_STATUS,
+        PASSWORD_CHANGE_HAND_OFF,
+        PASSWORD_CHANGE_RESULTS,
+        PASSWORD_CHANGE_WALK,
+        PASSWORD_CHANGE_WALK_SKIP,
+        PASSWORD_CHANGE_WALK_END,
         "getUserPremiumStatus",
         "getUrlAutofillTargetingRules",
         "collectPageDetailsForPopup",
@@ -310,6 +321,30 @@ export default class RuntimeBackground {
         }
         const status = this.main.keykeeperPasswordChange?.status(msg.cipherId);
         return status == null ? null : { running: status.running, text: status.text };
+      }
+      // Keykeeper: the web vault hands a login over, or asks how its logins
+      // went, through the page script; the background checks the page's
+      // address itself, and a hand-off starts nothing.
+      case PASSWORD_CHANGE_HAND_OFF: {
+        return (
+          (await this.main.keykeeperPasswordChange?.handOff(msg.request, sender)) ?? {
+            handedOver: false,
+            reason: "notAllowed",
+          }
+        );
+      }
+      case PASSWORD_CHANGE_RESULTS: {
+        return (await this.main.keykeeperPasswordChange?.resultsFor(msg.request, sender)) ?? null;
+      }
+      // Keykeeper: the list page, only from the extension's own pages, which it checks itself.
+      case PASSWORD_CHANGE_WALK: {
+        return this.main.keykeeperPasswordChange?.walkState(sender) ?? null;
+      }
+      case PASSWORD_CHANGE_WALK_SKIP: {
+        return (await this.main.keykeeperPasswordChange?.skip(msg, sender)) ?? false;
+      }
+      case PASSWORD_CHANGE_WALK_END: {
+        return (await this.main.keykeeperPasswordChange?.endWalk(sender)) ?? false;
       }
       // Keykeeper: the master password prompt's answer for a fill picker
       // choice (autofill/keykeeper/fill-field-menu.ts), only from the prompt.

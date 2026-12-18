@@ -30,7 +30,7 @@ import { BrowserApi } from "../../../platform/browser/browser-api";
 import BrowserPopupUtils from "../../../platform/browser/browser-popup-utils";
 
 /** Why it didn't start, in words. */
-const REFUSALS: Record<StartRefusal, string> = {
+export const REFUSALS: Record<StartRefusal, string> = {
   running: "keykeeperPasswordChangeNotStartedRunning",
   notAllowed: "keykeeperPasswordChangeNotStartedNotAllowed",
   noWebsite: "keykeeperPasswordChangeNotStartedNoWebsite",

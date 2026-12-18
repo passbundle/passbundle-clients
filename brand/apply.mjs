@@ -168,8 +168,9 @@ function extensionIdentity() {
 
 // What the extension may send off the device, in Firefox's words
 // (browser_specific_settings.gecko.data_collection_permissions), which Firefox
-// shows before it installs the extension. All of it goes to the server the
-// person signs in to, and the vault's part only encrypted: the account's
+// shows before it installs the extension. It goes to the server the person
+// signs in to, and the vault's part only encrypted (a breach check sends five
+// characters of a password's hash to Have I Been Pwned): the account's
 // email, name, and sign-in (authenticationInfo, personallyIdentifyingInfo);
 // the items saved, cards among them (financialAndPaymentInfo); the sites of
 // saved logins, when it asks the server for their icons; and, when the person
@@ -522,6 +523,14 @@ function apply() {
         }
       }
     }
+    // The side panel is only for upstream's autofill developer tools, which a
+    // released build never has (devFlagEnabled, fillAssistDevTools), and the
+    // stores take no permission an extension doesn't use. Without it the
+    // extension finds no side panel API and leaves it alone (browser-api.ts).
+    if (Array.isArray(manifest.permissions)) {
+      manifest.permissions = manifest.permissions.filter((p) => p !== "sidePanel");
+    }
+    delete manifest.__chrome__side_panel;
     const branded = JSON.parse(brandText(JSON.stringify(manifest, null, 2)));
     const gecko = branded.__firefox__browser_specific_settings?.gecko;
     if (typeof gecko?.id !== "string") fail(`${rel} has no Firefox add-on ID anymore.`);

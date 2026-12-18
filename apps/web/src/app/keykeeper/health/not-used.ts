@@ -1,5 +1,5 @@
-// Keykeeper: where an organization's login that nobody has used in 6 months
-// is, for its Reports (DESIGN.md, "Not used in 6 months"): its shared folders,
+// Keykeeper: where an organization's login that nobody has used lately is,
+// for its Reports (DESIGN.md, "When a login was last used"): its shared folders,
 // and who can reach it, the groups and people those folders are assigned to,
 // as candidates to remove or change. Owners and admins reach every item, so
 // they aren't named. Names only, never anything in the item.

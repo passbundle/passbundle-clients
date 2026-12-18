@@ -23,11 +23,11 @@ export const KEYKEEPER_LAST_USED = new UserKeyDefinition<LastUsedDocument | null
 );
 
 /**
- * Notes that the person used a login: filled it, copied its password or its
- * one-time code, or opened its website from it. Only its id and today's day
- * are kept, on this device; nothing is sent about it but the account's
- * encrypted map. A second use the same day writes nothing. Answers whether
- * it changed anything.
+ * Notes that the person used a login: filled it, signed in with its passkey,
+ * copied its password or its one-time code, or opened its website from it.
+ * Only its id and today's day are kept, on this device; nothing is sent about
+ * it but the account's encrypted map. A second use the same day writes
+ * nothing. Answers whether it changed anything.
  */
 export async function noteKeykeeperUse(
   stateProvider: StateProvider | null | undefined,

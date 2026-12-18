@@ -1,5 +1,5 @@
-// Keykeeper: where an organization's login nobody has used in 6 months is,
-// in its report (DESIGN.md, "Not used in 6 months").
+// Keykeeper: where an organization's login nobody has used lately is, in its
+// report (DESIGN.md, "When a login was last used").
 import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spec-util";
 import { CipherType } from "@bitwarden/common/vault/enums";
 

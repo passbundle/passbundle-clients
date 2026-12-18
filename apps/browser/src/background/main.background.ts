@@ -1591,6 +1591,9 @@ export default class MainBackground {
         this.keyService,
         this.encryptService,
       ),
+      // Keykeeper: a passkey sign-in is a use of its login, for the account's
+      // last-used days (DESIGN.md, "When a login was last used").
+      this.stateProvider,
     );
     this.fido2ActiveRequestManager = new Fido2ActiveRequestManager();
     this.fido2ClientService = new Fido2ClientService(

@@ -22,8 +22,8 @@ import {
 } from "@bitwarden/common/vault/keykeeper/expiration";
 import {
   LastUsedTranslate,
+  notUsedHeading,
   OrgNotUsedResult,
-  orgNotUsedNote,
 } from "@bitwarden/common/vault/keykeeper/last-used";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 
@@ -188,11 +188,13 @@ export function expiringItems(
 }
 
 /**
- * Keykeeper: a client's "Not used in 6 months" in the console's table
- * (DESIGN.md, "Not used in 6 months"): how many of its logins nobody has used
- * in 6 months by its event log, or why it can't tell, with the client's
- * report's own sentence for a tooltip. A dash where the person doesn't see
- * it (they aren't an owner or admin there, or the answer couldn't be had).
+ * Keykeeper: a client's "Not used in 90 days" in the console's table
+ * (DESIGN.md, "Not used in the last 30, 90 or 180 days"): how many of its
+ * logins nobody has used in 90 days by its event log, under the report's rule,
+ * with "Not used since <date> (N days)" for a tooltip while its log starts
+ * later than that. "No event log", "Nothing logged yet", or a dash where the
+ * person doesn't see it (they aren't an owner or admin there, or the answer
+ * couldn't be had).
  */
 export function notUsedCell(
   result: OrgNotUsedResult<unknown> | null | undefined,
@@ -202,14 +204,14 @@ export function notUsedCell(
   if (result == null) {
     return { value: "-", note: null };
   }
-  if (result.state === "ready") {
-    return { value: result.items.length, note: null };
+  if (result.state === "off") {
+    return { value: "No event log", note: null };
   }
-  const value =
-    result.state === "off"
-      ? "No event log"
-      : result.state === "neverReaches"
-        ? "Can't tell"
-        : "Can't tell yet";
-  return { value, note: orgNotUsedNote(result, t, locale) };
+  if (result.state === "empty") {
+    return { value: "Nothing logged yet", note: null };
+  }
+  return {
+    value: result.items.length,
+    note: result.window.kind === "partial" ? notUsedHeading(result.window, t, locale) : null,
+  };
 }

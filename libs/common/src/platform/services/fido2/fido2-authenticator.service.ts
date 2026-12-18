@@ -12,6 +12,7 @@ import { CipherService } from "../../../vault/abstractions/cipher.service";
 import { SyncService } from "../../../vault/abstractions/sync/sync.service.abstraction";
 import { CipherRepromptType } from "../../../vault/enums/cipher-reprompt-type";
 import { CipherType } from "../../../vault/enums/cipher-type";
+import { noteKeykeeperUse } from "../../../vault/keykeeper/last-used-state";
 import { Cipher } from "../../../vault/models/domain/cipher";
 import { CipherView } from "../../../vault/models/view/cipher.view";
 import { Fido2CredentialView } from "../../../vault/models/view/fido2-credential.view";
@@ -30,6 +31,7 @@ import { Fido2UserInterfaceService } from "../../abstractions/fido2/fido2-user-i
 import { LogService } from "../../abstractions/log.service";
 import { SdkLoadService } from "../../abstractions/sdk/sdk-load.service";
 import { Utils } from "../../misc/utils";
+import { StateProvider } from "../../state";
 
 import { CBOR } from "./cbor";
 import { compareCredentialIds, parseCredentialId } from "./credential-id-utils";
@@ -70,6 +72,9 @@ export class Fido2AuthenticatorService<
     // sign-in for a relying party ID (admin-console/keykeeper/passkey-ask-again.ts). Without it,
     // an unlocked vault counts as verified, as upstream has it.
     private askAgain?: (userId: UserId, rpId: string) => Promise<boolean>,
+    // Keykeeper: for the account's last-used days, where a passkey sign-in is a
+    // use of its login (DESIGN.md, "When a login was last used").
+    private keykeeperStateProvider?: StateProvider,
   ) {}
 
   async makeCredential(
@@ -381,6 +386,9 @@ export class Fido2AuthenticatorService<
           privateKey: await getPrivateKeyFromFido2Credential(selectedFido2Credential),
         });
 
+        // Keykeeper: signed, so the sign-in goes ahead: a use of the login.
+        await this.keykeeperNoteUse(selectedCipher);
+
         return {
           authenticatorData,
           selectedCredential: {
@@ -397,6 +405,23 @@ export class Fido2AuthenticatorService<
       }
     } finally {
       userInterfaceSession.close();
+    }
+  }
+
+  /**
+   * Keykeeper: a passkey sign-in is a use of the login that holds the passkey,
+   * as a fill is (DESIGN.md, "When a login was last used"), on this device
+   * only. Noting it never stops the sign-in.
+   */
+  private async keykeeperNoteUse(cipher: CipherView) {
+    if (this.keykeeperStateProvider == null || cipher.type !== CipherType.Login) {
+      return;
+    }
+    try {
+      const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
+      await noteKeykeeperUse(this.keykeeperStateProvider, userId, cipher.id);
+    } catch (error) {
+      this.logService?.warning(`[Fido2Authenticator] The passkey's use wasn't noted: ${error}`);
     }
   }
 

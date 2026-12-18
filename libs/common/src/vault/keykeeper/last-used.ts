@@ -1,10 +1,11 @@
 // Keykeeper: when each login was last used, the account's own record on every
-// device (DESIGN.md, "When a login was last used", and Health's "Not used in
-// 6 months"). One map per account, of each item's id to the last day it was
+// device (DESIGN.md, "When a login was last used", and Health's "Not used
+// in the last 30, 90 or 180 days"). One map per account, of each item's id to the last day it was
 // used, kept on the server encrypted with the account's key, so the server
 // never learns which item was used. Merged across devices by the later day
-// per item. Using a login is filling it, copying its password or its
-// one-time code, or opening its website from it; viewing it isn't.
+// per item. Using a login is filling it, signing in with its passkey, copying
+// its password or its one-time code, or opening its website from it; viewing
+// it isn't.
 //
 // Days are the calendar day of the device that used the login, "YYYY-MM-DD".
 // Everything here works on days as text, so it's the same in every time zone
@@ -24,8 +25,14 @@ export const LAST_USED_PRUNE_AFTER_DAYS = 7;
 /** Up to this many days ago a login says "N days ago"; before that, its month. */
 export const LAST_USED_DAYS_IN_WORDS = 30;
 
-/** "Not used in 6 months" counts calendar months. */
-export const NOT_USED_MONTHS = 6;
+/** The spans the "Not used" report offers, in days. */
+export const NOT_USED_SPANS = [30, 90, 180] as const;
+
+/** One of the spans the "Not used" report offers. */
+export type NotUsedSpan = (typeof NOT_USED_SPANS)[number];
+
+/** The span the report starts on, each time it opens. */
+export const NOT_USED_DEFAULT_SPAN: NotUsedSpan = 90;
 
 /**
  * The document: the day it started counting, and each item's last day. Other
@@ -93,24 +100,6 @@ export function addDays(day: string, n: number): string {
 /** How many days from `from` to `to`. */
 export function daysBetween(from: string, to: string): number {
   return Math.round((utcOf(to) - utcOf(from)) / MS_PER_DAY);
-}
-
-/**
- * The same day `months` calendar months later (or earlier, for a negative
- * number), held to the end of a shorter month: six months before August 31
- * is the end of February.
- */
-export function addMonths(day: string, months: number): string {
-  const [year, month, date] = partsOf(day) ?? [1970, 1, 1];
-  const index = year * 12 + (month - 1) + months;
-  const newYear = Math.floor(index / 12);
-  const newMonth = (index % 12) + 1;
-  return dayFromParts(newYear, newMonth, Math.min(date, daysInMonth(newYear, newMonth)));
-}
-
-/** The day 6 months ago: a login last used before it hasn't been used in 6 months. */
-export function notUsedCutoff(today: string): string {
-  return addMonths(today, -NOT_USED_MONTHS);
 }
 
 /** A document with nothing in it. */
@@ -346,7 +335,7 @@ export function lastUsedWords(
   return monthInWords(day, locale);
 }
 
-/** What the 6-month lists need of an item. */
+/** What the "Not used" lists need of an item. */
 export type LastUsedItem = {
   id: string;
   type: CipherType | number;
@@ -371,81 +360,103 @@ function oldestFirst<T>(a: { day: string | null; item: T }, b: { day: string | n
   return compareText(a.day, b.day);
 }
 
-/** The person's logins not used in 6 months, and how long it has counted. */
+/**
+ * How far back the "Not used" list looks, W: the later of the span's start
+ * (today minus the span, in plain days) and where counting started. "full"
+ * when counting reaches back the whole span; "partial" when it started
+ * since, so the list is what hasn't been used since then.
+ */
+export type NotUsedWindow =
+  | { kind: "full"; span: NotUsedSpan; from: string }
+  | { kind: "partial"; span: NotUsedSpan; from: string; days: number };
+
+/** The window for a span, from where counting started; null before it has. */
+export function notUsedWindow(
+  today: string,
+  span: NotUsedSpan,
+  since: string | null,
+): NotUsedWindow | null {
+  if (since == null) {
+    return null;
+  }
+  const spanStart = addDays(today, -span);
+  return since <= spanStart
+    ? { kind: "full", span, from: spanStart }
+    : { kind: "partial", span, from: since, days: Math.max(0, daysBetween(since, today)) };
+}
+
+/**
+ * The rule, the same in the apps' core: a login is listed when its last use
+ * is before the window's day, or it has none, and it was added on or before
+ * that day. So one added since counting started shows only once it's older
+ * than the span, and a use on the window's day itself counts.
+ */
+function notUsedBy(day: string | null, added: string | null, from: string): boolean {
+  return (day == null || day < from) && added != null && added <= from;
+}
+
+/** The person's logins not used within the span. */
 export type NotUsedResult<T> = {
-  /** The day 6 months ago. */
-  cutoff: string;
-  /** Never used and added before then, first; then the longest since it was used. */
+  /** Null before anything was counted: nothing is listed then. */
+  window: NotUsedWindow | null;
+  /** Never used first; then the longest since it was used. */
   items: { item: T; day: string | null }[];
-  /**
-   * "none": nothing counted yet; "notYet": counting for less than 6 months,
-   * so only what was last used before then is listed; "enough": every login.
-   */
-  counting: "none" | "notYet" | "enough";
-  since: string | null;
-  /** When logins never used since counting started will show, while it's "notYet". */
-  neverUsedFrom: string | null;
 };
 
 /**
- * Health's "Not used in 6 months" for the person, from their own last-used
- * days: a login last used before the day 6 months ago, and, once counting
- * has gone on for 6 months, one never used since that was added before then.
- * Counted as Health counts a person's own logins: outside the trash and the
- * archive, and only items they may edit.
+ * Health's "Not used in the last 30, 90 or 180 days" for the person, from
+ * their own last-used days (`notUsedBy`). Counted as Health counts a
+ * person's own logins: outside the trash and the archive, and only items
+ * they may edit.
  */
-export function notUsedIn6Months<T extends LastUsedItem>(
+export function notUsedWithin<T extends LastUsedItem>(
   items: T[],
   doc: LastUsedDocument | null | undefined,
   today: string,
+  span: NotUsedSpan,
 ): NotUsedResult<T> {
-  const cutoff = notUsedCutoff(today);
-  const since = doc?.since ?? null;
-  const counted = since != null && since <= cutoff;
+  const window = notUsedWindow(today, span, doc?.since ?? null);
+  if (window == null) {
+    return { window, items: [] };
+  }
   const found: { item: T; day: string | null }[] = [];
   for (const item of items) {
     if (!isLogin(item) || item.isDeleted || item.isArchived || item.edit !== true) {
       continue;
     }
     const day = doc?.items[item.id] ?? null;
-    if (day != null) {
-      if (day < cutoff) {
-        found.push({ item, day });
-      }
-      continue;
-    }
-    const added = addedOn(item);
-    if (counted && added != null && added <= cutoff) {
-      found.push({ item, day: null });
+    if (notUsedBy(day, addedOn(item), window.from)) {
+      found.push({ item, day });
     }
   }
-  return {
-    cutoff,
-    items: found.sort(oldestFirst),
-    counting: since == null ? "none" : counted ? "enough" : "notYet",
-    since,
-    neverUsedFrom: since != null && !counted ? addMonths(since, NOT_USED_MONTHS) : null,
-  };
+  return { window, items: found.sort(oldestFirst) };
 }
 
-/** The person's report says how long it has counted, while that's less than 6 months. */
-export function notUsedNote(
-  result: NotUsedResult<unknown>,
+/**
+ * The list's heading: "Not used in the last 90 days" when counting reaches
+ * back the whole span, otherwise "Not used since December 17, 2026 (12
+ * days)", everything not used since counting started.
+ */
+export function notUsedHeading(
+  window: NotUsedWindow,
   t: LastUsedTranslate,
   locale?: string,
-): string | null {
-  switch (result.counting) {
-    case "none":
-      return t("keykeeperNotUsedNotCounting");
-    case "notYet":
-      return t(
-        "keykeeperNotUsedCountingSince",
-        dayInWords(result.since!, locale),
-        dayInWords(result.neverUsedFrom!, locale),
-      );
-    default:
-      return null;
+): string {
+  if (window.kind === "full") {
+    return t("keykeeperNotUsedHeadingFull", String(window.span));
   }
+  const since = dayInWords(window.from, locale);
+  if (window.days === 0) {
+    return t("keykeeperNotUsedHeadingToday", since);
+  }
+  return window.days === 1
+    ? t("keykeeperNotUsedHeadingOneDay", since)
+    : t("keykeeperNotUsedHeadingDays", since, String(window.days));
+}
+
+/** The person's list says why it's empty before anything was counted; null otherwise. */
+export function notUsedNote(result: NotUsedResult<unknown>, t: LastUsedTranslate): string | null {
+  return result.window == null ? t("keykeeperNotUsedNotCounting") : null;
 }
 
 /** The server's answer for an organization (`/keykeeper/organizations/<id>/last-used`). */
@@ -485,45 +496,36 @@ export function orgUses(answer: OrgLastUsedAnswer | null | undefined): Map<strin
   return uses;
 }
 
-/** The organization's logins nobody has used in 6 months, or why it can't tell. */
+/** The organization's logins nobody has used within the span, or why there's no list. */
 export type OrgNotUsedResult<T> =
   | { state: "off" }
-  | { state: "neverReaches"; keptDays: number }
   | { state: "empty" }
-  | { state: "notYet"; since: string; from: string }
   | {
       state: "ready";
-      since: string;
-      cutoff: string;
+      window: NotUsedWindow;
+      /** How many days the server keeps the log, when that's less than the span. */
+      shortRetention: number | null;
       items: { item: T; day: string | null; use: OrgUse | null }[];
     };
 
 /**
- * Health's "Not used in 6 months" for an organization's owners and admins:
- * its logins nobody has used in 6 months by its event log, added more than 6
- * months ago. When the log doesn't reach back 6 months, it says why instead
- * and lists nothing: no event log, a server that keeps it for fewer days,
- * nothing in it yet, or one that starts too recently (and when it can tell).
+ * Health's "Not used in the last 30, 90 or 180 days" for an organization's
+ * owners and admins: its logins outside the trash nobody has used by its
+ * event log (`notUsedBy`), counting from the log's oldest event. With no
+ * event log, or nothing in it, there's no list.
  */
-export function orgNotUsedIn6Months<T extends LastUsedItem>(
+export function orgNotUsedWithin<T extends LastUsedItem>(
   items: T[],
   answer: OrgLastUsedAnswer | null | undefined,
   today: string,
+  span: NotUsedSpan,
 ): OrgNotUsedResult<T> {
   if (answer?.on !== true) {
     return { state: "off" };
   }
-  const cutoff = notUsedCutoff(today);
-  const keptDays = answer.keptDays;
-  if (keptDays != null && keptDays > 0 && keptDays < daysBetween(cutoff, today)) {
-    return { state: "neverReaches", keptDays };
-  }
-  const since = dayOfIso(answer.since);
-  if (since == null) {
+  const window = notUsedWindow(today, span, dayOfIso(answer.since));
+  if (window == null) {
     return { state: "empty" };
-  }
-  if (since > cutoff) {
-    return { state: "notYet", since, from: addMonths(since, NOT_USED_MONTHS) };
   }
   const uses = orgUses(answer);
   const found: { item: T; day: string | null; use: OrgUse | null }[] = [];
@@ -531,39 +533,34 @@ export function orgNotUsedIn6Months<T extends LastUsedItem>(
     if (!isLogin(item) || item.isDeleted) {
       continue;
     }
-    const added = addedOn(item);
-    if (added == null || added > cutoff) {
-      continue;
-    }
     const use = uses.get(item.id) ?? null;
-    if (use == null || use.day < cutoff) {
+    if (notUsedBy(use?.day ?? null, addedOn(item), window.from)) {
       found.push({ item, day: use?.day ?? null, use });
     }
   }
-  return { state: "ready", since, cutoff, items: found.sort(oldestFirst) };
+  const keptDays = answer.keptDays;
+  return {
+    state: "ready",
+    window,
+    shortRetention: keptDays != null && keptDays > 0 && keptDays < span ? keptDays : null,
+    items: found.sort(oldestFirst),
+  };
 }
 
-/** Why the organization's report lists nothing, in words; null when it can tell. */
+/** What the organization's list says besides its heading: no log, an empty one, or a short one. */
 export function orgNotUsedNote(
   result: OrgNotUsedResult<unknown>,
   t: LastUsedTranslate,
-  locale?: string,
 ): string | null {
   switch (result.state) {
     case "off":
       return t("keykeeperNotUsedNoLog");
-    case "neverReaches":
-      return t("keykeeperNotUsedLogKeptDays", String(result.keptDays));
     case "empty":
       return t("keykeeperNotUsedLogEmpty");
-    case "notYet":
-      return t(
-        "keykeeperNotUsedLogStartsLater",
-        dayInWords(result.since, locale),
-        dayInWords(result.from, locale),
-      );
     default:
-      return null;
+      return result.shortRetention == null
+        ? null
+        : t("keykeeperNotUsedLogKeptDays", String(result.shortRetention));
   }
 }
 

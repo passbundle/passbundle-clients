@@ -96,8 +96,9 @@ export const organizationReportingRoutes: Routes = [
               titleId: "keykeeperExpiringItemsReport",
             },
           },
-          // Keykeeper: logins nobody has used in 6 months, by the event log,
-          // for owners and admins (DESIGN.md, "Not used in 6 months").
+          // Keykeeper: logins nobody has used in the last 30, 90 or 180 days, by
+          // the event log, for owners and admins (DESIGN.md, "When a login was
+          // last used").
           {
             path: "not-used-report",
             component: KeykeeperOrgNotUsedReportComponent,

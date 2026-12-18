@@ -35,7 +35,7 @@ import {
   dayOf,
   OrgLastUsedAnswer,
   OrgNotUsedResult,
-  orgNotUsedIn6Months,
+  orgNotUsedWithin,
 } from "@bitwarden/common/vault/keykeeper/last-used";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { DialogService, ToastService, TooltipDirective } from "@bitwarden/components";
@@ -307,9 +307,9 @@ const CLIENT_FEATURES = {
                   <th bitCell [title]="exposedTitle">Exposed</th>
                   <th
                     bitCell
-                    title="Logins nobody in the client has used in 6 months, by its event log"
+                    title="Logins nobody in the client has used in 90 days, by its event log"
                   >
-                    Not used in 6 months
+                    Not used in 90 days
                   </th>
                   <th bitCell><span class="tw-sr-only">Actions</span></th>
                 </tr>
@@ -415,7 +415,7 @@ const CLIENT_FEATURES = {
                         "
                       />
                     </td>
-                    <!-- Keykeeper: its logins nobody has used in 6 months (DESIGN.md, "Not used in 6 months"). -->
+                    <!-- Keykeeper: its logins nobody has used in 90 days (DESIGN.md, "Not used in the last 30, 90 or 180 days"). -->
                     @let notUsed = notUsedOf(client);
                     <td bitCell data-testid="msp-client-not-used" [attr.title]="notUsed.note">
                       {{ notUsed.value }}
@@ -1207,9 +1207,9 @@ export class KeykeeperMspComponent implements OnInit {
   /** Expired and soon-expiring items across the clients, from the same items. */
   protected readonly expiring = signal<ExpiringItem[] | null>(null);
   /**
-   * Keykeeper: each client's logins nobody has used in 6 months, by its event
+   * Keykeeper: each client's logins nobody has used in 90 days, by its event
    * log, for the clients the person is an owner or admin of (DESIGN.md, "Not
-   * used in 6 months"); null while it's worked out.
+   * used in the last 30, 90 or 180 days"); null while it's worked out.
    */
   protected readonly notUsed = signal<Map<string, OrgNotUsedResult<CipherView>> | null>(null);
   private readonly notUsedI18n = inject(I18nService);
@@ -1981,7 +1981,7 @@ export class KeykeeperMspComponent implements OnInit {
   }
 
   /**
-   * Keykeeper: each client's logins nobody has used in 6 months, from its own
+   * Keykeeper: each client's logins nobody has used in 90 days, from its own
    * event log (the server answers its owners and admins only) and the
    * client's items the person's vault holds, as the other counts are.
    */
@@ -2002,10 +2002,11 @@ export class KeykeeperMspComponent implements OnInit {
             )) as OrgLastUsedAnswer | null;
             results.set(
               client.id,
-              orgNotUsedIn6Months(
+              orgNotUsedWithin(
                 ciphers.filter((c) => c.organizationId === client.id),
                 answer,
                 today,
+                90,
               ),
             );
           } catch {
@@ -2018,12 +2019,12 @@ export class KeykeeperMspComponent implements OnInit {
     }
   }
 
-  /** Whether the person sees a client's "Not used in 6 months": its owners and admins who see its items. */
+  /** Whether the person sees a client's "Not used in 90 days": its owners and admins who see its items. */
   private readsNotUsed(client: MspClient): boolean {
     return this.seesItems(client) && (client.you?.type ?? 2) <= 1;
   }
 
-  /** A client's "Not used in 6 months" for the table. */
+  /** A client's "Not used in 90 days" for the table. */
   protected notUsedOf(client: MspClient): { value: number | string; note: string | null } {
     if (!this.readsNotUsed(client)) {
       return { value: "-", note: null };

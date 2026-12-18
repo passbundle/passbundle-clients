@@ -3062,19 +3062,16 @@
     "message": "This organization has no event log"
   },
   "keykeeperNotUsedReport": {
-    "message": "Not used in 6 months"
+    "message": "Not used in the last 30, 90 or 180 days"
   },
   "keykeeperNotUsedReportDesc": {
-    "message": "Logins you haven't used in 6 months. Using a login means filling it, copying its password or code, or opening its website from it. Remove the ones you no longer need, or change their passwords."
+    "message": "Logins you haven't used in the time you pick. Using a login means filling it, signing in with its passkey, copying its password or code, or opening its website from it."
   },
   "keykeeperNotUsedReportOrgDesc": {
-    "message": "The organization's logins nobody has used in 6 months, by its event log: nobody filled one, copied its password, or viewed it. Each could be removed, or have its password changed."
+    "message": "The organization's logins nobody has used in the time you pick, by its event log: nobody filled one, copied its password, or viewed it."
   },
   "keykeeperNotUsedNone": {
-    "message": "No logins found that haven't been used in 6 months."
-  },
-  "keykeeperNotUsedFound": {
-    "message": "Logins not used in 6 months"
+    "message": "Every login has been used in that time."
   },
   "keykeeperNotUsedFoundDesc": {
     "message": "Remove the ones that aren't needed anymore, or change their passwords."
@@ -3082,46 +3079,20 @@
   "keykeeperNotUsedNotCounting": {
     "message": "Nothing has been counted yet. Counting starts when this vault next syncs."
   },
-  "keykeeperNotUsedCountingSince": {
-    "message": "Counting started on $SINCE$. Logins never used since then show here from $FROM$; until then, only logins last used more than 6 months ago do.",
-    "placeholders": {
-      "since": {
-        "content": "$1",
-        "example": "December 17, 2026"
-      },
-      "from": {
-        "content": "$2",
-        "example": "June 17, 2027"
-      }
-    }
-  },
-  "keykeeperNotUsedLogStartsLater": {
-    "message": "The event log starts on $SINCE$, so it can't tell yet which logins nobody has used in 6 months. It can from $FROM$.",
-    "placeholders": {
-      "since": {
-        "content": "$1",
-        "example": "March 3, 2026"
-      },
-      "from": {
-        "content": "$2",
-        "example": "September 3, 2026"
-      }
-    }
-  },
   "keykeeperNotUsedLogEmpty": {
-    "message": "The event log has nothing in it yet, so it can't tell yet which logins nobody has used in 6 months."
+    "message": "The event log has nothing in it yet."
   },
   "keykeeperNotUsedLogKeptDays": {
-    "message": "This server keeps the event log for $DAYS$ days, so it can't tell which logins nobody has used in 6 months.",
+    "message": "This server keeps the event log for $DAYS$ days.",
     "placeholders": {
       "days": {
         "content": "$1",
-        "example": "90"
+        "example": "30"
       }
     }
   },
   "keykeeperNotUsedNoLog": {
-    "message": "This organization has no event log, so it can't tell which logins nobody has used."
+    "message": "This organization has no event log."
   },
   "keykeeperNotUsedWhere": {
     "message": "Where"
@@ -3156,6 +3127,58 @@
       "count": {
         "content": "$1",
         "example": "4"
+      }
+    }
+  },
+  "keykeeperNotUsedHeadingFull": {
+    "message": "Not used in the last $DAYS$ days",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "90"
+      }
+    }
+  },
+  "keykeeperNotUsedHeadingDays": {
+    "message": "Not used since $DATE$ ($DAYS$ days)",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 17, 2026"
+      },
+      "days": {
+        "content": "$2",
+        "example": "12"
+      }
+    }
+  },
+  "keykeeperNotUsedHeadingOneDay": {
+    "message": "Not used since $DATE$ (1 day)",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 17, 2026"
+      }
+    }
+  },
+  "keykeeperNotUsedHeadingToday": {
+    "message": "Not used since $DATE$ (today)",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 17, 2026"
+      }
+    }
+  },
+  "keykeeperNotUsedSpanLabel": {
+    "message": "Not used in the last"
+  },
+  "keykeeperNotUsedSpanDays": {
+    "message": "$DAYS$ days",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "90"
       }
     }
   }

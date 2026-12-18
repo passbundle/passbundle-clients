@@ -93,7 +93,8 @@ export const reports: Record<ReportType, ReportWithoutVariant> = {
     route: "member-health-report",
     icon: UserLockIcon,
   },
-  // Keykeeper: logins not used in 6 months (DESIGN.md, "Not used in 6 months").
+  // Keykeeper: logins not used in the last 30, 90 or 180 days (DESIGN.md, "When a
+  // login was last used").
   [ReportType.KeykeeperNotUsed]: {
     title: "keykeeperNotUsedReport",
     description: "keykeeperNotUsedReportDesc",

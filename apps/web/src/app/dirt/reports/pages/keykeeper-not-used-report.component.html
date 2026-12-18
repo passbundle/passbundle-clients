@@ -16,7 +16,21 @@
       <span class="tw-sr-only">{{ "loading" | i18n }}</span>
     </div>
   } @else {
+    <!-- Keykeeper: the span is picked here each time, 90 days to start with. -->
+    <bit-toggle-group
+      [selected]="span"
+      (selectedChange)="chooseSpan($event)"
+      [label]="'keykeeperNotUsedSpanLabel' | i18n"
+      data-testid="keykeeper-not-used-span"
+    >
+      @for (choice of spans; track choice) {
+        <bit-toggle [value]="choice">{{ "keykeeperNotUsedSpanDays" | i18n: choice }}</bit-toggle>
+      }
+    </bit-toggle-group>
     <div class="tw-mt-4">
+      @if (heading) {
+        <h2 bitTypography="h4" data-testid="keykeeper-not-used-heading">{{ heading }}</h2>
+      }
       @if (note) {
         <bit-callout type="info" [title]="null" data-testid="keykeeper-not-used-note">
           {{ note }}
@@ -29,9 +43,7 @@
           </bit-callout>
         }
       } @else {
-        <bit-callout type="warning" title="{{ 'keykeeperNotUsedFound' | i18n }}">
-          {{ "keykeeperNotUsedFoundDesc" | i18n }}
-        </bit-callout>
+        <p>{{ "keykeeperNotUsedFoundDesc" | i18n }}</p>
         <bit-table-scroll [dataSource]="dataSource" [rowSize]="75" layout="fixed">
           <ng-container header>
             <th bitCell class="tw-w-12"></th>

@@ -14,9 +14,11 @@ import { SyncService } from "@bitwarden/common/vault/abstractions/sync/sync.serv
 import {
   dayOf,
   lastUsedByAnyoneWords,
+  LastUsedMember,
+  notUsedHeading,
   OrgLastUsedAnswer,
-  orgNotUsedIn6Months,
   orgNotUsedNote,
+  orgNotUsedWithin,
 } from "@bitwarden/common/vault/keykeeper/last-used";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { DialogService } from "@bitwarden/components";
@@ -40,12 +42,13 @@ import { AdminConsoleCipherFormConfigService } from "../../../../vault/org-vault
 import { KeykeeperNotUsedReportComponent as BaseNotUsedReportComponent } from "../keykeeper-not-used-report.component";
 
 /**
- * Keykeeper: an organization's "Not used in 6 months", in its admin console's
- * Reports, for its owners and admins (DESIGN.md, "Not used in 6 months"): its
- * logins nobody has used in 6 months by its event log, added more than 6
- * months ago, each with its shared folders and who can reach it, as
- * candidates to remove or change. When the event log doesn't reach back 6
- * months, it says so and lists nothing.
+ * Keykeeper: an organization's "Not used in the last 30, 90 or 180 days", in
+ * its admin console's Reports, for its owners and admins (DESIGN.md, "When a
+ * login was last used"): its logins nobody has used within the span by its
+ * event log, each with its shared folders and who can reach it, as
+ * candidates to remove or change. While the log starts more recently than
+ * the span, it's everything nobody has used since the log starts. With no
+ * event log, or nothing in it, it says so and lists nothing.
  */
 // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection
 @Component({
@@ -71,6 +74,10 @@ export class KeykeeperOrgNotUsedReportComponent
   private readonly accessReviewService = inject(KeykeeperAccessReviewService);
   /** The organization's items, shared folders, and who reaches them, from the last load. */
   private access: LoadedAccess | null = null;
+  /** The organization's items, its event log's answer, and its members, from the last load. */
+  private orgItems: CipherView[] = [];
+  private orgAnswer: OrgLastUsedAnswer | null = null;
+  private orgMembers: LastUsedMember[] = [];
 
   constructor(
     cipherService: CipherService,
@@ -135,11 +142,14 @@ export class KeykeeperOrgNotUsedReportComponent
   async setCiphers() {
     const organization = this.organization;
     if (organization == null) {
-      this.filterCiphersByOrg([]);
+      this.orgItems = [];
+      this.orgAnswer = null;
+      this.orgMembers = [];
+      this.showSpan();
       return;
     }
-    const ciphers = await this.getAllCiphers();
-    const [answer, members] = await Promise.all([
+    const [items, answer, members] = await Promise.all([
+      this.getAllCiphers(),
       this.apiService.send(
         "GET",
         `/keykeeper/organizations/${encodeURIComponent(organization.id)}/last-used`,
@@ -149,16 +159,32 @@ export class KeykeeperOrgNotUsedReportComponent
       ) as Promise<OrgLastUsedAnswer | null>,
       this.organizationUserApiService.getAllMiniUserDetails(organization.id),
     ]);
+    this.orgItems = items;
+    this.orgAnswer = answer;
+    this.orgMembers = members?.data ?? [];
+    this.showSpan();
+  }
+
+  /** The list for the span picked, from the organization's event log. */
+  protected showSpan() {
     const today = dayOf(new Date());
-    const result = orgNotUsedIn6Months(ciphers, answer, today);
-    this.note = orgNotUsedNote(result, this.t, this.locale);
+    const result = orgNotUsedWithin(this.orgItems, this.orgAnswer, today, this.span);
+    this.heading =
+      result.state === "ready" ? notUsedHeading(result.window, this.t, this.locale) : null;
+    this.note = orgNotUsedNote(result, this.t);
     this.cantTell = result.state !== "ready";
     const found = result.state === "ready" ? result.items.map(({ item }) => item) : [];
     this.lastUsed = new Map(
       found.map((item): [string, string] => [
         item.id,
-        lastUsedByAnyoneWords(answer, item.id, members?.data ?? [], today, this.t, this.locale) ??
-          "",
+        lastUsedByAnyoneWords(
+          this.orgAnswer,
+          item.id,
+          this.orgMembers,
+          today,
+          this.t,
+          this.locale,
+        ) ?? "",
       ]),
     );
     this.folders = new Map<string, string>();

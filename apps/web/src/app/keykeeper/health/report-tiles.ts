@@ -66,7 +66,7 @@ export const KEYKEEPER_REPORT_TILES: Readonly<Record<string, KeykeeperCategoryLo
     glyph:
       "M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M2.5 20c.8-3.4 2.8-5 5.5-5 1.4 0 2.6.4 3.5 1.2 M17 11l4 1.5v3c0 2.3-1.7 4-4 4.5-2.3-.5-4-2.2-4-4.5v-3Z",
   },
-  // Amethyst: an hourglass, for logins not used in 6 months.
+  // Amethyst: an hourglass, for logins not used lately.
   "not-used-report": {
     light: "#6B30B8",
     dark: "#C6A3FF",

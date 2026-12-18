@@ -10,9 +10,14 @@ import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.servi
 import { SyncService } from "@bitwarden/common/vault/abstractions/sync/sync.service.abstraction";
 import {
   dayOf,
+  LastUsedDocument,
   lastUsedWords,
-  notUsedIn6Months,
+  NOT_USED_DEFAULT_SPAN,
+  NOT_USED_SPANS,
+  notUsedHeading,
   notUsedNote,
+  NotUsedSpan,
+  notUsedWithin,
 } from "@bitwarden/common/vault/keykeeper/last-used";
 import { keykeeperLastUsed$ } from "@bitwarden/common/vault/keykeeper/last-used-state";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
@@ -25,11 +30,12 @@ import { AdminConsoleCipherFormConfigService } from "../../../vault/org-vault/se
 import { CipherReportComponent } from "./cipher-report.component";
 
 /**
- * Keykeeper: Health's "Not used in 6 months" for the person (DESIGN.md, "Not
- * used in 6 months", "When a login was last used"): their logins not filled,
- * nor their password or code copied, nor their website opened, in 6 months,
- * from the account's own last-used days, never used first. Until it has
- * counted for 6 months it says so, and lists only what was last used before.
+ * Keykeeper: Health's "Not used in the last 30, 90 or 180 days" for the
+ * person (DESIGN.md, "When a login was last used"): their logins not filled,
+ * nor their password or code copied, nor their website opened, within the
+ * span picked (90 days each time it opens), from the account's own last-used
+ * days, never used first. While counting started more recently than that,
+ * it's everything not used since counting started, and the heading says so.
  */
 // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection
 @Component({
@@ -40,15 +46,23 @@ import { CipherReportComponent } from "./cipher-report.component";
 export class KeykeeperNotUsedReportComponent extends CipherReportComponent implements OnInit {
   protected readonly stateProvider = inject(StateProvider);
 
-  /** Why the list may leave some out, or that it can't tell; null when it can. */
+  /** The spans to pick from, and the one picked: 90 days each time the report opens. */
+  protected readonly spans = NOT_USED_SPANS;
+  protected span: NotUsedSpan = NOT_USED_DEFAULT_SPAN;
+  /** "Not used in the last 90 days", or "Not used since <day> (N days)"; null with no list. */
+  protected heading: string | null = null;
+  /** Why there's no list, or (an organization's) that its log is kept for fewer days; null otherwise. */
   protected note: string | null = null;
-  /** An organization's report that can't tell lists nothing, and says why instead of "Good news". */
+  /** With no list, the report says why instead of "Good news". */
   protected cantTell = false;
   /** Each listed login's "Last used" (or "Last used by anyone"), by item id. */
   protected lastUsed = new Map<string, string>();
   /** An organization's report: each login's shared folders, and who can reach it. */
   protected folders = new Map<string, string>();
   protected reach = new Map<string, string>();
+  /** The person's logins and last-used days, as the report last loaded them. */
+  private loaded: CipherView[] = [];
+  private days: LastUsedDocument | null = null;
 
   constructor(
     protected cipherService: CipherService,
@@ -89,10 +103,28 @@ export class KeykeeperNotUsedReportComponent extends CipherReportComponent imple
 
   async setCiphers() {
     const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
-    const days = await firstValueFrom(keykeeperLastUsed$(this.stateProvider, userId));
+    this.days = await firstValueFrom(keykeeperLastUsed$(this.stateProvider, userId));
+    this.loaded = await this.getAllCiphers();
+    this.showSpan();
+  }
+
+  /** Lists the logins for another span, without loading anything again. */
+  protected chooseSpan(span: NotUsedSpan | null | undefined) {
+    if (span == null || span === this.span) {
+      return;
+    }
+    this.span = span;
+    this.showSpan();
+  }
+
+  /** The list for the span picked. */
+  protected showSpan() {
     const today = dayOf(new Date());
-    const result = notUsedIn6Months(await this.getAllCiphers(), days, today);
-    this.note = notUsedNote(result, this.t, this.locale);
+    const result = notUsedWithin(this.loaded, this.days, today, this.span);
+    this.heading =
+      result.window == null ? null : notUsedHeading(result.window, this.t, this.locale);
+    this.note = notUsedNote(result, this.t);
+    this.cantTell = result.window == null;
     this.lastUsed = new Map(
       result.items.map(({ item, day }): [string, string] => [
         item.id,

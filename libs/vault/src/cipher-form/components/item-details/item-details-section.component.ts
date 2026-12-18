@@ -344,7 +344,16 @@ export class ItemDetailsSectionComponent implements OnInit {
           c.type !== CollectionTypes.DefaultUserCollection &&
           (held.has(c.id) || this.config.admin || c.assigned),
       );
-      if (shared.length === 0) {
+      // Keykeeper: the person's own folder there first: a default user collection the server
+      // sends without its member's email, which it does only to the member (DESIGN.md, "Work and
+      // personal"). Someone else's own folder stays out, unless the item is in it already.
+      const own = this.collections.filter(
+        (c) =>
+          c.organizationId === org.id &&
+          c.type === CollectionTypes.DefaultUserCollection &&
+          (held.has(c.id) || (!c.defaultUserCollectionEmail && c.assigned)),
+      );
+      if (shared.length === 0 && own.length === 0) {
         continue;
       }
       options.push({
@@ -353,6 +362,15 @@ export class ItemDetailsSectionComponent implements OnInit {
         icon: "bwi-business",
         heading: true,
       });
+      for (const c of own) {
+        const locked = !held.has(c.id) && !gridOf(c).create;
+        options.push({
+          value: `org:${org.id}:${c.id}`,
+          label: c.name,
+          icon: locked ? "bwi-lock" : "bwi-user",
+          locked,
+        });
+      }
       for (const c of shared.sort(Utils.getSortFunction(this.i18nService, "name"))) {
         const locked = !held.has(c.id) && !this.config.admin && !gridOf(c).create;
         options.push({

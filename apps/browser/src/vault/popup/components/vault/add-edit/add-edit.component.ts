@@ -16,12 +16,12 @@ import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { CipherId, CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { CipherArchiveService } from "@bitwarden/common/vault/abstractions/cipher-archive.service";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { PremiumUpgradePromptService } from "@bitwarden/common/vault/abstractions/premium-upgrade-prompt.service";
 import { CipherType, toCipherType } from "@bitwarden/common/vault/enums";
+import { loginNameForSite } from "@bitwarden/common/vault/keykeeper/unfinished-signup";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { CipherAuthorizationService } from "@bitwarden/common/vault/services/cipher-authorization.service";
 import { AddEditCipherInfo } from "@bitwarden/common/vault/types/add-edit-cipher-info";
@@ -567,9 +567,14 @@ export class AddEditComponent implements OnInit, OnDestroy {
 
     if (params.prefillNameAndURIFromTab) {
       const tab = await BrowserApi.getTabFromCurrentWindow();
-
-      initialValues.loginUri = tab.url;
-      initialValues.name = Utils.getHostname(tab.url);
+      // Keykeeper: only a website's page, and named as the save prompt names a
+      // login, without "www." (DESIGN.md, "Saving"). The editor's generator
+      // then follows that site's password rules.
+      const name = loginNameForSite(tab?.url);
+      if (name != null) {
+        initialValues.loginUri = tab.url;
+        initialValues.name = name;
+      }
     }
 
     return initialValues;

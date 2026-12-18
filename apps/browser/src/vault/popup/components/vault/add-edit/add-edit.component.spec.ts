@@ -354,6 +354,45 @@ describe("AddEditComponent", () => {
     }));
   });
 
+  // Keykeeper: a login added by hand on a site starts with the site's page as
+  // its website and the name the save prompt gives it (DESIGN.md, "Saving").
+  describe("Keykeeper: a new login from the site in front", () => {
+    let tab: jest.SpyInstance | undefined;
+    const onPage = (url: string) => {
+      tab = jest
+        .spyOn(BrowserApi, "getTabFromCurrentWindow")
+        .mockResolvedValue({ url } as chrome.tabs.Tab);
+    };
+
+    afterEach(() => {
+      tab?.mockRestore();
+    });
+
+    it("starts with the page's address and the site's host, without www", fakeAsync(() => {
+      onPage("https://www.harbor-shop.test/join?step=1");
+      queryParams$.next({ type: CipherType.Login.toString(), prefillNameAndURIFromTab: "true" });
+
+      tick();
+
+      expect(component.config.initialValues).toEqual(
+        expect.objectContaining({
+          loginUri: "https://www.harbor-shop.test/join?step=1",
+          name: "harbor-shop.test",
+        }),
+      );
+    }));
+
+    it("starts empty on a page that isn't a website's", fakeAsync(() => {
+      onPage("chrome://newtab/");
+      queryParams$.next({ type: CipherType.Login.toString(), prefillNameAndURIFromTab: "true" });
+
+      tick();
+
+      expect(component.config.initialValues?.loginUri).toBeUndefined();
+      expect(component.config.initialValues?.name).toBeUndefined();
+    }));
+  });
+
   describe("onCipherSaved", () => {
     it("disables warning when in popout", async () => {
       jest.spyOn(BrowserPopupUtils, "inPopout").mockReturnValueOnce(true);

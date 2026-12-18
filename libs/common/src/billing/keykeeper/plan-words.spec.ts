@@ -39,6 +39,8 @@ function plan(fields: Partial<KeykeeperPlanEnforced>): KeykeeperPlanEnforced {
     coveredBy: null,
     canManage: true,
     canPay: false,
+    ownersOnlyFrom: null,
+    sharedItemsOpen: true,
     ...fields,
   };
 }
@@ -225,6 +227,54 @@ describe("the Plan page in words", () => {
         "Your clients' plan has ended, so nothing new can be added to them. Everything in them can still be opened, changed, exported, and deleted.",
       );
     });
+  });
+});
+
+describe("the Plan page once a plan has ended, where the server says when only its owners can open its shared items", () => {
+  const NOW = new Date("2026-12-08T12:00:00Z");
+  const at = (whose: PlanWhose, p: KeykeeperPlanEnforced) =>
+    planPageWords(p, whose, translate, date, false, NOW).note;
+  const before = plan({ state: "ended", storageGb: 0, ownersOnlyFrom: DEC_15 });
+  const after = plan({ state: "ended", storageGb: 0, ownersOnlyFrom: NOV_29 });
+
+  it("an organization: from the date, and then that only its owners can", () => {
+    expect(at(acme, before)).toBe(
+      "This organization's plan has ended, so nothing new can be added. From December 15, 2026, only its owners can open its shared items until it's paid for. Nothing is deleted, and its owners can always export it.",
+    );
+    expect(at(acme, after)).toBe(
+      "This organization's plan has ended, so only its owners can open its shared items until it's paid for. Nothing is deleted, and its owners can always export it.",
+    );
+  });
+
+  it("an MSP's client: its own owners, until the MSP pays", () => {
+    const covered = { plan: "msp" as const, coveredBy: { id: "msp-1", name: "Contoso IT" } };
+    expect(at(acme, plan({ ...before, ...covered }))).toBe(
+      "The plan that covers this organization has ended, so nothing new can be added. From December 15, 2026, only its own owners can open its shared items until Contoso IT pays. Nothing is deleted, and its own owners can always export it.",
+    );
+    expect(at(acme, plan({ ...after, ...covered }))).toBe(
+      "The plan that covers this organization has ended, so only its own owners can open its shared items until Contoso IT pays. Nothing is deleted, and its own owners can always export it.",
+    );
+  });
+
+  it("an MSP's pool: each client's own owners, and not its staff", () => {
+    expect(at(contoso, plan({ ...before, plan: "msp", storageGb: null }))).toBe(
+      "Your clients' plan has ended, so nothing new can be added to them. From December 15, 2026, only each client's own owners can open its shared items, and your staff can't, until you pay. Nothing is deleted.",
+    );
+    expect(at(contoso, plan({ ...after, plan: "msp", storageGb: null }))).toBe(
+      "Your clients' plan has ended, so only each client's own owners can open its shared items until you pay. Your staff can't. Nothing is deleted.",
+    );
+  });
+
+  it("the server's date read from keykeeperPlan", () => {
+    const read = keykeeperPlanFrom({
+      enforced: true,
+      plan: "business",
+      state: "ended",
+      ownersOnlyFrom: NOV_29,
+    });
+    expect(read.enforced && at(acme, read)).toBe(
+      "This organization's plan has ended, so only its owners can open its shared items until it's paid for. Nothing is deleted, and its owners can always export it.",
+    );
   });
 });
 

@@ -50,6 +50,8 @@ function plan(fields: Partial<KeykeeperPlanEnforced>): KeykeeperPlanEnforced {
     coveredBy: null,
     canManage: true,
     canPay: false,
+    ownersOnlyFrom: null,
+    sharedItemsOpen: true,
     ...fields,
   };
 }

@@ -3467,4 +3467,103 @@ describe("AutofillOverlayContentService", () => {
       expect(month.addEventListener).not.toHaveBeenCalledWith(EVENTS.BLUR, expect.any(Function));
     });
   });
+
+  // Keykeeper: what the save prompt offers, from what the person typed and
+  // what they didn't (DESIGN.md, "Saving").
+  describe("Keykeeper: what the save prompt offers", () => {
+    const field = (opid: string, label: string, custom: Partial<AutofillField> = {}) =>
+      createAutofillFieldMock({
+        opid,
+        htmlID: opid,
+        htmlName: opid,
+        htmlClass: "",
+        title: "",
+        "label-tag": label,
+        "label-aria": "",
+        "label-left": "",
+        "label-right": "",
+        "label-top": "",
+        placeholder: "",
+        autoCompleteType: "",
+        ...custom,
+      });
+    const element = (id: string) => {
+      const el = document.getElementById(id) as ElementWithOpId<FillableFormFieldElement>;
+      el.opid = `op-${id}`;
+      return el;
+    };
+    const type = (el: FillableFormFieldElement, value: string) => {
+      el.value = value;
+      el.dispatchEvent(new Event("input"));
+    };
+    const setUp = async (fields: Record<string, AutofillField>, forms: string[]) => {
+      const pageDetails = mock<AutofillPageDetails>({
+        forms: Object.fromEntries(forms.map((form) => [form, mock<AutofillForm>()])),
+        fields: Object.values(fields),
+      });
+      for (const [id, data] of Object.entries(fields)) {
+        await autofillOverlayContentService.setupOverlayListeners(element(id), data, pageDetails);
+      }
+    };
+
+    beforeEach(() => {
+      autofillInit.startMonitoring();
+    });
+
+    it("offers the username a sign-up asks for, never the email address or its confirmation typed after it", async () => {
+      document.body.innerHTML = `
+      <form id="signup">
+        <input type="text" id="username" />
+        <input type="email" id="email" />
+        <input type="email" id="confirm-email" />
+        <input type="password" id="password" />
+        <input type="password" id="confirm-password" />
+      </form>
+      `;
+      const inForm = { form: "signup" };
+      await setUp(
+        {
+          username: field("username", "Username", {
+            ...inForm,
+            elementNumber: 0,
+            autoCompleteType: "username",
+          }),
+          email: field("email", "Email", {
+            ...inForm,
+            elementNumber: 1,
+            type: "email",
+            autoCompleteType: "email",
+          }),
+          "confirm-email": field("confirm-email", "Confirm email", {
+            ...inForm,
+            elementNumber: 2,
+            type: "email",
+          }),
+          password: field("password", "Password", {
+            ...inForm,
+            elementNumber: 3,
+            type: "password",
+            autoCompleteType: "new-password",
+          }),
+          "confirm-password": field("confirm-password", "Confirm password", {
+            ...inForm,
+            elementNumber: 4,
+            type: "password",
+            autoCompleteType: "new-password",
+          }),
+        },
+        ["signup"],
+      );
+
+      type(element("username"), "lark-lantern");
+      type(element("email"), "lark@lantern-forum.test");
+      type(element("confirm-email"), "lark@lantern-forum.test");
+      type(element("password"), "lantern-new-1");
+      type(element("confirm-password"), "lantern-new-1");
+
+      expect(autofillOverlayContentService["getFormFieldData"]()).toEqual(
+        expect.objectContaining({ username: "lark-lantern", newPassword: "lantern-new-1" }),
+      );
+    });
+  });
 });

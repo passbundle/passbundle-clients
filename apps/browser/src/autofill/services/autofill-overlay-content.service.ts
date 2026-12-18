@@ -31,6 +31,7 @@ import {
 } from "../enums/autofill-overlay.enum";
 import { isStreetTextArea } from "../keykeeper/address-fields";
 import { isOneTimeCodeField } from "../keykeeper/one-time-code-fields";
+import { takesUsername, usernameRank, UsernameSource } from "../keykeeper/save-username";
 import AutofillField from "../models/autofill-field";
 import AutofillPageDetails from "../models/autofill-page-details";
 import { AutofillInlineMenuContentService } from "../overlay/inline-menu/abstractions/autofill-inline-menu-content.service";
@@ -86,6 +87,8 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   private fieldsWithSubmitElements: WeakMap<FillableFormFieldElement, HTMLElement> = new WeakMap();
   private ignoredFieldTypes: Set<string> = new Set(AutoFillConstants.ExcludedInlineMenuTypes);
   private userFilledFields: Record<string, FillableFormFieldElement> | null = {};
+  /** Keykeeper: the field the username to save came from (keykeeper/save-username.ts). */
+  private keykeeperUsernameSource: UsernameSource | null = null;
   private focusableElements: FocusableElement[] = [];
   private mostRecentlyFocusedField: ElementWithOpId<FormFieldElement> | null = null;
   private focusedFieldData: FocusedFieldData | null = null;
@@ -315,6 +318,7 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       return;
     }
     this.userFilledFields = {};
+    this.keykeeperUsernameSource = null;
   }
 
   /**
@@ -1013,6 +1017,23 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     ];
     if (!this.userFilledFields) {
       return;
+    }
+    // Keykeeper: a later email, phone, or confirmation field never takes the
+    // place of a username the page marks or names as one (keykeeper/save-username.ts).
+    const asUsername =
+      autofillFieldData.fieldQualifier === AutofillFieldQualifier.username ||
+      identityLoginFields.includes(autofillFieldData.fieldQualifier);
+    if (asUsername) {
+      if (!takesUsername(this.keykeeperUsernameSource, formFieldElement, autofillFieldData)) {
+        if (autofillFieldData.fieldQualifier !== AutofillFieldQualifier.username) {
+          this.userFilledFields[autofillFieldData.fieldQualifier] = clonedNode;
+        }
+        return;
+      }
+      this.keykeeperUsernameSource = {
+        element: formFieldElement,
+        rank: usernameRank(autofillFieldData),
+      };
     }
     if (identityLoginFields.includes(autofillFieldData.fieldQualifier)) {
       this.userFilledFields[AutofillFieldQualifier.username] = clonedNode;

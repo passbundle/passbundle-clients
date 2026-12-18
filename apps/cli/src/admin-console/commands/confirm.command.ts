@@ -13,9 +13,9 @@ import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.servic
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { OrganizationId } from "@bitwarden/common/types/guid";
 import { OrgKey } from "@bitwarden/common/types/key";
-import { KeyService } from "@bitwarden/key-management";
+import { KeyService, wrapOrganizationKey } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
-import { EncryptService } from "@bitwarden/legacy-crypto";
+import { EncryptedString, EncryptService } from "@bitwarden/legacy-crypto";
 import { EncString } from "@bitwarden/sdk-internal";
 
 import { Response } from "../../models/response";
@@ -76,11 +76,15 @@ export class ConfirmCommand {
 
       this.validateOrganizationUserStatus(orgUser);
 
+      // Keykeeper: the organization's key as a quantum-safe wrap to the
+      // member's hybrid key, naming the organization and the member (DESIGN.md,
+      // "Quantum-safe encryption"); someone without one isn't confirmed.
       const publicKeyResponse = await this.apiService.getUserPublicKey(orgUser.userId);
-      const publicKey = Utils.fromB64ToArray(publicKeyResponse.publicKey);
-      const key = await this.encryptService.encapsulateKeyUnsigned(orgKey, publicKey);
       const req = new OrganizationUserConfirmRequest();
-      req.key = key.encryptedString;
+      req.key = (await wrapOrganizationKey(orgKey, options.organizationId, {
+        userId: orgUser.userId,
+        keykeeperKemPublicKey: publicKeyResponse.keykeeperKemPublicKey,
+      })) as EncryptedString;
       req.defaultUserCollectionName = await this.getEncryptedDefaultUserCollectionName(orgKey);
       await this.organizationUserApiService.postOrganizationUserConfirm(
         options.organizationId,

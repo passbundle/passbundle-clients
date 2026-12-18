@@ -34,6 +34,10 @@ export class IdentityTokenResponse extends BaseResponse {
 
   // TODO: https://bitwarden.atlassian.net/browse/PM-30124 - Rename to just accountKeys
   accountKeysResponseModel: PrivateKeysResponseModel | null = null;
+  // Keykeeper: the account's quantum-safe key pair, its private form a type 2
+  // string under the user key (DESIGN.md, "Quantum-safe encryption").
+  keykeeperKemPublicKey: string | null = null;
+  keykeeperKemPrivateKey: string | null = null;
 
   /**
    * key is actually masterKeyEncryptedUserKey
@@ -72,6 +76,8 @@ export class IdentityTokenResponse extends BaseResponse {
     }
 
     this.privateKey = this.getResponseProperty("PrivateKey");
+    this.keykeeperKemPublicKey = this.getResponseProperty("KeykeeperKemPublicKey") ?? null;
+    this.keykeeperKemPrivateKey = this.getResponseProperty("KeykeeperKemPrivateKey") ?? null;
     if (this.getResponseProperty("AccountKeys") != null) {
       this.accountKeysResponseModel = new PrivateKeysResponseModel(
         this.getResponseProperty("AccountKeys"),

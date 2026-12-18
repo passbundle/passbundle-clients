@@ -302,6 +302,15 @@ describe("DefaultSetInitialPasswordService", () => {
     describe("given SetInitialPasswordUserType.JIT_PROVISIONED_MP_ORG_USER", () => {
       beforeEach(() => {
         userType = SetInitialPasswordUserType.JIT_PROVISIONED_MP_ORG_USER;
+        // Keykeeper: a JIT user's quantum-safe key pair goes with the
+        // password, its private form sealed under the user key.
+        encryptService.encryptBytes.mockResolvedValue({
+          encryptedString: "2.hybrid|private|form",
+        } as EncString);
+        Object.assign(setPasswordRequest, {
+          keykeeperKemPublicKey: expect.stringMatching(/^AQBR/),
+          keykeeperKemPrivateKey: "2.hybrid|private|form",
+        });
       });
 
       describe("given the user has an existing local key pair", () => {

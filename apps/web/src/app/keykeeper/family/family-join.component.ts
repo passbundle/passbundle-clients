@@ -17,8 +17,6 @@ import {
   TypographyModule,
 } from "@bitwarden/components";
 import { KeyService } from "@bitwarden/key-management";
-// eslint-disable-next-line no-restricted-imports
-import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 
 import { FamilyJoined, FamilyLinkInfo, KeykeeperFamilyLinkService } from "./family-link.service";
 
@@ -144,7 +142,6 @@ export class KeykeeperFamilyJoinComponent implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly accountService = inject(AccountService);
   private readonly keyService = inject(KeyService);
-  private readonly fingerprints = inject(LegacyCompatKeyService);
   private readonly syncService = inject(SyncService);
   private readonly familyLinks = inject(KeykeeperFamilyLinkService);
   private readonly parts = signal<FamilyLinkParts | null>(null);
@@ -206,15 +203,19 @@ export class KeykeeperFamilyJoinComponent implements OnInit {
     }
   };
 
-  /** This account's fingerprint phrase, from the public key this device derives from its private key. */
+  /**
+   * This account's fingerprint phrase, from the quantum-safe public key this
+   * device makes from the account's own seed: 8 words, as the family's owners
+   * see for it (DESIGN.md, "Quantum-safe encryption").
+   */
   private async ownPhrase(): Promise<string | null> {
     try {
       const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
-      const publicKey = await firstValueFrom(this.keyService.userPublicKey$(userId));
-      if (publicKey == null) {
+      const hybridKey = await firstValueFrom(this.keyService.hybridKeyPair$(userId));
+      if (hybridKey == null) {
         return null;
       }
-      return (await this.fingerprints.getFingerprint(userId, publicKey)).join("-");
+      return (await hybridKey.fingerprintPhrase(userId)).join("-");
     } catch {
       return null;
     }

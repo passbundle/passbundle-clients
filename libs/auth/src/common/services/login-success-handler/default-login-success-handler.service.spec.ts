@@ -2,6 +2,7 @@ import { MockProxy, mock } from "jest-mock-extended";
 
 import { SsoLoginServiceAbstraction } from "@bitwarden/common/auth/abstractions/sso-login.service.abstraction";
 import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-migrator/encrypted-migrator.abstraction";
+import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
 import { UserAsymmetricKeysRegenerationService } from "@bitwarden/key-management";
@@ -83,6 +84,38 @@ describe("DefaultLoginSuccessHandlerService", () => {
         expect(ssoLoginService.updateSsoRequiredCache).toHaveBeenCalledWith(testEmail, userId);
         expect(ssoLoginService.clearSsoEmail).toHaveBeenCalled();
       });
+    });
+  });
+
+  // Keykeeper: a sign-in with the master password asks again about one the
+  // breach check couldn't reach when it was set (DESIGN.md, "Master password
+  // rules (D47.3)").
+  describe("asking again about the master password", () => {
+    let recheck: MockProxy<KeykeeperMasterPasswordRecheck>;
+
+    beforeEach(() => {
+      recheck = mock<KeykeeperMasterPasswordRecheck>();
+      recheck.recheck.mockReturnValue(new Promise(() => {}));
+      service = new DefaultLoginSuccessHandlerService(
+        loginEmailService,
+        ssoLoginService,
+        syncService,
+        userAsymmetricKeysRegenerationService,
+        encryptedMigrator,
+        recheck,
+      );
+    });
+
+    it("asks with the master password, without waiting for the answer", async () => {
+      await service.run(userId, "seven owls hum softly at dawn");
+
+      expect(recheck.recheck).toHaveBeenCalledWith(userId, "seven owls hum softly at dawn");
+    });
+
+    it("asks nothing after a sign-in without the master password", async () => {
+      await service.run(userId, null);
+
+      expect(recheck.recheck).not.toHaveBeenCalled();
     });
   });
 });

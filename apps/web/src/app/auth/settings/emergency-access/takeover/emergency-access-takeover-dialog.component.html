@@ -19,8 +19,10 @@
         "emergencyAccessLoggedOutWarning" | i18n: dialogData.grantorName
       }}</bit-callout> -->
 
+      <!-- Keykeeper: whose master password it is, for the master password rules. -->
       <auth-input-password
         [flow]="inputPasswordFlow"
+        [keykeeperAccount]="{ email: dialogData.grantorEmail, name: dialogData.grantorName }"
         [masterPasswordPolicyOptions]="masterPasswordPolicyOptions"
         (onPasswordFormSubmit)="handlePasswordFormSubmit($event)"
         (isSubmitting)="handleIsSubmittingChange($event)"

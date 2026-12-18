@@ -29,6 +29,7 @@
     <auth-input-password
       [email]="email"
       [flow]="inputPasswordFlow"
+      [keykeeperGuide]="keykeeperPersonalSignUp ? 'signUp' : 'elsewhere'"
       [masterPasswordPolicyOptions]="masterPasswordPolicyOptions"
       [loading]="submitting"
       [primaryButtonText]="{ key: 'createAccount' }"

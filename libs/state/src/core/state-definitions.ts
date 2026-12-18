@@ -355,3 +355,15 @@ export const KEYKEEPER_PASSKEYS_DISK = new StateDefinition("keykeeperPasskeys", 
  * account recovery (DESIGN.md, "Enrolling at unlock"), per account.
  */
 export const KEYKEEPER_RECOVERY_MEMORY = new StateDefinition("keykeeperRecovery", "memory");
+/**
+ * Whether a master password set on this device is still to be checked against
+ * known breaches (the service couldn't be reached), and whether a check at an
+ * unlock found it, per account (DESIGN.md, "Master password rules (D47.3)").
+ * Kept across browser sessions in the web vault, and across sign-outs: the
+ * next sign-in is an unlock too.
+ */
+export const KEYKEEPER_MASTER_PASSWORD_DISK = new StateDefinition(
+  "keykeeperMasterPassword",
+  "disk",
+  { web: "disk-local" },
+);

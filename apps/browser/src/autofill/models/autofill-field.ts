@@ -123,6 +123,14 @@ export default class AutofillField {
   inputMode?: string;
   pattern?: string;
 
+  /**
+   * Keykeeper: the field's `passwordrules` and `minlength` attributes, when
+   * it has them, which a generated password follows
+   * (keykeeper/field-password-rules.ts).
+   */
+  passwordRules?: string;
+  minLength?: number;
+
   dataSetValues?: string;
 
   rel?: string | null;

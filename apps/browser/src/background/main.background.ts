@@ -277,7 +277,7 @@ import {
   createCredentialGeneratorService,
   createRandomizer,
   CredentialGeneratorService,
-  forSiteRules,
+  forPageRules,
   Type,
 } from "@bitwarden/generator-core";
 import {
@@ -2755,7 +2755,7 @@ export default class MainBackground {
     return generated.credential;
   }
 
-  /** Keykeeper: with the tab it's for, the password follows that site's own rules. */
+  /** Keykeeper: with the tab it's for, the password follows that site's own rules and its form's. */
   generatePasswordToClipboard = (tab?: chrome.tabs.Tab) => {
     // FIXME: `credentialGeneratorService` and `generatorHistoryService` are initialized in
     // `initOverlayAndTabsBackground()`, which only runs for authenticated users. Returning EMPTY
@@ -2776,7 +2776,13 @@ export default class MainBackground {
       })
       .pipe(
         concatMap(async (found) => {
-          const generated = forSiteRules(found, tab?.url);
+          // Keykeeper: by the site's rules and the page's own new-password
+          // fields' (keykeeper/field-password-rules.ts).
+          const generated = forPageRules(
+            found,
+            tab?.url,
+            this.overlayBackground?.keykeeperNewPasswordRules(tab?.id) ?? [],
+          );
           this.platformUtilsService.copyToClipboard(generated.credential);
           try {
             await trackGeneratedCredential(

@@ -1,4 +1,9 @@
-import { passwordForSite } from "@bitwarden/common/tools/keykeeper/password-rules";
+import {
+  FieldPasswordRules,
+  passwordForChange,
+  passwordForSite,
+  rulesForFields,
+} from "@bitwarden/common/tools/keykeeper/password-rules";
 
 import { GeneratedCredential } from "../types";
 
@@ -31,6 +36,40 @@ export function forSiteRules(
     return generated;
   }
   const password = passwordForSite(generated.credential, websiteHost(website));
+  return password === generated.credential
+    ? generated
+    : new GeneratedCredential(
+        password,
+        generated.category,
+        generated.generationDate,
+        generated.source,
+        generated.website,
+      );
+}
+
+/**
+ * Keykeeper: a generated password for a form on a page, remade to every rule
+ * that applies there, as assisted password change makes its new password:
+ * the site's published rules and the form's own new-password fields'
+ * (`passwordrules`, `minlength`, `maxlength`). A sign-up that takes 12 to 16
+ * characters, or only some symbols, then gets a password it accepts. When
+ * nothing meets them all, the site's own rules alone, as `forSiteRules`.
+ * See DESIGN.md, "Saving", "Generated passwords are saved at once".
+ */
+export function forPageRules(
+  generated: GeneratedCredential,
+  website: string | null | undefined,
+  fields: FieldPasswordRules[],
+): GeneratedCredential {
+  if (generated.category !== "password") {
+    return generated;
+  }
+  const password = passwordForChange(generated.credential, websiteHost(website), [
+    rulesForFields(fields),
+  ]);
+  if (password == null) {
+    return forSiteRules(generated, website);
+  }
   return password === generated.credential
     ? generated
     : new GeneratedCredential(

@@ -5,6 +5,7 @@ import {
   FormPurposeCategory,
 } from "@bitwarden/common/autofill/types";
 
+import { passwordRuleAttributes } from "../keykeeper/field-password-rules";
 import { pinAttributes } from "../keykeeper/pin-fields";
 import { KeykeeperSiteRuleFields } from "../keykeeper/site-rule-fields";
 import AutofillField from "../models/autofill-field";
@@ -940,6 +941,9 @@ export class CollectAutofillContentService implements CollectAutofillContentServ
       "data-stripe": this.getPropertyOrAttribute(element, AUTOFILL_ATTRIBUTES.DATA_STRIPE),
       // Keykeeper: inputmode and pattern, which can mark a PIN (keykeeper/pin-fields.ts).
       ...pinAttributes(element),
+      // Keykeeper: passwordrules and minlength, which a generated password follows
+      // (keykeeper/field-password-rules.ts).
+      ...passwordRuleAttributes(element),
     };
 
     this.cacheAutofillFieldElement(index, element, autofillField);

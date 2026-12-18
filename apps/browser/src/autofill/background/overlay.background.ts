@@ -63,9 +63,10 @@ import { IdentityView } from "@bitwarden/common/vault/models/view/identity.view"
 import { LoginUriView } from "@bitwarden/common/vault/models/view/login-uri.view";
 import { LoginView } from "@bitwarden/common/vault/models/view/login.view";
 import { SshKeyView } from "@bitwarden/common/vault/models/view/ssh-key.view";
+import { FieldPasswordRules } from "@bitwarden/common/tools/keykeeper/password-rules";
 import {
   CredentialGeneratorService,
-  forSiteRules,
+  forPageRules,
   GenerateRequest,
   Type,
 } from "@bitwarden/generator-core";
@@ -99,6 +100,7 @@ import {
   fillPickerWords,
   labelSuggestion,
 } from "../keykeeper/fill-field-menu";
+import { newPasswordFieldRules } from "../keykeeper/field-password-rules";
 import { inlineMenuTotp } from "../keykeeper/inline-menu-totp";
 import AutofillField from "../models/autofill-field";
 import AutofillPageDetails from "../models/autofill-page-details";
@@ -349,8 +351,13 @@ export class OverlayBackground implements OverlayBackgroundInterface {
             if (!generated) {
               return "";
             }
-            // Keykeeper: one the focused page's site accepts, by its own password rules.
-            generated = forSiteRules(generated, this.keykeeperFocusedPageUrl());
+            // Keykeeper: one the focused page's site accepts, by its own
+            // password rules and its form's (keykeeper/field-password-rules.ts).
+            generated = forPageRules(
+              generated,
+              this.keykeeperFocusedPageUrl(),
+              this.keykeeperFocusedFormRules(),
+            );
             // Track all inline menu credentials — both InlineMenuInit and InlineMenu
             // are shown to the user. InlineMenuInit fires inside handlePortOnConnect,
             // so the password is rendered in the same async turn it is generated.
@@ -2516,6 +2523,36 @@ export class OverlayBackground implements OverlayBackgroundInterface {
   }
 
   /** Keykeeper: the address of the page (or frame) with the focused field. */
+  /** Keykeeper: the rules the focused field's form's new-password fields set. */
+  private keykeeperFocusedFormRules(): FieldPasswordRules[] {
+    const { tabId, frameId, focusedFieldForm } = this.focusedFieldData ?? {};
+    if (tabId == null || frameId == null) {
+      return [];
+    }
+    return newPasswordFieldRules(
+      this.pageDetailsForTab[tabId]?.get(frameId)?.details?.fields,
+      this.inlineMenuFieldQualificationService.isNewPasswordField,
+      focusedFieldForm ?? null,
+    );
+  }
+
+  /**
+   * Keykeeper: the rules every new-password field in a tab sets, in any of
+   * its frames, for a password generated for the page in front (the
+   * right-click menu and the shortcut).
+   */
+  keykeeperNewPasswordRules(tabId: number | undefined): FieldPasswordRules[] {
+    if (tabId == null) {
+      return [];
+    }
+    return Array.from(this.pageDetailsForTab[tabId]?.values() ?? []).flatMap((pageDetail) =>
+      newPasswordFieldRules(
+        pageDetail.details?.fields,
+        this.inlineMenuFieldQualificationService.isNewPasswordField,
+      ),
+    );
+  }
+
   private keykeeperFocusedPageUrl(): string | undefined {
     const { tabId, frameId } = this.focusedFieldData ?? {};
     if (tabId == null || frameId == null) {

@@ -5290,6 +5290,58 @@ describe("OverlayBackground", () => {
       );
     });
 
+    // Keykeeper: the suggested password follows the focused form's own rules,
+    // as assisted password change's does (keykeeper/field-password-rules.ts).
+    it("makes the suggested password to the focused form's own password rules", async () => {
+      await flushPromises();
+      overlayBackground["focusedFieldData"] = createFocusedFieldDataMock({
+        tabId: 1,
+        frameId: 0,
+        focusedFieldForm: "join",
+      });
+      overlayBackground["pageDetailsForTab"][1] = new Map([
+        [
+          0,
+          createPageDetailMock({
+            frameId: 0,
+            details: createAutofillPageDetailsMock({
+              url: "https://join.example.test/",
+              fields: [
+                createAutofillFieldMock({
+                  form: "join",
+                  type: "password",
+                  autoCompleteType: "new-password",
+                  maxLength: 12,
+                  passwordRules: "required: upper; required: digit;",
+                }),
+              ],
+            }),
+          }),
+        ],
+      ]);
+
+      overlayBackground["requestGeneratedPassword$"].next({
+        source: PasswordGenerateRequestSource.InlineMenu,
+        type: "password",
+      } as any);
+      await flushPromises();
+
+      const suggested = overlayBackground["credential$"].value;
+      expect(suggested).not.toBe(generatedPassword);
+      expect(suggested.length).toBeLessThanOrEqual(12);
+      expect(suggested).toMatch(/[A-Z]/);
+      expect(suggested).toMatch(/[0-9]/);
+      expect(generatorHistoryService.track).toHaveBeenCalledWith(
+        mockUserId,
+        suggested,
+        "password",
+        expect.any(Date),
+      );
+      expect(overlayBackground.keykeeperNewPasswordRules(1)).toEqual([
+        { passwordRules: "required: upper; required: digit;", minLength: null, maxLength: 12 },
+      ]);
+    });
+
     it("tracks history for InlineMenu-sourced credentials", async () => {
       await flushPromises();
 

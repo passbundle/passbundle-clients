@@ -1,3 +1,4 @@
+import { FieldPasswordRules } from "@bitwarden/common/tools/keykeeper/password-rules";
 import { CipherType } from "@bitwarden/common/vault/enums";
 import { CipherRepromptType } from "@bitwarden/common/vault/enums/cipher-reprompt-type";
 import { CipherIconDetails } from "@bitwarden/common/vault/icon/build-cipher-icon";
@@ -339,4 +340,6 @@ export interface OverlayBackground {
   init(): Promise<void>;
   removePageDetails(tabId: number): void;
   updateOverlayCiphers(updateAllCipherTypes?: boolean): Promise<void>;
+  /** Keykeeper: the rules a tab's new-password fields set (keykeeper/field-password-rules.ts). */
+  keykeeperNewPasswordRules(tabId: number | undefined): FieldPasswordRules[];
 }

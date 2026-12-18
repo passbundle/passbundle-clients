@@ -3080,7 +3080,7 @@
     "message": "Remove the ones that aren't needed anymore, or change their passwords."
   },
   "keykeeperNotUsedNotCounting": {
-    "message": "Nothing has been counted yet. Counting starts the first time you fill a login, copy its password or code, or open its website."
+    "message": "Nothing has been counted yet. Counting starts when this vault next syncs."
   },
   "keykeeperNotUsedCountingSince": {
     "message": "Counting started on $SINCE$. Logins never used since then show here from $FROM$; until then, only logins last used more than 6 months ago do.",

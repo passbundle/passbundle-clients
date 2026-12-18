@@ -160,31 +160,38 @@ describe("KeykeeperLastUsedSync", () => {
   it("writes at most once a day per item: a second use the same day changes nothing", async () => {
     const laptop = device().start();
     await awaitAsync(10);
+    // The first sync started the counting.
+    expect(puts()).toEqual([{ type: LAST_USED_TYPE, since: TODAY, items: {} }]);
     expect(await laptop.use("bank")).toBe(true);
     await awaitAsync(30);
-    expect(puts()).toHaveLength(1);
+    expect(puts()).toHaveLength(2);
 
     expect(await laptop.use("bank")).toBe(false);
     await awaitAsync(30);
     laptop.synced();
     await awaitAsync(30);
-    expect(puts()).toHaveLength(1);
+    expect(puts()).toHaveLength(2);
 
     // The next day is a change again.
     expect(await laptop.use("bank", new Date(2026, 11, 18, 8))).toBe(true);
   });
 
-  it("sends nothing at a sync when nothing's new, and nothing at all before any use", async () => {
+  it("starts counting at the first sync, and sends nothing at a sync when nothing's new", async () => {
     const laptop = device().start();
     await awaitAsync(30);
-    expect(puts()).toEqual([]);
-    expect(await laptop.days()).toBeNull();
+    const started = { type: LAST_USED_TYPE, since: TODAY, items: {} };
+    expect(puts()).toEqual([started]);
+    expect(await laptop.days()).toEqual(started);
+    laptop.synced();
+    await awaitAsync(30);
+    expect(puts()).toHaveLength(1);
 
     await laptop.use("bank");
     await awaitAsync(30);
     laptop.synced();
     await awaitAsync(30);
-    expect(puts()).toHaveLength(1);
+    expect(puts()).toHaveLength(2);
+    expect(puts()[1]).toEqual({ ...started, items: { bank: TODAY } });
   });
 
   it("tells the server nothing about an item but the account's encrypted map", async () => {

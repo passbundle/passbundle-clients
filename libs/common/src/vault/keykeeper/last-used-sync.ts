@@ -4,7 +4,8 @@
 // never which items. After each sync, and a few seconds after a use that
 // changed this device's map, it reads the server's copy, merges this device's
 // into it (the later day per item, the earlier start), keeps the result here,
-// and writes it back only when it differs from the server's copy. Saving it
+// and writes it back only when it differs from the server's copy. The first
+// sync of an account that has none starts the counting. Saving it
 // changes no item and makes no device sync. Modeled on
 // KeykeeperGeneratorSettingsSync, much simpler: merging needs no numbering.
 
@@ -189,6 +190,12 @@ export class KeykeeperLastUsedSync {
       shouldUpdate: (current) => {
         const here = normalizeLastUsed(current, today) ?? emptyLastUsed();
         next = pruneLastUsed(mergeLastUsed(remote ?? emptyLastUsed(), here), inVault, today);
+        // Counting starts at the account's first sync with an app that keeps
+        // it, as in our apps, used or not: from then on, a login never used
+        // can be told from one added since.
+        if (next.since == null) {
+          next = { ...next, since: today };
+        }
         settle(lastUsedText(next));
         return current == null ? !isEmptyLastUsed(next) : !sameLastUsed(current, next);
       },

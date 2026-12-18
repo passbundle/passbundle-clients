@@ -262,7 +262,7 @@ describe("the person's logins not used in 6 months", () => {
     expect(result.items).toEqual([]);
     expect(result.counting).toBe("none");
     expect(notUsedNote(result, translate)).toBe(
-      "Nothing has been counted yet. Counting starts the first time you fill a login, copy its password or code, or open its website.",
+      "Nothing has been counted yet. Counting starts when this vault next syncs.",
     );
   });
 });

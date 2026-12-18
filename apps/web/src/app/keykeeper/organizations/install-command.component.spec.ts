@@ -329,39 +329,75 @@ describe("KeykeeperInstallCommandComponent, pinning the extension to the toolbar
     await fixture.whenStable();
   }
 
-  it("is a checkbox, ticked when the panel opens, in the product's name, and every command is without the flag", async () => {
+  const text = (testId: string) =>
+    page().querySelector(`[data-testid="${testId}"]`)?.textContent?.replace(/\s+/g, " ").trim();
+
+  it("for Windows and Linux, is a checkbox ticked when the panel opens, in the product's name, and the commands are without the flag", async () => {
     await render();
 
     expect(box().type).toBe("checkbox");
     expect(box().checked).toBe(true);
     const label = box().closest("label")!.textContent!.replace(/\s+/g, " ").trim();
     expect(label).toBe("Pin PassBundle to the browser's toolbar");
-    for (const platform of ["Windows", "Mac", "Linux"]) {
-      await choose(platform);
-      expect(command()).not.toMatch(/pin/i);
-    }
+    expect(text("msp-install-pin-help")).toBe(
+      "Chrome and Edge show its icon next to the address bar, so people can see whether it's locked, and they can't hide it. Unticked, the command takes away a pin an earlier one set.",
+    );
+    expect(command()).not.toMatch(/pin/i);
+    await choose("Linux");
+    expect(box().checked).toBe(true);
+    expect(command()).not.toMatch(/pin/i);
+    expect(text("msp-install-mac-pin-note")).toBeUndefined();
   });
 
-  it("unticked, adds the flag to the command for each kind of computer, and nothing to the phone settings", async () => {
+  it("for Windows and Linux, unticked adds their flag, one choice for both, and nothing to the phone settings", async () => {
     await render();
     await click(box());
 
-    expect(box().checked).toBe(false);
-    await choose("Windows");
     expect(command()).toMatch(/ -OrgKey '[A-Za-z0-9_-]{43}' -NoPin$/);
     await choose("Linux");
+    expect(box().checked).toBe(false);
     expect(command()).toMatch(/ --org-key '[A-Za-z0-9_-]{43}' --no-pin$/);
-    await choose("Mac");
-    expect(command()).toMatch(
-      / --org-key '[A-Za-z0-9_-]{43}' --no-pin > PassBundle\.mobileconfig$/,
-    );
-    expect(
-      page().querySelector('[data-testid="msp-install-app-command"]')!.textContent!.trim(),
-    ).toBe("./install-passbundle.sh");
     expect(phoneKeys()).toEqual(["server_url", "org_key_fingerprint"]);
 
     // Ticked again: gone.
     await click(box());
+    expect(command()).not.toMatch(/pin/i);
+    await choose("Windows");
+    expect(command()).not.toMatch(/pin/i);
+  });
+
+  it("for the Mac, is a choice of its own, unticked when the panel opens, with its line, and a note above the command", async () => {
+    await render();
+    // Windows and Linux unpinned: the Mac's choice stays its own.
+    await click(box());
+    await choose("Mac");
+
+    expect(box().checked).toBe(false);
+    expect(command()).not.toMatch(/pin/i);
+    expect(text("msp-install-pin-help")).toBe(
+      "Only if your MDM doesn't already manage Chrome or Edge extensions; otherwise add PassBundle's pin to that profile.",
+    );
+    expect(text("msp-install-mac-pin-note")).toBe(
+      "If your MDM already manages Chrome or Edge extensions, leave Pin unticked and add PassBundle's pin to that profile instead.",
+    );
+    const note = page().querySelector('[data-testid="msp-install-mac-pin-note"]')!;
+    const shown = page().querySelector('[data-testid="msp-install-command"]')!;
+    expect(note.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("for the Mac, ticked adds --pin to the profile command only, and Windows keeps its own choice", async () => {
+    await render();
+    await choose("Mac");
+    await click(box());
+
+    expect(box().checked).toBe(true);
+    expect(command()).toMatch(/ --org-key '[A-Za-z0-9_-]{43}' --pin > PassBundle\.mobileconfig$/);
+    expect(
+      page().querySelector('[data-testid="msp-install-app-command"]')!.textContent!.trim(),
+    ).toBe("./install-passbundle.sh");
+    expect(phoneKeys()).toEqual(["server_url", "org_key_fingerprint"]);
+    await choose("Windows");
+    expect(box().checked).toBe(true);
     expect(command()).not.toMatch(/pin/i);
   });
 

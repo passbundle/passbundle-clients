@@ -26,15 +26,18 @@ export type ShownInstallParts = InstallCommandParts & { phrase?: string[] | null
  * managed settings only from a profile an MDM installs, so its command makes
  * that profile, and a second one installs the app. Below it, what a phone's
  * MDM sets for our app: the same server and key fingerprint, under the keys
- * the phone apps read (install-command.ts, phoneSettings). A checkbox,
- * ticked each time, pins the extension to the browsers' toolbar; unticked,
- * each command carries the flag that leaves it unpinned (DESIGN.md, "Pinned
- * to the toolbar"). Another, off each time, adds the flag that allows vaults
- * that are only on the device to each command, and `local_vaults` to the
- * phone settings (DESIGN.md, "The managed setting (piece 6)"). Used by the MSP
- * console for each client and by a company's own Settings page, so whoever
- * sees the command sees them, and nobody else. See DESIGN.md, "Onboarding
- * through the RMM" and "Enrolling at unlock".
+ * the phone apps read (install-command.ts, phoneSettings). A checkbox pins
+ * the extension to the browsers' toolbar (DESIGN.md, "Pinned to the
+ * toolbar"): for Windows and Linux it's ticked each time, and unticked adds
+ * the flag that leaves it unpinned; for the Mac it's a choice of its own,
+ * unticked each time, and ticked adds --pin, since a second profile's
+ * extension settings can replace the MDM's own without anyone noticing,
+ * which a note on the Mac's tab says. Another, off each time, adds the flag
+ * that allows vaults that are only on the device to each command, and
+ * `local_vaults` to the phone settings (DESIGN.md, "The managed setting
+ * (piece 6)"). Used by the MSP console for each client and by a company's
+ * own Settings page, so whoever sees the command sees them, and nobody else.
+ * See DESIGN.md, "Onboarding through the RMM" and "Enrolling at unlock".
  */
 @Component({
   selector: "app-keykeeper-install-command",
@@ -71,6 +74,10 @@ export type ShownInstallParts = InstallCommandParts & { phrase?: string[] | null
           browsers' own password saving, and installs the extension once it's in the Chrome and Edge
           stores, with this server filled in. Anyone who then signs in joins {{ joins() }}.
         </p>
+        <bit-callout type="warning" [title]="null" [attr.data-testid]="testId('mac-pin-note')">
+          If your MDM already manages Chrome or Edge extensions, leave Pin unticked and add
+          {{ productName }}'s pin to that profile instead.
+        </bit-callout>
       }
       @case ("linux") {
         <p bitTypography="body2">
@@ -93,16 +100,23 @@ export type ShownInstallParts = InstallCommandParts & { phrase?: string[] | null
         <input
           type="checkbox"
           bitCheckbox
-          [checked]="pin()"
-          (change)="pin.set(!pin())"
+          [checked]="pinned()"
+          (change)="togglePin()"
           [attr.data-testid]="testId('pin')"
         />
         <span bitTypography="body2">Pin {{ productName }} to the browser's toolbar</span>
       </label>
-      <p bitTypography="helper" class="tw-mb-0">
-        Chrome and Edge show its icon next to the address bar, so people can see whether it's
-        locked, and they can't hide it. Unticked, the command takes away a pin an earlier one set.
-      </p>
+      @if (platform() === "macos") {
+        <p bitTypography="helper" class="tw-mb-0" [attr.data-testid]="testId('pin-help')">
+          Only if your MDM doesn't already manage Chrome or Edge extensions; otherwise add
+          {{ productName }}'s pin to that profile.
+        </p>
+      } @else {
+        <p bitTypography="helper" class="tw-mb-0" [attr.data-testid]="testId('pin-help')">
+          Chrome and Edge show its icon next to the address bar, so people can see whether it's
+          locked, and they can't hide it. Unticked, the command takes away a pin an earlier one set.
+        </p>
+      }
     </div>
     <div class="tw-mb-3">
       <label class="tw-flex tw-items-center tw-gap-2">
@@ -216,14 +230,22 @@ export class KeykeeperInstallCommandComponent {
    */
   protected readonly allowLocalVaults = signal(false);
   /**
-   * Whether the command pins the extension to the browsers' toolbar: on each
-   * time the panel opens, and not saved.
+   * Whether the Windows and Linux commands pin the extension to the browsers'
+   * toolbar: on each time the panel opens, and not saved.
    */
-  protected readonly pin = signal(true);
+  private readonly pin = signal(true);
+  /**
+   * Whether the Mac profile pins it: off each time the panel opens, and not
+   * saved, since another profile of the MDM's may set the same policy.
+   */
+  private readonly macPin = signal(false);
+  private readonly isMac = computed(() => this.platform() === "macos");
+  /** The pin checkbox, for the computers chosen. */
+  protected readonly pinned = computed(() => (this.isMac() ? this.macPin() : this.pin()));
   /** The command's options: the organization's browser setting, and the checkboxes. */
   private readonly options = computed(() => ({
     ...installOptionsFor(this.browserAutofill()),
-    noPin: !this.pin(),
+    pin: this.pinned(),
     allowLocalVaults: this.allowLocalVaults(),
   }));
   protected readonly refused = INSTALL_COMMAND_REFUSED;
@@ -264,6 +286,11 @@ export class KeykeeperInstallCommandComponent {
     private readonly platformUtilsService: PlatformUtilsService,
     private readonly toastService: ToastService,
   ) {}
+
+  protected togglePin() {
+    const choice = this.isMac() ? this.macPin : this.pin;
+    choice.set(!choice());
+  }
 
   protected testId(name: string): string {
     return `${this.testIdPrefix()}-${name}`;

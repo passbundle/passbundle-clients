@@ -3632,5 +3632,99 @@ describe("AutofillOverlayContentService", () => {
         expect.objectContaining({ username: "5550192837", password: "magnolia-new-1" }),
       );
     });
+
+    describe("Enter on a page with no form", () => {
+      beforeEach(async () => {
+        document.body.innerHTML = `
+        <main>
+          <input type="text" id="username" />
+          <input type="password" id="password" />
+        </main>
+        `;
+        await setUp(
+          {
+            username: field("username", "Username", {
+              form: "",
+              elementNumber: 0,
+              autoCompleteType: "username",
+            }),
+            password: field("password", "Password", {
+              form: "",
+              elementNumber: 1,
+              type: "password",
+              autoCompleteType: "current-password",
+            }),
+          },
+          [],
+        );
+        jest
+          .spyOn(autofillOverlayContentService as any, "isFieldCurrentlyFilling")
+          .mockResolvedValue(false);
+      });
+
+      it("sends the sign-in when pressed in its password field", async () => {
+        type(element("username"), "wil-willow");
+        type(element("password"), "willow-new-1");
+        sendExtensionMessageSpy.mockClear();
+
+        element("password").dispatchEvent(new KeyboardEvent("keyup", { code: "Enter" }));
+        await flushPromises();
+
+        expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+          "formFieldSubmitted",
+          expect.objectContaining({ username: "wil-willow", password: "willow-new-1" }),
+        );
+      });
+
+      it("leaves a form with a submit button to its own submit", async () => {
+        document.body.innerHTML = `
+        <form id="signin">
+          <input type="text" id="form-username" />
+          <input type="password" id="form-password" />
+          <button type="submit">Sign in</button>
+        </form>
+        `;
+        await setUp(
+          {
+            "form-username": field("form-username", "Username", {
+              form: "signin",
+              elementNumber: 0,
+              autoCompleteType: "username",
+            }),
+            "form-password": field("form-password", "Password", {
+              form: "signin",
+              elementNumber: 1,
+              type: "password",
+              autoCompleteType: "current-password",
+            }),
+          },
+          ["signin"],
+        );
+        type(element("form-username"), "wil-willow");
+        type(element("form-password"), "willow-new-1");
+        sendExtensionMessageSpy.mockClear();
+
+        element("form-password").dispatchEvent(new KeyboardEvent("keyup", { code: "Enter" }));
+        await flushPromises();
+
+        expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+          "formFieldSubmitted",
+          expect.anything(),
+        );
+      });
+
+      it("sends nothing before a password was typed", async () => {
+        type(element("username"), "wil-willow");
+        sendExtensionMessageSpy.mockClear();
+
+        element("username").dispatchEvent(new KeyboardEvent("keyup", { code: "Enter" }));
+        await flushPromises();
+
+        expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+          "formFieldSubmitted",
+          expect.anything(),
+        );
+      });
+    });
   });
 });

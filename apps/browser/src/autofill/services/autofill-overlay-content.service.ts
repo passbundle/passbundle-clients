@@ -737,6 +737,38 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   };
 
   /**
+   * Keykeeper: Enter pressed in a login field, once a password was typed,
+   * counts as sending the sign-in when no form will: the field isn't in a
+   * form, or its form has no submit button, so the browser sends no submit
+   * event. A form with one sends its own, as upstream hears it.
+   */
+  private keykeeperSubmitOnEnter(target: EventTarget | null) {
+    const element = target as ElementWithOpId<FormFieldElement>;
+    const field = this.formFieldElements.get(element);
+    if (
+      field == null ||
+      (field.inlineMenuFillType !== CipherType.Login &&
+        field.inlineMenuFillType !== InlineMenuFillTypes.CurrentPasswordUpdate &&
+        field.inlineMenuFillType !== InlineMenuFillTypes.AccountCreationUsername &&
+        field.inlineMenuFillType !== InlineMenuFillTypes.PasswordGeneration)
+    ) {
+      return;
+    }
+    const form = elementIsFillableFormField(element) ? element.form : null;
+    if (
+      form?.querySelector(
+        "button:not([type]), button[type='submit'], input[type='submit'], input[type='image']",
+      )
+    ) {
+      return;
+    }
+    const data = this.getFormFieldData();
+    if (data.password || data.newPassword) {
+      void this.sendExtensionMessage("formFieldSubmitted", data);
+    }
+  }
+
+  /**
    * Handles the repositioning of the autofill overlay when the form is submitted.
    */
   private handleFormFieldSubmitEvent = () => {
@@ -866,6 +898,10 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     }
 
     if (eventCode === "Enter" && !(await this.isFieldCurrentlyFilling())) {
+      // Keykeeper: Enter in a sign-in's field is how many single-page apps
+      // send it, with no form to submit and no button pressed, so nothing
+      // else tells the save prompt it happened (DESIGN.md, "Saving").
+      this.keykeeperSubmitOnEnter(event.target);
       void this.handleOverlayRepositionEvent();
       return;
     }

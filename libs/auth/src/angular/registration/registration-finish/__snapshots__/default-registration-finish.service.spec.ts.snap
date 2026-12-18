@@ -1,11 +1,13 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
 exports[`DefaultRegistrationFinishService finishRegistration() derives the master key and registers the user 1`] = `
-RegisterFinishRequest {
+{
   "acceptEmergencyAccessId": undefined,
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": "emailVerificationToken",
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,

@@ -77,9 +77,10 @@ export class ProfileComponent implements OnInit {
     const userId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
     this.fingerprintMaterial.set(userId);
 
-    const publicKey = (await firstValueFrom(
-      this.keyService.userPublicKey$(userId),
-    )) as UserPublicKey;
+    // Keykeeper: the account's quantum-safe key, as this browser makes it from
+    // the account's own seed: the one organizations' keys are wrapped to.
+    const publicKey = (await firstValueFrom(this.keyService.hybridKeyPair$(userId)))
+      ?.publicKey as UserPublicKey;
     if (publicKey == null) {
       this.logService.error(
         "[ProfileComponent] No public key available for the user: " +

@@ -373,6 +373,7 @@ describe("DefaultAutomaticUserConfirmationService", () => {
 
       apiService.getUserPublicKey.mockResolvedValue({
         publicKey: mockPublicKey,
+        keykeeperKemPublicKey: "mock-hybrid-public-key",
       } as UserKeyResponse);
       jest.spyOn(Utils, "fromB64ToArray").mockReturnValue(mockPublicKeyArray);
       organizationUserService.buildConfirmRequest.mockReturnValue(of(mockConfirmRequest));
@@ -388,10 +389,10 @@ describe("DefaultAutomaticUserConfirmationService", () => {
       );
 
       expect(apiService.getUserPublicKey).toHaveBeenCalledWith(mockConfirmingUserId);
-      expect(organizationUserService.buildConfirmRequest).toHaveBeenCalledWith(
-        mockOrganization,
-        mockPublicKeyArray,
-      );
+      expect(organizationUserService.buildConfirmRequest).toHaveBeenCalledWith(mockOrganization, {
+        userId: mockConfirmingUserId,
+        keykeeperKemPublicKey: "mock-hybrid-public-key",
+      });
       expect(organizationUserApiService.postOrganizationUserAutoConfirm).toHaveBeenCalledWith(
         mockOrganizationId,
         mockConfirmingOrganizationUserId,
@@ -441,10 +442,10 @@ describe("DefaultAutomaticUserConfirmationService", () => {
         mockOrganizationId,
       );
 
-      expect(organizationUserService.buildConfirmRequest).toHaveBeenCalledWith(
-        mockOrganization,
-        mockPublicKeyArray,
-      );
+      expect(organizationUserService.buildConfirmRequest).toHaveBeenCalledWith(mockOrganization, {
+        userId: mockConfirmingUserId,
+        keykeeperKemPublicKey: "mock-hybrid-public-key",
+      });
     });
 
     it("should call API with correct parameters", async () => {
@@ -520,7 +521,14 @@ describe("DefaultAutomaticUserConfirmationService", () => {
       organizationUserApiService.getPendingAutoConfirmUsers.mockResolvedValue(listResponse);
 
       organizationUserApiService.postOrganizationUsersPublicKey.mockResolvedValue({
-        data: [{ id: mockPendingOrgUserId, userId: mockPendingUserId, key: mockPublicKey }],
+        data: [
+          {
+            id: mockPendingOrgUserId,
+            userId: mockPendingUserId,
+            key: mockPublicKey,
+            keykeeperKemPublicKey: "mock-hybrid-public-key",
+          },
+        ],
       } as any);
 
       organizationUserService.buildConfirmRequest.mockReturnValue(of(mockConfirmRequest));
@@ -574,10 +582,10 @@ describe("DefaultAutomaticUserConfirmationService", () => {
         [mockPendingOrgUserId],
         mockUserId,
       );
-      expect(organizationUserService.buildConfirmRequest).toHaveBeenCalledWith(
-        mockOrganization,
-        mockPublicKeyArray,
-      );
+      expect(organizationUserService.buildConfirmRequest).toHaveBeenCalledWith(mockOrganization, {
+        userId: mockPendingUserId,
+        keykeeperKemPublicKey: "mock-hybrid-public-key",
+      });
     });
 
     it("should post bulk auto-confirm request with correct structure", async () => {
@@ -609,8 +617,18 @@ describe("DefaultAutomaticUserConfirmationService", () => {
       } as any);
       organizationUserApiService.postOrganizationUsersPublicKey.mockResolvedValue({
         data: [
-          { id: mockPendingOrgUserId, userId: mockPendingUserId, key: mockPublicKey },
-          { id: secondOrgUserId, userId: secondUserId, key: mockPublicKey },
+          {
+            id: mockPendingOrgUserId,
+            userId: mockPendingUserId,
+            key: mockPublicKey,
+            keykeeperKemPublicKey: "mock-hybrid-public-key",
+          },
+          {
+            id: secondOrgUserId,
+            userId: secondUserId,
+            key: mockPublicKey,
+            keykeeperKemPublicKey: "mock-hybrid-public-key",
+          },
         ],
       } as any);
 

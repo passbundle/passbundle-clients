@@ -16,3 +16,6 @@ export { DefaultKdfConfigService } from "./kdf-config.service";
 export { KDF_CONFIG } from "@bitwarden/common/key-management/state-definitions";
 
 export * from "./user-asymmetric-key-regeneration";
+
+// Keykeeper: the quantum-safe wrap (DESIGN.md, "Quantum-safe encryption").
+export * from "./keykeeper/hybrid";

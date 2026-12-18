@@ -79,6 +79,9 @@ function waiting(email: string, more: Partial<PendingMember> = {}): PendingMembe
     userId: `user-${email}`,
     email,
     publicKey: publicKey(1),
+    // Keykeeper: the quantum-safe key a join proof binds (a stand-in: the
+    // checks only hash it).
+    keykeeperKemPublicKey: publicKey(1),
     autoConfirm: true,
     ...more,
   };
@@ -142,7 +145,17 @@ describe("Who an app lets in on its own", () => {
       "frontdesk@acmedental.example",
     ]);
     // The server swapped in a key of its own.
-    expect(await checks.onItsOwn(USER, [await join({ publicKey: publicKey(2) })], NOW)).toEqual([]);
+    expect(
+      await checks.onItsOwn(USER, [await join({ keykeeperKemPublicKey: publicKey(2) })], NOW),
+    ).toEqual([]);
+    // Or gave no quantum-safe key at all.
+    expect(await checks.onItsOwn(USER, [await join({ keykeeperKemPublicKey: null })], NOW)).toEqual(
+      [],
+    );
+    // A proof in version 1's form (the MAC alone) doesn't match.
+    expect(await checks.onItsOwn(USER, [await join({ joinProof: proof.slice(3) })], NOW)).toEqual(
+      [],
+    );
     // No domains: anyone with the command could have made the proof.
     expect(
       await checks.onItsOwn(USER, [await join({ joining: await sealedJoining() })], NOW),

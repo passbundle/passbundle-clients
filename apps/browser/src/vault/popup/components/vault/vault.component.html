@@ -104,6 +104,13 @@
     />
     <!-- Keykeeper: a nudge about two-step login, for someone whom no rule covers with none or with email codes alone -->
     <app-keykeeper-two-step-nudge [class.!tw-hidden]="selection.active()" />
+    <!-- Keykeeper: once after unlocking, that a work account's contents are the company's -->
+    <app-keykeeper-work-account-notice [class.!tw-hidden]="selection.active()" />
+    <!-- Keykeeper: on the person's own folder, picked in the folder filter, the same -->
+    <app-keykeeper-own-folder-line
+      [folder]="keykeeperPickedFolder$ | async"
+      [class.!tw-hidden]="selection.active()"
+    />
     <!-- Keykeeper: what an organization did with the browser's own card and address autofill here -->
     <app-keykeeper-browser-autofill-notice [class.!tw-hidden]="selection.active()" />
     @if (vaultState === VaultStateEnum.Empty && !vfo1Enabled()) {

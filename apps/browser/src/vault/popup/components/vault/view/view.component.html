@@ -39,6 +39,13 @@
       [cipher]="cipher"
       (saved)="cipher = $event"
     />
+    <!-- Keykeeper: a login saved from a sign-up that may not have finished, with Keep and Delete -->
+    <vault-keykeeper-unfinished-signup-card
+      class="tw-block tw-mb-4"
+      [cipher]="cipher"
+      (saved)="cipher = $event"
+      (deleted)="keykeeperSignupDeleted()"
+    />
     <app-cipher-view [cipher]="cipher" keykeeperHero>
       @if (showAutofillButton()) {
         <button

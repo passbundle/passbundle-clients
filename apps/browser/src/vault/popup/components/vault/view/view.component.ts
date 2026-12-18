@@ -60,6 +60,7 @@ import {
   historyAccess,
   KeykeeperPasswordChangeCardComponent,
   KeykeeperPasswordChangeService,
+  KeykeeperUnfinishedSignupCardComponent,
   PasswordRepromptService,
 } from "@bitwarden/vault";
 
@@ -125,6 +126,7 @@ type LoadAction =
     TypographyModule,
     ShareButtonComponent,
     KeykeeperPasswordChangeCardComponent,
+    KeykeeperUnfinishedSignupCardComponent,
   ],
   providers: [
     { provide: ViewPasswordHistoryService, useClass: BrowserViewPasswordHistoryService },
@@ -338,6 +340,11 @@ export class ViewComponent {
       },
     });
     return true;
+  }
+
+  /** Keykeeper: the unfinished sign-up's login went to the trash from its note. */
+  protected async keykeeperSignupDeleted() {
+    await this.afterDeletionNavigationService.navigateAfterDeletion(this.routeAfterDeletion);
   }
 
   delete = async (): Promise<boolean> => {

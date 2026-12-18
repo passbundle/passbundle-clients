@@ -196,6 +196,7 @@ export * from "./keykeeper/item-history.service";
 export * from "./keykeeper/open-and-fill.service";
 export * from "./keykeeper/password-change.service";
 export * from "./keykeeper/password-change-card.component";
+export * from "./keykeeper/unfinished-signup-card.component";
 export { CANT_COPY_ITEM_KEY, mayCloneItem } from "./keykeeper/may-clone";
 export {
   MAX_SELECTION,

@@ -88,6 +88,7 @@ import { DecryptionFailureDialogComponent } from "../components/decryption-failu
 import { historyAccess, HistoryAccess } from "../keykeeper/item-versions";
 import { KeykeeperItemVersionsComponent } from "../keykeeper/item-versions.component";
 import { KeykeeperPasswordChangeCardComponent } from "../keykeeper/password-change-card.component";
+import { KeykeeperUnfinishedSignupCardComponent } from "../keykeeper/unfinished-signup-card.component";
 import { printItem } from "../keykeeper/print-item";
 import { VaultViewPasswordHistoryService } from "../services/view-password-history.service";
 import { SHARE_ITEM_ENTRY_POINT } from "../tokens/share-item-entry-point.token";
@@ -165,6 +166,7 @@ let nextFormId = 0;
     // Keykeeper: the item's earlier versions (DESIGN.md, "Item history")
     KeykeeperItemVersionsComponent,
     KeykeeperPasswordChangeCardComponent,
+    KeykeeperUnfinishedSignupCardComponent,
     DialogModule,
     CommonModule,
     CipherFormModule,
@@ -686,6 +688,13 @@ export class VaultItemDialogComponent implements OnInit, OnDestroy {
     this._cipherModified = false;
     await this.dialogRef.close(VaultItemDialogResult.Deleted);
   };
+
+  /** Keykeeper: the unfinished sign-up's login went to the trash from its note. */
+  protected async keykeeperSignupDeleted() {
+    this.messagingService.send("deletedCipher");
+    this._cipherModified = false;
+    await this.dialogRef.close(VaultItemDialogResult.Deleted);
+  }
 
   openAttachmentsDialog = async () => {
     // Keykeeper: the window opens for any item that has files, on any plan, so

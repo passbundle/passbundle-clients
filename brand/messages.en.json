@@ -1553,6 +1553,50 @@
   "keykeeperPasswordChangeSaveFailed": {
     "message": "The item couldn't be saved. Open it again and try once more."
   },
+  "keykeeperSignupUnfinishedTitle": {
+    "message": "Sign-up not finished"
+  },
+  "keykeeperSignupUnfinishedText": {
+    "message": "Did this account get made? This login was saved when a generated password went into $SITE$'s form on $DATE$, before the form was sent.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "www.harbor-shop.test"
+      },
+      "date": {
+        "content": "$2",
+        "example": "Dec 17, 2026, 10:42 AM"
+      }
+    }
+  },
+  "keykeeperSignupRefusedText": {
+    "message": "Did this account get made? $SITE$ turned the form down on $DATE$. If you didn't make the account another way, delete this login.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "www.harbor-shop.test"
+      },
+      "date": {
+        "content": "$2",
+        "example": "Dec 17, 2026, 10:42 AM"
+      }
+    }
+  },
+  "keykeeperSignupKeep": {
+    "message": "Keep"
+  },
+  "keykeeperSignupDelete": {
+    "message": "Delete"
+  },
+  "keykeeperSignupKept": {
+    "message": "Kept. The login stays as it is."
+  },
+  "keykeeperSignupDeleted": {
+    "message": "The login is in the trash."
+  },
+  "keykeeperSignupSaveFailed": {
+    "message": "The item couldn't be saved. Open it again and try once more."
+  },
   "keykeeperPasswordChangeNoteTitle": {
     "message": "Password change"
   },

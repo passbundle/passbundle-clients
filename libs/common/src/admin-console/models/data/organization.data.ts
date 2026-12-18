@@ -5,6 +5,7 @@ import { ProductTierType } from "../../../billing/enums";
 import { KeykeeperPlan, keykeeperPlanFrom } from "../../../billing/keykeeper/keykeeper-plan";
 import { OrganizationUserStatusType, OrganizationUserType, ProviderType } from "../../enums";
 import { BrowserAutofillMode, browserAutofillMode } from "../../keykeeper/browser-autofill";
+import { orgSiteList } from "../../keykeeper/org-sites";
 import { orgPasskeyAskAgainFrom, PasskeyAskAgain } from "../../keykeeper/passkey-ask-again";
 import { PermissionsApi } from "../api/permissions.api";
 import { ProfileOrganizationResponse } from "../response/profile-organization.response";
@@ -75,6 +76,8 @@ export class OrganizationData {
   keykeeperBrowserAutofill: BrowserAutofillMode;
   keykeeperPasskeyAskAgain: PasskeyAskAgain;
   keykeeperFromMsp: boolean;
+  keykeeperEmailDomains: string[];
+  keykeeperWorkSites: string[];
   keykeeperPlan: KeykeeperPlan;
   useMyItems: boolean;
   useInviteLinks: boolean;
@@ -149,6 +152,8 @@ export class OrganizationData {
     this.keykeeperBrowserAutofill = browserAutofillMode(response.keykeeperBrowserAutofill);
     this.keykeeperPasskeyAskAgain = orgPasskeyAskAgainFrom(response.keykeeperPasskeyAskAgain);
     this.keykeeperFromMsp = response.keykeeperFromMsp === true;
+    this.keykeeperEmailDomains = orgSiteList(response.keykeeperEmailDomains);
+    this.keykeeperWorkSites = orgSiteList(response.keykeeperWorkSites);
     this.keykeeperPlan = keykeeperPlanFrom(response.keykeeperPlan);
     this.useMyItems = response.useMyItems;
     this.useInviteLinks = response.useInviteLinks;

@@ -8,6 +8,7 @@ import { KeykeeperPlan, keykeeperPlanFrom } from "../../../billing/keykeeper/key
 import { OrganizationId } from "../../../types/guid";
 import { OrganizationUserStatusType, OrganizationUserType, ProviderType } from "../../enums";
 import { BrowserAutofillMode, browserAutofillMode } from "../../keykeeper/browser-autofill";
+import { orgSiteList } from "../../keykeeper/org-sites";
 import { orgPasskeyAskAgainFrom, PasskeyAskAgain } from "../../keykeeper/passkey-ask-again";
 import { PermissionsApi } from "../api/permissions.api";
 import { OrganizationData } from "../data/organization.data";
@@ -116,6 +117,12 @@ export class Organization {
    */
   keykeeperFromMsp: boolean;
   /**
+   * Keykeeper: the organization's email domains and the work sites its owners and admins listed.
+   * Only the classifier on this device reads them (DESIGN.md, "Work and personal").
+   */
+  keykeeperEmailDomains: string[];
+  keykeeperWorkSites: string[];
+  /**
    * Keykeeper: the organization's plan as the server told it, for the Plan page and the plan
    * banners (DESIGN.md, "Plans and billing"). Nothing is enforced from it.
    */
@@ -193,6 +200,8 @@ export class Organization {
     this.keykeeperBrowserAutofill = browserAutofillMode(obj.keykeeperBrowserAutofill);
     this.keykeeperPasskeyAskAgain = orgPasskeyAskAgainFrom(obj.keykeeperPasskeyAskAgain);
     this.keykeeperFromMsp = obj.keykeeperFromMsp === true;
+    this.keykeeperEmailDomains = orgSiteList(obj.keykeeperEmailDomains);
+    this.keykeeperWorkSites = orgSiteList(obj.keykeeperWorkSites);
     this.keykeeperPlan = keykeeperPlanFrom(obj.keykeeperPlan);
     this.useMyItems = obj.useMyItems;
     this.useInviteLinks = obj.useInviteLinks;

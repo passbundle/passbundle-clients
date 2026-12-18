@@ -26,10 +26,12 @@ export type ShownInstallParts = InstallCommandParts & { phrase?: string[] | null
  * managed settings only from a profile an MDM installs, so its command makes
  * that profile, and a second one installs the app. Below it, what a phone's
  * MDM sets for our app: the same server and key fingerprint, under the keys
- * the phone apps read (install-command.ts, phoneSettings). A checkbox, off
- * each time, adds the flag that allows vaults that are only on the device
- * to each command, and `local_vaults` to the phone settings (DESIGN.md, "The
- * managed setting (piece 6)"). Used by the MSP
+ * the phone apps read (install-command.ts, phoneSettings). A checkbox,
+ * ticked each time, pins the extension to the browsers' toolbar; unticked,
+ * each command carries the flag that leaves it unpinned (DESIGN.md, "Pinned
+ * to the toolbar"). Another, off each time, adds the flag that allows vaults
+ * that are only on the device to each command, and `local_vaults` to the
+ * phone settings (DESIGN.md, "The managed setting (piece 6)"). Used by the MSP
  * console for each client and by a company's own Settings page, so whoever
  * sees the command sees them, and nobody else. See DESIGN.md, "Onboarding
  * through the RMM" and "Enrolling at unlock".
@@ -86,6 +88,22 @@ export type ShownInstallParts = InstallCommandParts & { phrase?: string[] | null
         setting says, in every profile on the computer.
       </p>
     }
+    <div class="tw-mb-3">
+      <label class="tw-flex tw-items-center tw-gap-2">
+        <input
+          type="checkbox"
+          bitCheckbox
+          [checked]="pin()"
+          (change)="pin.set(!pin())"
+          [attr.data-testid]="testId('pin')"
+        />
+        <span bitTypography="body2">Pin {{ productName }} to the browser's toolbar</span>
+      </label>
+      <p bitTypography="helper" class="tw-mb-0">
+        Chrome and Edge show its icon next to the address bar, so people can see whether it's
+        locked, and they can't hide it. Unticked, the command takes away a pin an earlier one set.
+      </p>
+    </div>
     <div class="tw-mb-3">
       <label class="tw-flex tw-items-center tw-gap-2">
         <input
@@ -197,13 +215,21 @@ export class KeykeeperInstallCommandComponent {
    * the device: off each time the panel opens, and not saved.
    */
   protected readonly allowLocalVaults = signal(false);
-  /** The command's options: the organization's browser setting, and the checkbox. */
+  /**
+   * Whether the command pins the extension to the browsers' toolbar: on each
+   * time the panel opens, and not saved.
+   */
+  protected readonly pin = signal(true);
+  /** The command's options: the organization's browser setting, and the checkboxes. */
   private readonly options = computed(() => ({
     ...installOptionsFor(this.browserAutofill()),
+    noPin: !this.pin(),
     allowLocalVaults: this.allowLocalVaults(),
   }));
   protected readonly refused = INSTALL_COMMAND_REFUSED;
   protected readonly profileScript = MAC_PROFILE_SCRIPT;
+  /** The product's name, from the brand, for the pin's checkbox. */
+  protected readonly productName = this.i18nService.t("keykeeperProductName");
   /** The scripts' names, which carry the product's name, from the brand. */
   protected readonly scripts = {
     windows: this.i18nService.t("keykeeperInstallScript"),

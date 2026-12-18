@@ -26,6 +26,7 @@ const keykeeperI18n = {
       keykeeperInstallScript: "Install-PassBundle.ps1",
       keykeeperInstallScriptMacLinux: "install-passbundle.sh",
       keykeeperMacProfile: "PassBundle.mobileconfig",
+      keykeeperProductName: "PassBundle",
     };
     if (key in built) {
       return built[key];
@@ -279,5 +280,107 @@ describe("KeykeeperInstallCommandComponent, allowing offline vaults", () => {
 
     expect(command("org-install")).toMatch(/ -AllowLocalVaults$/);
     expect(phoneKeys("org-install").map(([key]) => key)).toContain("local_vaults");
+  });
+});
+
+describe("KeykeeperInstallCommandComponent, pinning the extension to the toolbar", () => {
+  let fixture: ComponentFixture<KeykeeperInstallCommandComponent>;
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function render(prefix = "msp-install") {
+    await TestBed.configureTestingModule({
+      imports: [KeykeeperInstallCommandComponent],
+      providers: [
+        { provide: I18nService, useValue: keykeeperI18n },
+        { provide: PlatformUtilsService, useValue: mock<PlatformUtilsService>() },
+        { provide: ToastService, useValue: mock<ToastService>() },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(KeykeeperInstallCommandComponent);
+    fixture.componentRef.setInput("token", TOKEN);
+    fixture.componentRef.setInput("parts", parts);
+    fixture.componentRef.setInput("serverUrl", "https://vault.example.test/");
+    fixture.componentRef.setInput("whose", "Acme Dental's");
+    fixture.componentRef.setInput("joins", "Acme Dental");
+    fixture.componentRef.setInput("testIdPrefix", prefix);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  const page = () => fixture.nativeElement as HTMLElement;
+  const box = (prefix = "msp-install") =>
+    page().querySelector<HTMLInputElement>(`[data-testid="${prefix}-pin"]`)!;
+  const command = (prefix = "msp-install") =>
+    page().querySelector(`[data-testid="${prefix}-command"]`)!.textContent!;
+  const phoneRows = () => page().querySelectorAll('[data-testid="msp-install-phone-setting"]');
+  const phoneKeys = () => Array.from(phoneRows(), (row) => row.getAttribute("data-key"));
+  async function choose(platform: string) {
+    const choice = Array.from(page().querySelectorAll<HTMLElement>("bit-toggle")).find(
+      (t) => t.textContent?.trim() === platform,
+    )!;
+    choice.querySelector<HTMLInputElement>("input")!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+  async function click(target: HTMLInputElement) {
+    target.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  it("is a checkbox, ticked when the panel opens, in the product's name, and every command is without the flag", async () => {
+    await render();
+
+    expect(box().type).toBe("checkbox");
+    expect(box().checked).toBe(true);
+    const label = box().closest("label")!.textContent!.replace(/\s+/g, " ").trim();
+    expect(label).toBe("Pin PassBundle to the browser's toolbar");
+    for (const platform of ["Windows", "Mac", "Linux"]) {
+      await choose(platform);
+      expect(command()).not.toMatch(/pin/i);
+    }
+  });
+
+  it("unticked, adds the flag to the command for each kind of computer, and nothing to the phone settings", async () => {
+    await render();
+    await click(box());
+
+    expect(box().checked).toBe(false);
+    await choose("Windows");
+    expect(command()).toMatch(/ -OrgKey '[A-Za-z0-9_-]{43}' -NoPin$/);
+    await choose("Linux");
+    expect(command()).toMatch(/ --org-key '[A-Za-z0-9_-]{43}' --no-pin$/);
+    await choose("Mac");
+    expect(command()).toMatch(
+      / --org-key '[A-Za-z0-9_-]{43}' --no-pin > PassBundle\.mobileconfig$/,
+    );
+    expect(
+      page().querySelector('[data-testid="msp-install-app-command"]')!.textContent!.trim(),
+    ).toBe("./install-passbundle.sh");
+    expect(phoneKeys()).toEqual(["server_url", "org_key_fingerprint"]);
+
+    // Ticked again: gone.
+    await click(box());
+    expect(command()).not.toMatch(/pin/i);
+  });
+
+  it("goes before allowing offline vaults when both are chosen", async () => {
+    await render();
+    await click(box());
+    const offline = page().querySelector<HTMLInputElement>(
+      '[data-testid="msp-install-local-vaults"]',
+    );
+    await click(offline!);
+
+    expect(command()).toMatch(/ -NoPin -AllowLocalVaults$/);
+  });
+
+  it("is on a company's own Joining and security page too", async () => {
+    await render("org-install");
+    expect(box("org-install").checked).toBe(true);
+    await click(box("org-install"));
+
+    expect(command("org-install")).toMatch(/ -NoPin$/);
   });
 });

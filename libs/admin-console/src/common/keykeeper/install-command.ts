@@ -39,13 +39,19 @@ export type InstallCommandParts = { secret: string; fingerprint: string };
  * What the command sets besides joining: the organization's choices for the
  * browsers, and for our apps. With `browserAutofillOff`, the scripts turn off
  * Chrome's, Edge's, and Firefox's own card and address autofill by policy
- * (DESIGN.md, "Addresses and cards"). With `allowLocalVaults`, they let
- * people make vaults that are only on their computer, which our apps
- * otherwise refuse wherever the command set the server or the key
- * fingerprint, and the phone settings say the same (DESIGN.md, "The managed
- * setting (piece 6)").
+ * (DESIGN.md, "Addresses and cards"). With `noPin`, they leave our extension
+ * unpinned from Chrome's and Edge's toolbar, where they pin it otherwise, and
+ * take back a pin an earlier run set (DESIGN.md, "Pinned to the toolbar").
+ * With `allowLocalVaults`, they let people make vaults that are only on their
+ * computer, which our apps otherwise refuse wherever the command set the
+ * server or the key fingerprint, and the phone settings say the same
+ * (DESIGN.md, "The managed setting (piece 6)").
  */
-export type InstallCommandOptions = { browserAutofillOff?: boolean; allowLocalVaults?: boolean };
+export type InstallCommandOptions = {
+  browserAutofillOff?: boolean;
+  noPin?: boolean;
+  allowLocalVaults?: boolean;
+};
 
 /** The organization's setting, as the install command's options. */
 export function installOptionsFor(browserAutofill: string | undefined): InstallCommandOptions {
@@ -99,6 +105,7 @@ export function installCommand(
       ? []
       : [`-JoinSecret ${quote(parts.secret)} -OrgKey ${quote(parts.fingerprint)}`]),
     ...(options?.browserAutofillOff ? ["-DisableCardAutofill -DisableAddressAutofill"] : []),
+    ...(options?.noPin ? ["-NoPin"] : []),
     ...(options?.allowLocalVaults ? ["-AllowLocalVaults"] : []),
   ];
   return command.join(" ");
@@ -139,6 +146,7 @@ export function installSteps(
           `--org-key ${shellLiteral(parts.fingerprint)}`,
         ]),
     ...(options?.browserAutofillOff ? ["--disable-card-autofill --disable-address-autofill"] : []),
+    ...(options?.noPin ? ["--no-pin"] : []),
     ...(options?.allowLocalVaults ? ["--allow-local-vaults"] : []),
   ].join(" ");
   if (platform === "linux") {

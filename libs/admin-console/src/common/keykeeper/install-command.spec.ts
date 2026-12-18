@@ -333,3 +333,59 @@ describe("allowing vaults that are only on the device", () => {
     expect(phoneSettings(server, null, { allowLocalVaults: true })).toBeNull();
   });
 });
+
+describe("leaving the extension unpinned from the toolbar", () => {
+  const scripts = {
+    windows: "Install-PassBundle.ps1",
+    unix: "install-passbundle.sh",
+    macProfile: "PassBundle.mobileconfig",
+  };
+  const parts = { secret: token.replace("a", "s"), fingerprint: token.replace("a", "f") };
+  const server = "https://vault.example.com";
+
+  it("adds each script's flag at the end of each command, and nothing else", () => {
+    const unpinned = { noPin: true };
+    expect(installCommand(scripts.windows, server, token, parts, unpinned)).toBe(
+      `.\\Install-PassBundle.ps1 -ServerUrl 'https://vault.example.com' -EnrollmentToken '${token}' -JoinSecret '${parts.secret}' -OrgKey '${parts.fingerprint}' -NoPin`,
+    );
+    expect(installSteps("linux", scripts, server, token, parts, unpinned)).toEqual({
+      command: `./install-passbundle.sh --server-url 'https://vault.example.com' --enrollment-token '${token}' --join-secret '${parts.secret}' --org-key '${parts.fingerprint}' --no-pin`,
+    });
+    expect(installSteps("macos", scripts, server, token, parts, unpinned)).toEqual({
+      command: `./make-profile.sh --server-url 'https://vault.example.com' --enrollment-token '${token}' --join-secret '${parts.secret}' --org-key '${parts.fingerprint}' --no-pin > PassBundle.mobileconfig`,
+      // The Mac's app command still carries nothing: the profile has it.
+      app: "./install-passbundle.sh",
+    });
+    // A command made before join secrets takes it too.
+    expect(installCommand(scripts.windows, server, token, null, unpinned)).toBe(
+      `.\\Install-PassBundle.ps1 -ServerUrl 'https://vault.example.com' -EnrollmentToken '${token}' -NoPin`,
+    );
+  });
+
+  it("goes after the browsers' autofill options and before allowing offline vaults", () => {
+    const all = { browserAutofillOff: true, noPin: true, allowLocalVaults: true };
+    expect(installCommand(scripts.windows, server, token, parts, all)).toMatch(
+      / -DisableCardAutofill -DisableAddressAutofill -NoPin -AllowLocalVaults$/,
+    );
+    expect(installSteps("linux", scripts, server, token, parts, all)?.command).toMatch(
+      / --disable-card-autofill --disable-address-autofill --no-pin --allow-local-vaults$/,
+    );
+    expect(installSteps("macos", scripts, server, token, parts, all)?.command).toMatch(
+      / --disable-card-autofill --disable-address-autofill --no-pin --allow-local-vaults > PassBundle\.mobileconfig$/,
+    );
+  });
+
+  it("is nowhere in a command without it, which pins the extension", () => {
+    for (const options of [undefined, {}, { noPin: false }, { allowLocalVaults: true }]) {
+      for (const platform of INSTALL_PLATFORMS) {
+        const steps = installSteps(platform, scripts, server, token, parts, options);
+        expect(steps?.command).not.toMatch(/pin/i);
+        expect(steps?.app ?? "").not.toMatch(/pin/i);
+      }
+    }
+  });
+
+  it("changes nothing in the phone settings", () => {
+    expect(phoneSettings(server, parts, { noPin: true })).toEqual(phoneSettings(server, parts));
+  });
+});

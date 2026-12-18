@@ -70,13 +70,17 @@ export type Translate = (key: string, ...values: string[]) => string;
  * changes: who's added; that an owner here confirms one of the MSP's admins
  * first, comparing phrases, and that the rest of its people, and anyone it
  * adds later, are let in automatically after that, with no phrase compared
- * (DESIGN.md, "Joining"); what the organization keeps; and that the MSP can
- * be removed. For a move, that the MSP it has now goes first.
+ * (DESIGN.md, "Joining"); what the organization keeps; where plans are
+ * enforced (`plansEnforced`, from the organization's plan in sync), that the
+ * MSP's pool pays for it from the day it joins unless the MSP chooses that it
+ * pays directly (DESIGN.md, "Who pays for a client"); and that the MSP can be
+ * removed. For a move, that the MSP it has now goes first.
  */
 export function previewSentences(
   preview: LinkPreview,
   organizationName: string,
   t: Translate,
+  plansEnforced = false,
 ): string[] {
   const msp = preview.msp.name;
   const sentences: string[] = [];
@@ -98,7 +102,9 @@ export function previewSentences(
     );
   }
   sentences.push(
-    `${organizationName} keeps its members, items, collections, policies, and plan. ${msp} can offer its default policies; nothing changes until someone applies them.`,
+    plansEnforced
+      ? t("keykeeperMspJoinWhoPays", msp, organizationName)
+      : `${organizationName} keeps its members, items, collections, and policies. ${msp} can offer its default policies; nothing changes until someone applies them.`,
   );
   sentences.push(`You can remove ${msp} at any time, on this page.`);
   return sentences;

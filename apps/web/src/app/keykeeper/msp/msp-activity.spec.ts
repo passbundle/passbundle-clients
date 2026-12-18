@@ -371,6 +371,15 @@ describe("MSP activity sentences", () => {
     );
   });
 
+  it("says who pays for a client", () => {
+    expect(describeEvent(event({ event: "client_billed_to_pool" }))).toBe(
+      "ana@northwind.test set Acme Dental to be billed to the MSP's pool",
+    );
+    expect(describeEvent(event({ event: "client_pays_directly" }))).toBe(
+      "ana@northwind.test set Acme Dental to pay for PassBundle directly",
+    );
+  });
+
   it("reads an event it has no sentence for yet, never as the bare code", () => {
     expect(describeEvent(event({ event: "client_seat_report" }))).toBe(
       "Client seat report in Acme Dental (by ana@northwind.test)",
@@ -480,6 +489,14 @@ describe("What the MSP did, as the client's own people read it", () => {
     [
       { event: "own_company_cleared" },
       "ana@northwind.test stopped marking your organization as Northwind IT's own company",
+    ],
+    [
+      { event: "client_billed_to_pool" },
+      "ana@northwind.test set your organization to be billed to Northwind IT's pool, so Northwind IT pays for it",
+    ],
+    [
+      { event: "client_pays_directly" },
+      "ana@northwind.test set your organization to pay for PassBundle directly, so its owners pay for it on its Plan page",
     ],
   ])("%j", (fields, sentence) => {
     expect(describeClientEvent(clientEvent(fields), "Northwind IT")).toBe(sentence);

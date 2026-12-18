@@ -17,6 +17,7 @@ import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.servic
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { getById } from "@bitwarden/common/platform/misc";
+import { StateProvider } from "@bitwarden/common/platform/state";
 import { OrganizationId, CipherId, CollectionId, UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { TotpService } from "@bitwarden/common/vault/abstractions/totp.service";
@@ -26,6 +27,7 @@ import {
   attachingOff,
   attachmentsWindowOpens,
 } from "@bitwarden/common/vault/keykeeper/attachments-plan";
+import { noteKeykeeperUse } from "@bitwarden/common/vault/keykeeper/last-used-state";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { CipherAuthorizationService } from "@bitwarden/common/vault/services/cipher-authorization.service";
 import {
@@ -77,6 +79,8 @@ export class VaultCipherActionsService {
   private readonly routedVaultFilterBridgeService = inject(RoutedVaultFilterBridgeService);
   private readonly vaultCollectionService = inject(VaultCollectionService);
   private readonly cipherAuthorizationService = inject(CipherAuthorizationService);
+  // Keykeeper: for the account's last-used days.
+  private readonly keykeeperStateProvider = inject(StateProvider, { optional: true });
 
   private readonly userId$: Observable<UserId> = this.accountService.activeAccount$.pipe(getUserId);
 
@@ -545,6 +549,10 @@ export class VaultCipherActionsService {
         EventType.Cipher_ClientCopiedHiddenField,
         cipher.id,
       );
+      // Keykeeper: copying a login's code is a use of it (DESIGN.md, "When a
+      // login was last used"); its password's copy event notes that one.
+      const userId = await firstValueFrom(this.userId$);
+      await noteKeykeeperUse(this.keykeeperStateProvider, userId, cipher.id);
     }
   }
 

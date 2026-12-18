@@ -13,6 +13,8 @@ import { InactiveTwoFactorReportComponent } from "../../../dirt/reports/pages/or
 // eslint-disable-next-line no-restricted-imports
 import { KeykeeperOrgExpiringItemsReportComponent } from "../../../dirt/reports/pages/organizations/keykeeper-expiring-items-report.component";
 // eslint-disable-next-line no-restricted-imports
+import { KeykeeperOrgNotUsedReportComponent } from "../../../dirt/reports/pages/organizations/keykeeper-not-used-report.component";
+// eslint-disable-next-line no-restricted-imports
 import { OrgPasskeyReportComponent } from "../../../dirt/reports/pages/organizations/org-passkey-report.component";
 // eslint-disable-next-line no-restricted-imports
 import { ReusedPasswordsReportComponent } from "../../../dirt/reports/pages/organizations/reused-passwords-report.component";
@@ -92,6 +94,16 @@ export const organizationReportingRoutes: Routes = [
             component: KeykeeperOrgExpiringItemsReportComponent,
             data: {
               titleId: "keykeeperExpiringItemsReport",
+            },
+          },
+          // Keykeeper: logins nobody has used in 6 months, by the event log,
+          // for owners and admins (DESIGN.md, "Not used in 6 months").
+          {
+            path: "not-used-report",
+            component: KeykeeperOrgNotUsedReportComponent,
+            canActivate: [organizationPermissionsGuard((org) => org.isAdmin)],
+            data: {
+              titleId: "keykeeperNotUsedReport",
             },
           },
           // Keykeeper: members' own passwords, in numbers, for owners and admins.

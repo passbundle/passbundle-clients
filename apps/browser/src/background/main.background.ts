@@ -250,6 +250,7 @@ import { SearchService as SearchServiceAbstraction } from "@bitwarden/common/vau
 import { TotpService as TotpServiceAbstraction } from "@bitwarden/common/vault/abstractions/totp.service";
 import { VaultSettingsService as VaultSettingsServiceAbstraction } from "@bitwarden/common/vault/abstractions/vault-settings/vault-settings.service";
 import { CipherRepromptType, ExtensionPageUrls } from "@bitwarden/common/vault/enums";
+import { KeykeeperLastUsedSync } from "@bitwarden/common/vault/keykeeper/last-used-sync";
 import { allowedIn } from "@bitwarden/common/vault/keykeeper/password-change";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import {
@@ -1799,6 +1800,7 @@ export default class MainBackground {
       this.autofillTriageService,
       new WebmapperDraftService(this.stateProvider),
       this.#intraprocessMessageSender,
+      this.stateProvider,
     );
 
     this.contextMenusBackground = new ContextMenusBackground(
@@ -2182,6 +2184,20 @@ export default class MainBackground {
       undefined,
       undefined,
       [this.keykeeperSiteNeverFill.syncedPart()],
+    ).start();
+    // Keykeeper: when each login was last used, the account's own, encrypted
+    // with its key (DESIGN.md, "When a login was last used"). The popup notes
+    // uses where they happen; this takes them to and from the server.
+    new KeykeeperLastUsedSync(
+      this.apiService,
+      this.accountService,
+      this.authService,
+      this.syncService,
+      this.keyService,
+      this.encryptService,
+      this.stateProvider,
+      this.cipherService,
+      this.logService,
     ).start();
     // Keykeeper: the browser's own card and address autofill, off in a work
     // profile when an organization of an account signed in here turns them

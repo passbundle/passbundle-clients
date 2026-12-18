@@ -20,6 +20,11 @@ import {
   expirationStatus,
   itemExpiration,
 } from "@bitwarden/common/vault/keykeeper/expiration";
+import {
+  LastUsedTranslate,
+  OrgNotUsedResult,
+  orgNotUsedNote,
+} from "@bitwarden/common/vault/keykeeper/last-used";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 
 export { StrengthScorer, usernameHints };
@@ -180,4 +185,31 @@ export function expiringItems(
       a.client.localeCompare(b.client) ||
       a.name.localeCompare(b.name),
   );
+}
+
+/**
+ * Keykeeper: a client's "Not used in 6 months" in the console's table
+ * (DESIGN.md, "Not used in 6 months"): how many of its logins nobody has used
+ * in 6 months by its event log, or why it can't tell, with the client's
+ * report's own sentence for a tooltip. A dash where the person doesn't see
+ * it (they aren't an owner or admin there, or the answer couldn't be had).
+ */
+export function notUsedCell(
+  result: OrgNotUsedResult<unknown> | null | undefined,
+  t: LastUsedTranslate,
+  locale?: string,
+): { value: number | string; note: string | null } {
+  if (result == null) {
+    return { value: "-", note: null };
+  }
+  if (result.state === "ready") {
+    return { value: result.items.length, note: null };
+  }
+  const value =
+    result.state === "off"
+      ? "No event log"
+      : result.state === "neverReaches"
+        ? "Can't tell"
+        : "Can't tell yet";
+  return { value, note: orgNotUsedNote(result, t, locale) };
 }

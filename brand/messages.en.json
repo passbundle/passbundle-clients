@@ -2999,5 +2999,164 @@
   },
   "keykeeperConfirmOrgPasskeyAskAgain": {
     "message": "Confirm it's you to change when this organization's people are asked again before signing in with a passkey."
+  },
+  "keykeeperLastUsed": {
+    "message": "Last used"
+  },
+  "keykeeperLastUsedToday": {
+    "message": "Today"
+  },
+  "keykeeperLastUsedYesterday": {
+    "message": "Yesterday"
+  },
+  "keykeeperLastUsedDaysAgo": {
+    "message": "$DAYS$ days ago",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperLastUsedNotYet": {
+    "message": "Not used yet"
+  },
+  "keykeeperLastUsedByAnyone": {
+    "message": "Last used by anyone"
+  },
+  "keykeeperLastUsedByAnyoneBy": {
+    "message": "$WHEN$, by $NAME$",
+    "placeholders": {
+      "when": {
+        "content": "$1",
+        "example": "3 days ago"
+      },
+      "name": {
+        "content": "$2",
+        "example": "Ana Diaz"
+      }
+    }
+  },
+  "keykeeperLastUsedByAnyoneByFormer": {
+    "message": "$WHEN$, by someone no longer in the organization",
+    "placeholders": {
+      "when": {
+        "content": "$1",
+        "example": "March 2026"
+      }
+    }
+  },
+  "keykeeperLastUsedByAnyoneNotInLog": {
+    "message": "Not in the event log, which starts on $DATE$",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "March 3, 2026"
+      }
+    }
+  },
+  "keykeeperLastUsedByAnyoneEmptyLog": {
+    "message": "Not in the event log, which has nothing in it yet"
+  },
+  "keykeeperLastUsedByAnyoneNoLog": {
+    "message": "This organization has no event log"
+  },
+  "keykeeperNotUsedReport": {
+    "message": "Not used in 6 months"
+  },
+  "keykeeperNotUsedReportDesc": {
+    "message": "Logins you haven't used in 6 months. Using a login means filling it, copying its password or code, or opening its website from it. Remove the ones you no longer need, or change their passwords."
+  },
+  "keykeeperNotUsedReportOrgDesc": {
+    "message": "The organization's logins nobody has used in 6 months, by its event log: nobody filled one, copied its password, or viewed it. Each could be removed, or have its password changed."
+  },
+  "keykeeperNotUsedNone": {
+    "message": "No logins found that haven't been used in 6 months."
+  },
+  "keykeeperNotUsedFound": {
+    "message": "Logins not used in 6 months"
+  },
+  "keykeeperNotUsedFoundDesc": {
+    "message": "Remove the ones that aren't needed anymore, or change their passwords."
+  },
+  "keykeeperNotUsedNotCounting": {
+    "message": "Nothing has been counted yet. Counting starts the first time you fill a login, copy its password or code, or open its website."
+  },
+  "keykeeperNotUsedCountingSince": {
+    "message": "Counting started on $SINCE$. Logins never used since then show here from $FROM$; until then, only logins last used more than 6 months ago do.",
+    "placeholders": {
+      "since": {
+        "content": "$1",
+        "example": "December 17, 2026"
+      },
+      "from": {
+        "content": "$2",
+        "example": "June 17, 2027"
+      }
+    }
+  },
+  "keykeeperNotUsedLogStartsLater": {
+    "message": "The event log starts on $SINCE$, so it can't tell yet which logins nobody has used in 6 months. It can from $FROM$.",
+    "placeholders": {
+      "since": {
+        "content": "$1",
+        "example": "March 3, 2026"
+      },
+      "from": {
+        "content": "$2",
+        "example": "September 3, 2026"
+      }
+    }
+  },
+  "keykeeperNotUsedLogEmpty": {
+    "message": "The event log has nothing in it yet, so it can't tell yet which logins nobody has used in 6 months."
+  },
+  "keykeeperNotUsedLogKeptDays": {
+    "message": "This server keeps the event log for $DAYS$ days, so it can't tell which logins nobody has used in 6 months.",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "90"
+      }
+    }
+  },
+  "keykeeperNotUsedNoLog": {
+    "message": "This organization has no event log, so it can't tell which logins nobody has used."
+  },
+  "keykeeperNotUsedWhere": {
+    "message": "Where"
+  },
+  "keykeeperNotUsedPersonal": {
+    "message": "Personal"
+  },
+  "keykeeperNotUsedFolders": {
+    "message": "Shared folders"
+  },
+  "keykeeperNotUsedReach": {
+    "message": "Who can reach it"
+  },
+  "keykeeperNotUsedNoFolder": {
+    "message": "Not in a shared folder"
+  },
+  "keykeeperNotUsedOwnersOnly": {
+    "message": "Only owners and admins"
+  },
+  "keykeeperNotUsedGroup": {
+    "message": "$NAME$ (group)",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Finance"
+      }
+    }
+  },
+  "keykeeperNotUsedMore": {
+    "message": "$COUNT$ more",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "4"
+      }
+    }
   }
 }

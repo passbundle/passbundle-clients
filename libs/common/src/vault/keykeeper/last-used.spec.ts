@@ -1,0 +1,369 @@
+// Keykeeper: when each login was last used (DESIGN.md, "When a login was last
+// used", and Health's "Not used in 6 months").
+import { translate } from "../../billing/keykeeper/plan-messages.spec-util";
+import { CipherType } from "../enums";
+
+import {
+  addMonths,
+  dayInWords,
+  dayOf,
+  emptyLastUsed,
+  encryptedLength,
+  isDay,
+  LAST_USED_TYPE,
+  LastUsedDocument,
+  lastUsedByAnyoneWords,
+  lastUsedText,
+  lastUsedWords,
+  mergeLastUsed,
+  notUsedCutoff,
+  notUsedIn6Months,
+  notUsedNote,
+  noteUse,
+  OrgLastUsedAnswer,
+  orgNotUsedIn6Months,
+  orgNotUsedNote,
+  pruneLastUsed,
+  readLastUsed,
+  sameLastUsed,
+} from "./last-used";
+
+const TODAY = "2026-12-17";
+
+const doc = (since: string | null, items: Record<string, string>): LastUsedDocument => ({
+  type: LAST_USED_TYPE,
+  since,
+  items,
+});
+
+/** A login (or another kind) as the lists take it. */
+const login = (
+  id: string,
+  added: string,
+  extra: Partial<{
+    type: number;
+    isDeleted: boolean;
+    isArchived: boolean;
+    edit: boolean;
+    organizationId: string;
+  }> = {},
+) => ({
+  id,
+  type: CipherType.Login as number,
+  creationDate: new Date(`${added}T12:00:00`),
+  isDeleted: false,
+  isArchived: false,
+  edit: true,
+  ...extra,
+});
+
+describe("days", () => {
+  it("are the device's own calendar day, and only real ones count", () => {
+    expect(dayOf(new Date(2026, 11, 17, 23, 59))).toBe("2026-12-17");
+    expect(dayOf(new Date(2026, 0, 1, 0, 0))).toBe("2026-01-01");
+    expect(isDay("2026-02-28")).toBe(true);
+    expect(isDay("2026-02-29")).toBe(false);
+    expect(isDay("2028-02-29")).toBe(true);
+    expect(isDay("2026-13-01")).toBe(false);
+    expect(isDay("2026-1-01")).toBe(false);
+    expect(isDay(20261217)).toBe(false);
+  });
+
+  it("6 months are calendar months, held to the end of a shorter month", () => {
+    expect(notUsedCutoff("2026-12-17")).toBe("2026-06-17");
+    expect(notUsedCutoff("2026-08-31")).toBe("2026-02-28");
+    expect(notUsedCutoff("2028-08-31")).toBe("2028-02-29");
+    expect(notUsedCutoff("2027-03-31")).toBe("2026-09-30");
+    expect(addMonths("2026-12-17", 6)).toBe("2027-06-17");
+  });
+});
+
+describe("the map on one device", () => {
+  it("notes a use once a day: a second use the same day changes nothing, so nothing is written", () => {
+    const first = noteUse(null, "a", TODAY);
+    expect(first).toEqual(doc(TODAY, { a: TODAY }));
+    expect(noteUse(first, "a", TODAY)).toBeNull();
+    const nextDay = noteUse(first, "a", "2026-12-18");
+    expect(nextDay).toEqual(doc(TODAY, { a: "2026-12-18" }));
+    // Another item the same day is a change.
+    expect(noteUse(first, "b", TODAY)).toEqual(doc(TODAY, { a: TODAY, b: TODAY }));
+  });
+
+  it("reads only the last-used document, and leaves out days that can't be right", () => {
+    expect(readLastUsed('{"type":"passbundle.settings","items":{}}', TODAY)).toBeNull();
+    expect(readLastUsed("not json", TODAY)).toBeNull();
+    expect(readLastUsed("[1]", TODAY)).toBeNull();
+    expect(readLastUsed(null, TODAY)).toBeNull();
+    const read = readLastUsed(
+      JSON.stringify({
+        type: LAST_USED_TYPE,
+        since: "2026-12-01",
+        items: {
+          today: TODAY,
+          tomorrow: "2026-12-18",
+          // A device with a wrong clock.
+          later: "2030-01-01",
+          notADay: "2026-02-30",
+          notText: 20261201,
+        },
+        otherApp: { kept: true },
+      }),
+      TODAY,
+    );
+    expect(read).toEqual({
+      type: LAST_USED_TYPE,
+      since: "2026-12-01",
+      items: { today: TODAY, tomorrow: "2026-12-18" },
+      otherApp: { kept: true },
+    });
+  });
+
+  it("writes the same text for the same map, whatever order the items came in", () => {
+    const a = doc("2026-12-01", { b: TODAY, a: "2026-12-02" });
+    const b = doc("2026-12-01", { a: "2026-12-02", b: TODAY });
+    expect(lastUsedText(a)).toBe(lastUsedText(b));
+    expect(lastUsedText(a)).toBe(
+      '{"type":"passbundle.last-used","since":"2026-12-01","items":{"a":"2026-12-02","b":"2026-12-17"}}',
+    );
+    expect(readLastUsed(lastUsedText(a), TODAY)).toEqual(b);
+  });
+});
+
+describe("merging two devices' maps", () => {
+  const laptop = doc("2026-11-01", { shared: "2026-12-10", onlyLaptop: "2026-11-20" });
+  const phone = doc("2026-10-15", { shared: "2026-12-16", onlyPhone: "2026-12-01" });
+
+  it("keeps the later day per item and the earlier start, in either order", () => {
+    const one = mergeLastUsed(laptop, phone);
+    const other = mergeLastUsed(phone, laptop);
+    expect(one).toEqual(
+      doc("2026-10-15", {
+        shared: "2026-12-16",
+        onlyLaptop: "2026-11-20",
+        onlyPhone: "2026-12-01",
+      }),
+    );
+    expect(sameLastUsed(one, other)).toBe(true);
+    // Merging again changes nothing.
+    expect(sameLastUsed(mergeLastUsed(one, laptop), one)).toBe(true);
+    expect(sameLastUsed(mergeLastUsed(emptyLastUsed(), one), one)).toBe(true);
+  });
+
+  it("keeps the other keys of the copy read from the server", () => {
+    const server = { ...laptop, otherApp: { kept: true } };
+    expect(mergeLastUsed(server, phone).otherApp).toEqual({ kept: true });
+  });
+});
+
+describe("what a device writes", () => {
+  it("leaves out an item its last sync didn't have once its day is more than 7 days ago", () => {
+    const map = doc("2026-01-01", {
+      inVault: "2026-01-02",
+      goneLongAgo: "2026-12-09",
+      goneThisWeek: "2026-12-10",
+    });
+    expect(pruneLastUsed(map, new Set(["inVault"]), TODAY).items).toEqual({
+      inVault: "2026-01-02",
+      goneThisWeek: "2026-12-10",
+    });
+    // Before its first sync, it leaves every item.
+    expect(pruneLastUsed(map, null, TODAY).items).toEqual(map.items);
+  });
+
+  it("past the server's limit, leaves out the oldest days first", () => {
+    const items: Record<string, string> = {};
+    for (let i = 0; i < 40; i++) {
+      items[`item-${String(i).padStart(2, "0")}`] =
+        `2026-${String((i % 12) + 1).padStart(2, "0")}-01`;
+    }
+    const map = doc("2026-01-01", items);
+    const full = encryptedLength(lastUsedText(map).length);
+    const pruned = pruneLastUsed(map, null, TODAY, full - 200);
+    const kept = Object.values(pruned.items);
+    expect(kept.length).toBeLessThan(40);
+    expect(encryptedLength(lastUsedText(pruned).length)).toBeLessThanOrEqual(full - 200);
+    // Every day left is at least as late as every day dropped.
+    const dropped = Object.entries(items)
+      .filter(([id]) => !(id in pruned.items))
+      .map(([, day]) => day);
+    expect(Math.max(...dropped.map((d) => Date.parse(d)))).toBeLessThanOrEqual(
+      Math.min(...kept.map((d) => Date.parse(d))),
+    );
+  });
+
+  it("knows how long the encrypted text is, as the server measures it", () => {
+    // "2." + 24 + "|" + base64 of the padded text + "|" + 44
+    expect(encryptedLength(0)).toBe(2 + 24 + 1 + 24 + 1 + 44);
+    expect(encryptedLength(16)).toBe(2 + 24 + 1 + 44 + 1 + 44);
+  });
+});
+
+describe("a login's Last used, in words", () => {
+  const words = (day: string | null) => lastUsedWords(day, TODAY, translate, "en-US");
+
+  it("says today, yesterday, days ago up to 30, then the month, or not used yet", () => {
+    expect(words(TODAY)).toBe("Today");
+    // Another device's time zone, ahead of this one.
+    expect(words("2026-12-18")).toBe("Today");
+    expect(words("2026-12-16")).toBe("Yesterday");
+    expect(words("2026-12-14")).toBe("3 days ago");
+    expect(words("2026-11-17")).toBe("30 days ago");
+    expect(words("2026-11-16")).toBe("November 2026");
+    expect(words("2026-03-05")).toBe("March 2026");
+    expect(words(null)).toBe("Not used yet");
+  });
+
+  it("names days in words", () => {
+    expect(dayInWords("2026-03-03", "en-US")).toBe("March 3, 2026");
+  });
+});
+
+describe("the person's logins not used in 6 months", () => {
+  const items = [
+    login("used-recently", "2025-01-01"),
+    login("used-long-ago", "2025-01-01"),
+    login("never-used-old", "2025-01-01"),
+    login("never-used-new", "2026-10-01"),
+    login("card", "2025-01-01", { type: CipherType.Card }),
+    login("in-trash", "2025-01-01", { isDeleted: true }),
+    login("archived", "2025-01-01", { isArchived: true }),
+    login("cant-edit", "2025-01-01", { edit: false }),
+  ];
+  const days = {
+    "used-recently": "2026-12-01",
+    "used-long-ago": "2026-03-02",
+  };
+
+  it("once it has counted 6 months: last used before then, and never used and added before then", () => {
+    const result = notUsedIn6Months(items, doc("2026-01-10", days), TODAY);
+    expect(result.cutoff).toBe("2026-06-17");
+    expect(result.items.map(({ item, day }) => [item.id, day])).toEqual([
+      ["never-used-old", null],
+      ["used-long-ago", "2026-03-02"],
+    ]);
+    expect(result.counting).toBe("enough");
+    expect(notUsedNote(result, translate, "en-US")).toBeNull();
+  });
+
+  it("before 6 months of counting: only what was last used before then, and says when the rest shows", () => {
+    const result = notUsedIn6Months(items, doc("2026-09-01", days), TODAY);
+    expect(result.items.map(({ item }) => item.id)).toEqual(["used-long-ago"]);
+    expect(result.counting).toBe("notYet");
+    expect(result.neverUsedFrom).toBe("2027-03-01");
+    const later = notUsedIn6Months(items, doc("2026-11-01", days), TODAY);
+    expect(later.counting).toBe("notYet");
+    expect(notUsedNote(later, translate, "en-US")).toBe(
+      "Counting started on November 1, 2026. Logins never used since then show here from May 1, 2027; until then, only logins last used more than 6 months ago do.",
+    );
+  });
+
+  it("with nothing counted yet, lists nothing and says how counting starts", () => {
+    const result = notUsedIn6Months(items, null, TODAY);
+    expect(result.items).toEqual([]);
+    expect(result.counting).toBe("none");
+    expect(notUsedNote(result, translate)).toBe(
+      "Nothing has been counted yet. Counting starts the first time you fill a login, copy its password or code, or open its website.",
+    );
+  });
+});
+
+describe("an organization's logins nobody has used in 6 months, from a seeded event log", () => {
+  const items = [
+    login("used-by-ana", "2025-01-01", { organizationId: "org" }),
+    login("used-long-ago", "2025-01-01", { organizationId: "org" }),
+    login("never-used", "2025-01-01", { organizationId: "org" }),
+    login("added-lately", "2026-09-01", { organizationId: "org" }),
+    login("in-trash", "2025-01-01", { organizationId: "org", isDeleted: true }),
+    login("card", "2025-01-01", { organizationId: "org", type: CipherType.Card }),
+  ];
+  const seeded: OrgLastUsedAnswer = {
+    on: true,
+    since: "2025-11-03T12:00:00.000000Z",
+    keptDays: null,
+    data: [
+      { cipherId: "used-by-ana", date: "2026-12-14T12:00:00.000000Z", actingUserId: "ana" },
+      { cipherId: "used-long-ago", date: "2026-02-20T12:00:00.000000Z", actingUserId: "ben" },
+    ],
+  };
+
+  it("lists the logins added before then with no use since, oldest first", () => {
+    const result = orgNotUsedIn6Months(items, seeded, TODAY);
+    if (result.state !== "ready") {
+      throw new Error(result.state);
+    }
+    expect(result.items.map(({ item, use }) => [item.id, use?.actingUserId ?? null])).toEqual([
+      ["never-used", null],
+      ["used-long-ago", "ben"],
+    ]);
+    expect(orgNotUsedNote(result, translate)).toBeNull();
+  });
+
+  it("says when the log starts too recently to tell, and when it can", () => {
+    const result = orgNotUsedIn6Months(
+      items,
+      { ...seeded, since: "2026-09-03T12:00:00.000000Z" },
+      TODAY,
+    );
+    expect(result).toEqual({ state: "notYet", since: "2026-09-03", from: "2027-03-03" });
+    expect(orgNotUsedNote(result, translate, "en-US")).toBe(
+      "The event log starts on September 3, 2026, so it can't tell yet which logins nobody has used in 6 months. It can from March 3, 2027.",
+    );
+  });
+
+  it("says when the server keeps the log too short to ever tell", () => {
+    const result = orgNotUsedIn6Months(items, { ...seeded, keptDays: 90 }, TODAY);
+    expect(result).toEqual({ state: "neverReaches", keptDays: 90 });
+    expect(orgNotUsedNote(result, translate)).toBe(
+      "This server keeps the event log for 90 days, so it can't tell which logins nobody has used in 6 months.",
+    );
+    // A year is long enough.
+    expect(orgNotUsedIn6Months(items, { ...seeded, keptDays: 365 }, TODAY).state).toBe("ready");
+  });
+
+  it("says when there's no event log, or nothing in it", () => {
+    const off = orgNotUsedIn6Months(items, { on: false, data: [] }, TODAY);
+    expect(off).toEqual({ state: "off" });
+    expect(orgNotUsedNote(off, translate)).toBe(
+      "This organization has no event log, so it can't tell which logins nobody has used.",
+    );
+    expect(orgNotUsedIn6Months(items, null, TODAY)).toEqual({ state: "off" });
+    const empty = orgNotUsedIn6Months(items, { on: true, since: null, data: [] }, TODAY);
+    expect(empty).toEqual({ state: "empty" });
+    expect(orgNotUsedNote(empty, translate)).toBe(
+      "The event log has nothing in it yet, so it can't tell yet which logins nobody has used in 6 months.",
+    );
+  });
+});
+
+describe("Last used by anyone, in the admin console's item view", () => {
+  const members = [
+    { userId: "ana", name: "Ana Diaz", email: "ana@example.test" },
+    { userId: "ben", name: null, email: "ben@example.test" },
+  ];
+  const answer: OrgLastUsedAnswer = {
+    on: true,
+    since: "2026-03-03T12:00:00.000000Z",
+    data: [
+      { cipherId: "by-ana", date: "2026-12-14T12:00:00.000000Z", actingUserId: "ana" },
+      { cipherId: "by-ben", date: "2026-03-20T12:00:00.000000Z", actingUserId: "ben" },
+      { cipherId: "by-former", date: "2026-12-16T12:00:00.000000Z", actingUserId: "gone" },
+    ],
+  };
+  const words = (id: string, given: OrgLastUsedAnswer | null = answer) =>
+    lastUsedByAnyoneWords(given, id, members, TODAY, translate, "en-US");
+
+  it("names when and who, from the member list", () => {
+    expect(words("by-ana")).toBe("3 days ago, by Ana Diaz");
+    expect(words("by-ben")).toBe("March 2026, by ben@example.test");
+    expect(words("by-former")).toBe("Yesterday, by someone no longer in the organization");
+  });
+
+  it("says plainly when the log has nothing for it, or there's no log", () => {
+    expect(words("never")).toBe("Not in the event log, which starts on March 3, 2026");
+    expect(words("never", { on: true, since: null, data: [] })).toBe(
+      "Not in the event log, which has nothing in it yet",
+    );
+    expect(words("by-ana", { on: false })).toBe("This organization has no event log");
+    expect(words("by-ana", null)).toBeNull();
+  });
+});

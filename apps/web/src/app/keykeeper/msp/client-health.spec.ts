@@ -1,4 +1,6 @@
+import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spec-util";
 import { CipherType, FieldType } from "@bitwarden/common/vault/enums";
+import { orgNotUsedIn6Months } from "@bitwarden/common/vault/keykeeper/last-used";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { FieldView } from "@bitwarden/common/vault/models/view/field.view";
 import { LoginView } from "@bitwarden/common/vault/models/view/login.view";
@@ -7,6 +9,7 @@ import {
   clientHealth,
   clientItemsToCheck,
   expiringItems,
+  notUsedCell,
   StrengthScorer,
   usernameHints,
 } from "./client-health";
@@ -187,5 +190,52 @@ describe("Expiring across clients", () => {
     const trashed = named(expiringNote("acme", "2026-10-01"), "1", "Trashed");
     trashed.deletedDate = new Date(2026, 9, 2);
     expect(expiringItems([trashed], clients, today)).toEqual([]);
+  });
+});
+
+describe("a client's Not used in 6 months, in the MSP console", () => {
+  const TODAY = "2026-12-17";
+  const old = (org: string, id: string) => {
+    const cipher = login(org, "pw");
+    cipher.id = id;
+    cipher.creationDate = new Date(2025, 0, 1, 12);
+    return cipher;
+  };
+  const items = [old("acme", "used"), old("acme", "unused-1"), old("acme", "unused-2")];
+
+  it("counts the client's logins nobody used in 6 months, by its event log", () => {
+    const result = orgNotUsedIn6Months(
+      items,
+      {
+        on: true,
+        since: "2025-06-01T12:00:00.000000Z",
+        data: [{ cipherId: "used", date: "2026-12-01T12:00:00.000000Z", actingUserId: "ana" }],
+      },
+      TODAY,
+    );
+    expect(notUsedCell(result, translate)).toEqual({ value: 2, note: null });
+  });
+
+  it("says when it can't tell yet, can't ever tell, or the client has no event log", () => {
+    const notYet = orgNotUsedIn6Months(
+      items,
+      { on: true, since: "2026-10-01T12:00:00.000000Z", data: [] },
+      TODAY,
+    );
+    expect(notUsedCell(notYet, translate, "en-US")).toEqual({
+      value: "Can't tell yet",
+      note: "The event log starts on October 1, 2026, so it can't tell yet which logins nobody has used in 6 months. It can from April 1, 2027.",
+    });
+    const short = orgNotUsedIn6Months(
+      items,
+      { on: true, since: "2025-06-01T12:00:00.000000Z", keptDays: 30, data: [] },
+      TODAY,
+    );
+    expect(notUsedCell(short, translate).value).toBe("Can't tell");
+    expect(notUsedCell(orgNotUsedIn6Months(items, { on: false }, TODAY), translate).value).toBe(
+      "No event log",
+    );
+    // A client the person isn't an owner or admin of, or whose answer couldn't be had.
+    expect(notUsedCell(undefined, translate)).toEqual({ value: "-", note: null });
   });
 });

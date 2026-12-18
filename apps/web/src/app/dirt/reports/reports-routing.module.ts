@@ -11,6 +11,7 @@ import { BreachReportComponent } from "./pages/breach-report.component";
 import { ExposedPasswordsReportComponent } from "./pages/exposed-passwords-report.component";
 import { InactiveTwoFactorReportComponent } from "./pages/inactive-two-factor-report.component";
 import { KeykeeperExpiringItemsReportComponent } from "./pages/keykeeper-expiring-items-report.component";
+import { KeykeeperNotUsedReportComponent } from "./pages/keykeeper-not-used-report.component";
 import { PasskeyReportComponent } from "./pages/passkey-report.component";
 import { ReportsHomeComponent } from "./pages/reports-home.component";
 import { ReusedPasswordsReportComponent } from "./pages/reused-passwords-report.component";
@@ -39,6 +40,12 @@ const routes: Routes = [
         path: "expiring-items-report",
         component: KeykeeperExpiringItemsReportComponent,
         data: { titleId: "keykeeperExpiringItemsReport" },
+      },
+      {
+        // Keykeeper
+        path: "not-used-report",
+        component: KeykeeperNotUsedReportComponent,
+        data: { titleId: "keykeeperNotUsedReport" },
       },
       {
         path: "breach-report",

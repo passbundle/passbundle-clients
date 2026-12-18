@@ -31,6 +31,13 @@ import {
   expirationBadgeVariant,
   expirationLabel,
 } from "@bitwarden/common/vault/keykeeper/expiration";
+import {
+  dayOf,
+  OrgLastUsedAnswer,
+  OrgNotUsedResult,
+  orgNotUsedIn6Months,
+} from "@bitwarden/common/vault/keykeeper/last-used";
+import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { DialogService, ToastService, TooltipDirective } from "@bitwarden/components";
 import { templateDefinition } from "@bitwarden/vault";
 
@@ -63,6 +70,7 @@ import {
   ExpiringItem,
   expiringItems,
   ItemToFix,
+  notUsedCell,
   StrengthScorer,
 } from "./client-health";
 import { clientOwnerLine, clientOwnerProblem } from "./client-owner";
@@ -297,6 +305,12 @@ const CLIENT_FEATURES = {
                   <th bitCell title="Passwords with a strength of 2 or less out of 4">Weak</th>
                   <th bitCell title="Passwords used by more than one login">Reused</th>
                   <th bitCell [title]="exposedTitle">Exposed</th>
+                  <th
+                    bitCell
+                    title="Logins nobody in the client has used in 6 months, by its event log"
+                  >
+                    Not used in 6 months
+                  </th>
                   <th bitCell><span class="tw-sr-only">Actions</span></th>
                 </tr>
               </ng-container>
@@ -400,6 +414,11 @@ const CLIENT_FEATURES = {
                           context: { client: client, value: clientHealth.exposed, what: 'exposed' }
                         "
                       />
+                    </td>
+                    <!-- Keykeeper: its logins nobody has used in 6 months (DESIGN.md, "Not used in 6 months"). -->
+                    @let notUsed = notUsedOf(client);
+                    <td bitCell data-testid="msp-client-not-used" [attr.title]="notUsed.note">
+                      {{ notUsed.value }}
                     </td>
                     <td bitCell>
                       <!-- Keykeeper: a client's actions, one to a line so each stays whole and
@@ -1187,6 +1206,13 @@ export class KeykeeperMspComponent implements OnInit {
   );
   /** Expired and soon-expiring items across the clients, from the same items. */
   protected readonly expiring = signal<ExpiringItem[] | null>(null);
+  /**
+   * Keykeeper: each client's logins nobody has used in 6 months, by its event
+   * log, for the clients the person is an owner or admin of (DESIGN.md, "Not
+   * used in 6 months"); null while it's worked out.
+   */
+  protected readonly notUsed = signal<Map<string, OrgNotUsedResult<CipherView>> | null>(null);
+  private readonly notUsedI18n = inject(I18nService);
   /** Keykeeper: the person's own memberships, for which clients' admin consoles their role opens. */
   private readonly organizationService = inject(OrganizationService);
   private readonly myOrganizations = toSignal(
@@ -1344,6 +1370,7 @@ export class KeykeeperMspComponent implements OnInit {
     this.newStaffAccess.set(null);
     this.health.set(null);
     this.expiring.set(null);
+    this.notUsed.set(null);
     this.exposedCheck.set(null);
     this.ownHealth.set(null);
     this.events.set([]);
@@ -1901,6 +1928,7 @@ export class KeykeeperMspComponent implements OnInit {
       };
       // Weak and reused first; exposed follows when the breach check is done.
       this.health.set(clientHealth(ciphers, clientIds, score));
+      void this.computeNotUsed(msp, ciphers, run);
       // With checking after unlocking off, nothing goes to the breach service
       // until the person asks. Automatic checks read the setting again just
       // before each request, so one turned off meanwhile sends nothing more.
@@ -1950,6 +1978,65 @@ export class KeykeeperMspComponent implements OnInit {
         this.showError(e);
       }
     }
+  }
+
+  /**
+   * Keykeeper: each client's logins nobody has used in 6 months, from its own
+   * event log (the server answers its owners and admins only) and the
+   * client's items the person's vault holds, as the other counts are.
+   */
+  private async computeNotUsed(msp: MspDetails, ciphers: CipherView[], run: AbortController) {
+    const today = dayOf(new Date());
+    const results = new Map<string, OrgNotUsedResult<CipherView>>();
+    await Promise.all(
+      msp.clients
+        .filter((client) => this.readsNotUsed(client))
+        .map(async (client) => {
+          try {
+            const answer = (await this.apiService.send(
+              "GET",
+              `/keykeeper/organizations/${encodeURIComponent(client.id)}/last-used`,
+              null,
+              true,
+              true,
+            )) as OrgLastUsedAnswer | null;
+            results.set(
+              client.id,
+              orgNotUsedIn6Months(
+                ciphers.filter((c) => c.organizationId === client.id),
+                answer,
+                today,
+              ),
+            );
+          } catch {
+            // An older server, or this client's log couldn't be read: a dash.
+          }
+        }),
+    );
+    if (!run.signal.aborted) {
+      this.notUsed.set(results);
+    }
+  }
+
+  /** Whether the person sees a client's "Not used in 6 months": its owners and admins who see its items. */
+  private readsNotUsed(client: MspClient): boolean {
+    return this.seesItems(client) && (client.you?.type ?? 2) <= 1;
+  }
+
+  /** A client's "Not used in 6 months" for the table. */
+  protected notUsedOf(client: MspClient): { value: number | string; note: string | null } {
+    if (!this.readsNotUsed(client)) {
+      return { value: "-", note: null };
+    }
+    const all = this.notUsed();
+    if (all == null) {
+      return { value: "...", note: null };
+    }
+    return notUsedCell(
+      all.get(client.id),
+      (key, ...values) => this.notUsedI18n.t(key, values[0], values[1], values[2]),
+      this.notUsedI18n.translationLocale,
+    );
   }
 
   /** "1 item" or "N items": what couldn't be checked is counted in items everywhere. */

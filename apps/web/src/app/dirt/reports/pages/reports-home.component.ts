@@ -89,6 +89,11 @@ export class ReportsHomeComponent implements OnInit {
         ...reports[ReportType.KeykeeperExpiringItems],
         variant: ReportVariant.Enabled,
       },
+      // Keykeeper: logins not used in 6 months, for everyone.
+      {
+        ...reports[ReportType.KeykeeperNotUsed],
+        variant: ReportVariant.Enabled,
+      },
     ];
 
     if (passkeyReportEnabled) {

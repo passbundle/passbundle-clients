@@ -1,0 +1,82 @@
+<app-header></app-header>
+
+<bit-container>
+  <p>
+    {{
+      (isAdminConsoleActive ? "keykeeperNotUsedReportOrgDesc" : "keykeeperNotUsedReportDesc") | i18n
+    }}
+  </p>
+  @if (!hasLoaded && loading) {
+    <div>
+      <bit-icon
+        name="bwi-spinner"
+        class="bwi-spin tw-text-muted"
+        [title]="'loading' | i18n"
+      ></bit-icon>
+      <span class="tw-sr-only">{{ "loading" | i18n }}</span>
+    </div>
+  } @else {
+    <div class="tw-mt-4">
+      @if (note) {
+        <bit-callout type="info" [title]="null" data-testid="keykeeper-not-used-note">
+          {{ note }}
+        </bit-callout>
+      }
+      @if (!ciphers.length) {
+        @if (!cantTell) {
+          <bit-callout type="success" title="{{ 'goodNews' | i18n }}">
+            {{ "keykeeperNotUsedNone" | i18n }}
+          </bit-callout>
+        }
+      } @else {
+        <bit-callout type="warning" title="{{ 'keykeeperNotUsedFound' | i18n }}">
+          {{ "keykeeperNotUsedFoundDesc" | i18n }}
+        </bit-callout>
+        <bit-table-scroll [dataSource]="dataSource" [rowSize]="75" layout="fixed">
+          <ng-container header>
+            <th bitCell class="tw-w-12"></th>
+            <th bitCell>{{ "name" | i18n }}</th>
+            @if (isAdminConsoleActive) {
+              <th bitCell class="tw-w-1/4">{{ "keykeeperNotUsedFolders" | i18n }}</th>
+              <th bitCell class="tw-w-1/4">{{ "keykeeperNotUsedReach" | i18n }}</th>
+              <th bitCell class="tw-w-1/5">{{ "keykeeperLastUsedByAnyone" | i18n }}</th>
+            } @else {
+              <th bitCell class="tw-w-1/4">{{ "keykeeperNotUsedWhere" | i18n }}</th>
+              <th bitCell class="tw-w-1/5">{{ "keykeeperLastUsed" | i18n }}</th>
+            }
+          </ng-container>
+          <ng-template bitRowDef let-row>
+            <td bitCell>
+              <vault-keykeeper-item-tile [cipher]="row" />
+            </td>
+            <td bitCell class="tw-truncate tw-max-w-0">
+              <a
+                bitLink
+                href="#"
+                appStopClick
+                (click)="selectCipher(row)"
+                title="{{ 'editItemWithName' | i18n: row.name }}"
+                >{{ row.name }}</a
+              >
+              <br />
+              <small>{{ row.subTitle }}</small>
+            </td>
+            @if (isAdminConsoleActive) {
+              <td bitCell class="tw-truncate tw-max-w-0" data-testid="keykeeper-not-used-folders">
+                {{ folders.get(row.id) }}
+              </td>
+              <td bitCell class="tw-truncate tw-max-w-0" data-testid="keykeeper-not-used-reach">
+                <span [title]="reach.get(row.id) ?? ''">{{ reach.get(row.id) }}</span>
+              </td>
+            } @else {
+              <td bitCell class="tw-truncate tw-max-w-0" data-testid="keykeeper-not-used-where">
+                {{ where(row) }}
+              </td>
+            }
+            <td bitCell data-testid="keykeeper-not-used-last-used">{{ lastUsed.get(row.id) }}</td>
+          </ng-template>
+        </bit-table-scroll>
+      }
+    </div>
+  }
+</bit-container>

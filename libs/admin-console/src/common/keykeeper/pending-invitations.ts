@@ -1,7 +1,8 @@
 // Keykeeper: an invitation follows the email (DESIGN.md, "An invitation
-// follows the email (D61)", in the meta repo). Someone who ignored their
-// invitation and made their own account with that email sees "<organization>
-// invited you" with Join on the vault page, every time it opens, until they
+// follows the email (D61)", in the meta repo), the same in the web vault and
+// the extension. Someone who ignored their invitation and made their own
+// account with that email sees "<organization> invited you" with Join on the
+// vault page, every time it opens, until they
 // join or an admin takes the invitation back. Not now hides it from the page
 // only. Joining is their one click: upstream's acceptance, with account
 // recovery enrollment where the organization has it, as the emailed link's.

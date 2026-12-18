@@ -1,6 +1,11 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, Injector, OnInit, inject, signal } from "@angular/core";
 import { firstValueFrom } from "rxjs";
 
+import {
+  KeykeeperPendingInvitations,
+  PendingInvitation,
+  invitationLine,
+} from "@bitwarden/admin-console/common";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
@@ -11,18 +16,12 @@ import { KeyService } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService } from "@bitwarden/legacy-crypto";
 
-import {
-  KeykeeperPendingInvitations,
-  PendingInvitation,
-  invitationLine,
-} from "./pending-invitations";
-
 /**
  * Keykeeper: on the vault page, "<organization> invited you" with Join, for
  * each invitation waiting for this account's email, every time the page
  * opens, until they join or an admin takes it back. Not now hides it from
- * the page only. See pending-invitations.ts and DESIGN.md, "An invitation
- * follows the email (D61)".
+ * the page only. See pending-invitations.ts (@bitwarden/admin-console/common)
+ * and DESIGN.md, "An invitation follows the email (D61)".
  */
 @Component({
   selector: "app-keykeeper-pending-invitations",
@@ -59,8 +58,8 @@ import {
 export class KeykeeperPendingInvitationsComponent implements OnInit {
   private readonly apiService = inject(ApiService);
   private readonly accountService = inject(AccountService);
-  private readonly keyService = inject(KeyService);
-  private readonly encryptService = inject(EncryptService);
+  // The keys only when someone joins, so the vault page needs nothing more to open.
+  private readonly injector = inject(Injector);
   private readonly syncService = inject(SyncService);
   private readonly toastService = inject(ToastService);
 
@@ -68,11 +67,11 @@ export class KeykeeperPendingInvitationsComponent implements OnInit {
     send: (method, path, body) => this.apiService.send(method, path, body, true, method === "GET"),
     recoveryKey: async (publicKey) => {
       const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
-      const userKey = await firstValueFrom(this.keyService.userKey$(userId));
+      const userKey = await firstValueFrom(this.injector.get(KeyService).userKey$(userId));
       if (userKey == null) {
         throw new Error("Unlock to join.");
       }
-      const wrapped = await this.encryptService.encapsulateKeyUnsigned(
+      const wrapped = await this.injector.get(EncryptService).encapsulateKeyUnsigned(
         userKey,
         Utils.fromB64ToArray(publicKey),
       );

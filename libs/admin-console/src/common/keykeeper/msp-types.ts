@@ -49,11 +49,19 @@ export type MspClient = {
   removedSinceToken?: number;
   /**
    * The organization was one of its own and joined with a code its owner
-   * entered: its own owner confirms the MSP's first people there, and it
-   * keeps its own plan (DESIGN.md, "An organization that already uses
-   * PassBundle"). Older servers leave it out.
+   * entered: its own owner confirms the MSP's first people there (DESIGN.md,
+   * "An organization that already uses PassBundle"). Older servers leave it
+   * out.
    */
   joinedWithCode?: boolean;
+  /**
+   * Who pays for the client, where plans are enforced: false is "Billed to
+   * our pool", the default, and true "The client pays directly" (DESIGN.md,
+   * "Who pays for a client"). Null on a server that doesn't enforce plans,
+   * which bills nobody, and left out by older servers: then the console has
+   * no such choice.
+   */
+  clientPays?: boolean | null;
   /**
    * The client's own owners, invited or joined: never one of the MSP's
    * people. Where plans are enforced, 30 days after the MSP's plan ends only

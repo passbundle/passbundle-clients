@@ -66,7 +66,11 @@ describe("KeykeeperChangeOnSiteComponent", () => {
         { provide: AccountService, useValue: { activeAccount$: of({ id: "user-1" }) } },
         {
           provide: I18nService,
-          useValue: { t: (key: string, ...args: string[]) => [key, ...args].join(" ") },
+          // The i18n pipe passes its unused arguments as undefined: they say nothing.
+          useValue: {
+            t: (key: string, ...args: (string | undefined)[]) =>
+              [key, ...args.filter((a) => a != null)].join(" "),
+          },
         },
       ],
     });

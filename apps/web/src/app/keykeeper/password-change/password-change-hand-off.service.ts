@@ -80,9 +80,12 @@ export class KeykeeperPasswordChangeHandOffService {
       this.poll();
       return true;
     }
+    // Narrowed by its own field: a refusal names why; no answer is "didn't answer".
+    const reason: HandOffRefusal | "noAnswer" =
+      answer != null && answer.handedOver === false ? answer.reason : "noAnswer";
     this.toastService.showToast({
       variant: "error",
-      message: this.i18nService.t(HAND_OFF_REFUSAL_WORDS[answer?.reason ?? "noAnswer"]),
+      message: this.i18nService.t(HAND_OFF_REFUSAL_WORDS[reason]),
     });
     return false;
   }

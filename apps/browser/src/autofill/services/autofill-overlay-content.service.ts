@@ -235,6 +235,7 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       this.removeCachedFormFieldEventListeners(formFieldElement);
       formFieldElement.removeEventListener(EVENTS.BLUR, this.handleFormFieldBlurEvent);
       formFieldElement.removeEventListener(EVENTS.KEYUP, this.handleFormFieldKeyupEventAsListener);
+      formFieldElement.removeEventListener(EVENTS.CHANGE, this.keykeeperReportNewPassword);
     });
     this.clearFocusInlineMenuListTimeout();
     this.clearCloseInlineMenuOnRedirectTimeout();
@@ -486,7 +487,26 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       EVENTS.CLICK,
       this.handleFormFieldClickEvent(formFieldElement),
     );
+    // Keykeeper: see keykeeperReportNewPassword.
+    formFieldElement.addEventListener(EVENTS.CHANGE, this.keykeeperReportNewPassword);
   }
+
+  /**
+   * Keykeeper: tells the background the form has a new password in it, when
+   * one of its fields changes (and at once when a password is pasted), so a
+   * password the generator made is saved before the form is sent, and the
+   * username typed after it goes to the same login
+   * (keykeeper/generated-saves.ts). Only with a new password in the form.
+   */
+  private keykeeperReportNewPassword = (event: Event) => {
+    if (!this.formFieldElements.has(event.target as ElementWithOpId<FormFieldElement>)) {
+      return;
+    }
+    const data = this.getFormFieldData();
+    if (data.newPassword) {
+      void this.sendExtensionMessage("keykeeperNewPasswordEntered", data);
+    }
+  };
 
   /**
    * Removes any cached form field element handlers that are encountered
@@ -950,8 +970,13 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       // typed before Enter were missing from what the save and update prompts
       // offered, and a prompt offered a password without them (DESIGN.md,
       // "Missed save prompts on fast sites").
-      () => {
+      (event: Event) => {
         this.keepTypedValue(formFieldElement);
+        // Keykeeper: a pasted password is reported at once (keykeeperReportNewPassword).
+        const inputType = (event as InputEvent).inputType;
+        if (inputType === "insertFromPaste" || inputType === "insertReplacementText") {
+          this.keykeeperReportNewPassword(event);
+        }
         debounced();
       },
       this.getFormFieldHandlerMemoIndex(formFieldElement, EVENTS.INPUT),

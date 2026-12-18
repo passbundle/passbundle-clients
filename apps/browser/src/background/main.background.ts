@@ -391,6 +391,7 @@ import {
   localStateStore,
 } from "../autofill/keykeeper/browser-autofill-switches";
 import { keykeeperFillPicker as fillPickerHooks } from "../autofill/keykeeper/fill-field-menu";
+import { confirmInTab, GeneratedSaves } from "../autofill/keykeeper/generated-saves";
 import {
   keykeeperSiteFixes as siteFixHooks,
   keykeeperSiteNeverFill as siteNeverFillHooks,
@@ -1749,6 +1750,20 @@ export default class MainBackground {
     this.overlayNotificationsBackground = new OverlayNotificationsBackground(
       this.logService,
       this.notificationBackground,
+      // Keykeeper: generated passwords saved at once (DESIGN.md, "Saving").
+      new GeneratedSaves({
+        accountService: this.accountService,
+        authService: this.authService,
+        cipherService: this.cipherService,
+        // Made at sign-in (initOverlayAndTabsBackground), after this.
+        generatorHistory: () => this.generatorHistoryService,
+        confirmSaved: async (name, cipherId, tab) =>
+          confirmInTab(
+            () => this.notificationBackground.triggerLoginSavedNotification(name, cipherId, tab),
+            (error) => this.logService.error(error),
+          ),
+        logService: this.logService,
+      }),
     );
 
     this.autoSubmitLoginBackground = new AutoSubmitLoginBackground(

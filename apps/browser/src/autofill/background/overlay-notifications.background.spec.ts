@@ -7,6 +7,7 @@ import { LogService } from "@bitwarden/common/platform/abstractions/log.service"
 import { EnvironmentServerConfigData } from "@bitwarden/common/platform/models/data/server-config.data";
 
 import { BrowserApi } from "../../platform/browser/browser-api";
+import { GeneratedSaves } from "../keykeeper/generated-saves";
 import { pageShowsRefusedSignIn } from "../keykeeper/sign-in-refused";
 import AutofillField from "../models/autofill-field";
 import AutofillPageDetails from "../models/autofill-page-details";
@@ -734,6 +735,66 @@ describe("OverlayNotificationsBackground", () => {
       await flushPromises();
     });
 
+    // Keykeeper: a password the generator made is saved at once
+    // (keykeeper/generated-saves.ts, DESIGN.md "Generated passwords are saved at once").
+    describe("a generated password in the page (Keykeeper)", () => {
+      let generatedSaves: MockProxy<GeneratedSaves>;
+      const filled = {
+        uri: "https://example.com/join",
+        username: "",
+        password: "",
+        newPassword: "Gen3rated-Pass-1",
+      };
+
+      const tabsGet = chrome.tabs.get;
+
+      beforeEach(() => {
+        generatedSaves = mock<GeneratedSaves>();
+        generatedSaves.entered.mockResolvedValue(undefined);
+        overlayNotificationsBackground["keykeeperGeneratedSaves"] = generatedSaves;
+        chrome.tabs.get = jest.fn().mockImplementation((tabId, callback) => {
+          callback(mock<chrome.tabs.Tab>({ id: tabId, status: "complete", url: sender.url }));
+        });
+      });
+
+      afterEach(() => {
+        chrome.tabs.get = tabsGet;
+      });
+
+      it("saves one filled from the menu at once, keeps it for the form, and asks nothing before the form is sent", async () => {
+        sendMockExtensionMessage({ command: "generatedPasswordFilled", ...filled }, sender);
+        await flushPromises();
+
+        expect(generatedSaves.entered).toHaveBeenCalledWith(sender.tab, filled);
+        expect(
+          overlayNotificationsBackground["modifyLoginCipherFormData"].get(sender.tab.id),
+        ).toEqual(filled);
+
+        // Upstream took the fill for a submission after a second and a half.
+        jest.advanceTimersByTime(1500);
+        await flushPromises();
+        expect(notificationAddLoginSpy).not.toHaveBeenCalled();
+        expect(notificationChangedPasswordSpy).not.toHaveBeenCalled();
+      });
+
+      it("passes on a new password the page reports, pasted or typed", async () => {
+        sendMockExtensionMessage({ command: "keykeeperNewPasswordEntered", ...filled }, sender);
+        await flushPromises();
+
+        expect(generatedSaves.entered).toHaveBeenCalledWith(sender.tab, filled);
+      });
+
+      it("passes on nothing from a tab the save prompt doesn't watch", async () => {
+        sendMockExtensionMessage(
+          { command: "keykeeperNewPasswordEntered", ...filled },
+          mock<chrome.runtime.MessageSender>({ tab: { id: 2, url: "https://example.com" } }),
+        );
+        await flushPromises();
+
+        expect(generatedSaves.entered).not.toHaveBeenCalled();
+      });
+    });
+
     describe("ignored web requests", () => {
       it("ignores requests from urls that do not start with a valid protocol", async () => {
         sender.url = "chrome-extension://extension-id";
@@ -1055,6 +1116,66 @@ describe("OverlayNotificationsBackground", () => {
 
       // Keykeeper: a sign-in the site turned down, as the page after it says,
       // offers nothing (keykeeper/sign-in-refused.ts, DESIGN.md "Saving").
+      // Keykeeper: the form a generated password was saved from, sent
+      // (keykeeper/generated-saves.ts).
+      describe("the form a generated password was saved from (Keykeeper)", () => {
+        let generatedSaves: MockProxy<GeneratedSaves>;
+
+        beforeEach(() => {
+          generatedSaves = mock<GeneratedSaves>();
+          overlayNotificationsBackground["keykeeperGeneratedSaves"] = generatedSaves;
+          chrome.tabs.get = jest.fn().mockImplementationOnce((tabId, callback) => {
+            callback(
+              mock<chrome.tabs.Tab>({ id: sender.tab.id, status: "complete", url: sender.url }),
+            );
+          });
+        });
+
+        const complete = async () => {
+          triggerWebRequestOnCompletedEvent(
+            mock<chrome.webRequest.OnCompletedDetails>({
+              url: sender.url,
+              tabId: sender.tab.id,
+              requestId,
+            }),
+          );
+          await flushPromises();
+        };
+
+        it("asks nothing once its save is finished", async () => {
+          generatedSaves.submitted.mockResolvedValue("confirmed");
+
+          await complete();
+
+          expect(generatedSaves.submitted).toHaveBeenCalledWith(
+            expect.objectContaining({ id: sender.tab.id }),
+            expect.objectContaining({ username: "username", newPassword: "newPassword" }),
+            expect.any(Function),
+          );
+          expect(notificationChangedPasswordSpy).not.toHaveBeenCalled();
+          expect(notificationAddLoginSpy).not.toHaveBeenCalled();
+        });
+
+        it("asks nothing when the site turned it down, and keeps watching the tab", async () => {
+          generatedSaves.submitted.mockResolvedValue("refused");
+
+          await complete();
+
+          expect(notificationAddLoginSpy).not.toHaveBeenCalled();
+          expect(
+            overlayNotificationsBackground["websiteOriginsWithFields"].has(sender.tab.id),
+          ).toBe(true);
+        });
+
+        it("leaves any other submission to the save prompt", async () => {
+          generatedSaves.submitted.mockResolvedValue(null);
+
+          await complete();
+
+          expect(notificationAddLoginSpy).toHaveBeenCalled();
+        });
+      });
+
       describe("reading the page for a sign-in the site turned down (Keykeeper)", () => {
         let spies: jest.SpyInstance[] = [];
         // A browser that can read the page (these tests' chrome.tabs.get

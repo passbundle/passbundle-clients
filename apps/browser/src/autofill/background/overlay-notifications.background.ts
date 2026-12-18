@@ -4,6 +4,7 @@ import { CLEAR_NOTIFICATION_LOGIN_DATA_DURATION } from "@bitwarden/common/autofi
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 
 import { BrowserApi } from "../../platform/browser/browser-api";
+import { GeneratedSaves } from "../keykeeper/generated-saves";
 import { pageShowsRefusedSignIn } from "../keykeeper/sign-in-refused";
 import { UsernameSteps } from "../keykeeper/username-steps";
 import { whenTabLoaded } from "../keykeeper/when-tab-loaded";
@@ -40,8 +41,12 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
   private keykeeperUsernameSteps = new UsernameSteps();
   private readonly formSubmissionRequestMethods: Set<string> = new Set(["POST", "PUT", "PATCH"]);
   private readonly extensionMessageHandlers: OverlayNotificationsExtensionMessageHandlers = {
+    // Keykeeper: kept, and saved at once, but not a submission (keykeeper/generated-saves.ts).
     generatedPasswordFilled: ({ message, sender }) =>
-      this.handleModifiedLoginFormData(message, sender),
+      this.keykeeperGeneratedPasswordFilled(message, sender),
+    // Keykeeper: a new password in a page's form, before it's sent.
+    keykeeperNewPasswordEntered: ({ message, sender }) =>
+      this.keykeeperNewPasswordEntered(message, sender),
     formFieldSubmitted: ({ message, sender }) => this.handleModifiedLoginFormData(message, sender),
     collectPageDetailsResponse: ({ message, sender }) =>
       this.handleCollectPageDetailsResponse(message, sender),
@@ -49,6 +54,8 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
   constructor(
     private logService: LogService,
     private notificationBackground: NotificationBackground,
+    // Keykeeper: generated passwords saved at once (keykeeper/generated-saves.ts).
+    private keykeeperGeneratedSaves?: GeneratedSaves,
   ) {}
 
   /**
@@ -147,6 +154,58 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
   }
 
   /**
+   * Keykeeper: a password the generator made, filled from the menu inside a
+   * field. Kept for the form's own submission as upstream keeps it, but not
+   * taken as a submission (upstream then offered to save a login whose form
+   * hadn't been sent): it's saved at once instead, and the submission
+   * finishes that save (keykeeper/generated-saves.ts).
+   */
+  private keykeeperGeneratedPasswordFilled(
+    message: OverlayNotificationsExtensionMessage,
+    sender: chrome.runtime.MessageSender,
+  ): undefined {
+    this.storeModifiedLoginFormData(message, sender, false)
+      .then(() => this.keykeeperSaveGenerated(message, sender))
+      .catch((error) => this.logService.error(error));
+  }
+
+  /** Keykeeper: a new password went into a page's form, typed, pasted, or filled. */
+  private keykeeperNewPasswordEntered(
+    message: OverlayNotificationsExtensionMessage,
+    sender: chrome.runtime.MessageSender,
+  ): undefined {
+    this.keykeeperSaveGenerated(message, sender).catch((error) => this.logService.error(error));
+  }
+
+  /**
+   * Keykeeper: saves a new password in a page at once when the generator made
+   * it, or brings the tab's early save up to date (keykeeper/generated-saves.ts).
+   * Only for a tab the save prompt watches, from a frame that isn't excluded.
+   */
+  private async keykeeperSaveGenerated(
+    message: OverlayNotificationsExtensionMessage,
+    sender: chrome.runtime.MessageSender,
+  ) {
+    const tab = sender.tab;
+    if (
+      this.keykeeperGeneratedSaves == null ||
+      tab?.id === undefined ||
+      !this.websiteOriginsWithFields.has(tab.id) ||
+      (await this.isSenderFromExcludedDomain(sender))
+    ) {
+      return;
+    }
+    const { uri, username, password, newPassword } = message;
+    if (!newPassword) {
+      return;
+    }
+    await this.keykeeperGeneratedSaves.entered(
+      tab,
+      this.keykeeperUsernameSteps.apply(tab.id, { uri, username, password, newPassword }),
+    );
+  }
+
+  /**
    * Stores the login form data that was modified by the user in the content script. This data is
    * used to trigger the add login or change password notification when the form is submitted.
    *
@@ -156,6 +215,8 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
   private storeModifiedLoginFormData = async (
     message: OverlayNotificationsExtensionMessage,
     sender: chrome.runtime.MessageSender,
+    // Keykeeper: false for data that isn't a submission (a generated password filled).
+    submitted = true,
   ) => {
     const tabId = sender.tab?.id;
     if (tabId === undefined || !this.websiteOriginsWithFields.has(tabId)) {
@@ -200,6 +261,9 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
 
     this.modifyLoginCipherFormData.set(tabId, formData);
 
+    if (!submitted) {
+      return;
+    }
     this.clearNotificationFallbackTimeout();
     this.notificationFallbackTimeout = setTimeout(() => {
       const modifyLoginData = this.modifyLoginCipherFormData.get(tabId);
@@ -548,6 +612,24 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
             trigger: this.notificationBackground.triggerAtRiskPasswordNotification,
           },
         ];
+    // Keykeeper: the form a generated password was saved from, sent: its
+    // save is finished, or noted as turned down, and nothing is asked
+    // (keykeeper/generated-saves.ts).
+    const generated = await this.keykeeperGeneratedSaves?.submitted(tab, modifyLoginData, () =>
+      this.keykeeperSignInRefused(tab),
+    );
+    if (generated === "refused") {
+      this.activeFormSubmissionRequests.delete(requestId);
+      if (tab.id != null) {
+        this.modifyLoginCipherFormData.delete(tab.id);
+      }
+      return "Generated password: the site turned the form down.";
+    }
+    if (generated === "confirmed") {
+      this.clearCompletedWebRequest(requestId, tab.id);
+      return "Generated password: saved.";
+    }
+
     // Keykeeper: a sign-in the site turned down (its sign-in page back, with
     // an error) offers nothing, so a mistyped password is never offered for
     // saving. The tab stays watched for the next try (keykeeper/sign-in-refused.ts).
@@ -727,6 +809,7 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
   private handleTabRemoved = (tabId: number) => {
     this.modifyLoginCipherFormData.delete(tabId);
     this.keykeeperUsernameSteps.forget(tabId);
+    this.keykeeperGeneratedSaves?.forget(tabId);
     if (this.websiteOriginsWithFields.has(tabId)) {
       this.websiteOriginsWithFields.delete(tabId);
       this.setupWebRequestsListeners();

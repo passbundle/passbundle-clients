@@ -3633,6 +3633,110 @@ describe("AutofillOverlayContentService", () => {
       );
     });
 
+    // Keykeeper: a generated password is saved before the form is sent
+    // (keykeeper/generated-saves.ts, DESIGN.md "Generated passwords are saved at once").
+    describe("a new password in a form", () => {
+      const signUp = async () => {
+        document.body.innerHTML = `
+        <form id="join">
+          <input type="email" id="email" />
+          <input type="password" id="new-password" />
+          <input type="password" id="confirm-password" />
+        </form>
+        `;
+        await setUp(
+          {
+            email: field("email", "Email", {
+              form: "join",
+              elementNumber: 0,
+              type: "email",
+              autoCompleteType: "email",
+            }),
+            "new-password": field("new-password", "Password", {
+              form: "join",
+              elementNumber: 1,
+              type: "password",
+              autoCompleteType: "new-password",
+            }),
+            "confirm-password": field("confirm-password", "Confirm password", {
+              form: "join",
+              elementNumber: 2,
+              type: "password",
+              autoCompleteType: "new-password",
+            }),
+          },
+          ["join"],
+        );
+      };
+
+      it("is told to the background when a field of the form changes", async () => {
+        await signUp();
+        type(element("new-password"), "Gen3rated-Pass-1");
+        type(element("email"), "hal@harbor-shop.test");
+        sendExtensionMessageSpy.mockClear();
+
+        element("email").dispatchEvent(new Event("change"));
+
+        expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+          "keykeeperNewPasswordEntered",
+          expect.objectContaining({
+            username: "hal@harbor-shop.test",
+            newPassword: "Gen3rated-Pass-1",
+          }),
+        );
+      });
+
+      it("is told at once when it's pasted", async () => {
+        await signUp();
+        sendExtensionMessageSpy.mockClear();
+
+        element("new-password").value = "Gen3rated-Pass-1";
+        element("new-password").dispatchEvent(
+          new InputEvent("input", { inputType: "insertFromPaste" }),
+        );
+
+        expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+          "keykeeperNewPasswordEntered",
+          expect.objectContaining({ newPassword: "Gen3rated-Pass-1" }),
+        );
+      });
+
+      it("isn't told for a sign-in form, which has no new password", async () => {
+        document.body.innerHTML = `
+        <form id="signin">
+          <input type="text" id="username" />
+          <input type="password" id="password" />
+        </form>
+        `;
+        await setUp(
+          {
+            username: field("username", "Username", {
+              form: "signin",
+              elementNumber: 0,
+              autoCompleteType: "username",
+            }),
+            password: field("password", "Password", {
+              form: "signin",
+              elementNumber: 1,
+              type: "password",
+              autoCompleteType: "current-password",
+            }),
+          },
+          ["signin"],
+        );
+        type(element("username"), "hal");
+        type(element("password"), "typed-1");
+        sendExtensionMessageSpy.mockClear();
+
+        element("password").dispatchEvent(new Event("change"));
+
+        expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+          "keykeeperNewPasswordEntered",
+          expect.anything(),
+        );
+      });
+    });
+
     describe("Enter on a page with no form", () => {
       beforeEach(async () => {
         document.body.innerHTML = `

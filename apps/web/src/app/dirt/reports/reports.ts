@@ -26,6 +26,7 @@ export enum ReportType {
   // Keykeeper
   KeykeeperExpiringItems = "keykeeperExpiringItems",
   KeykeeperMemberHealth = "keykeeperMemberHealth",
+  KeykeeperNotUsed = "keykeeperNotUsed",
 }
 
 type ReportWithoutVariant = Omit<ReportEntry, "variant">;
@@ -91,5 +92,13 @@ export const reports: Record<ReportType, ReportWithoutVariant> = {
     description: "keykeeperMemberHealthReportDesc",
     route: "member-health-report",
     icon: UserLockIcon,
+  },
+  // Keykeeper: logins not used in the last 30, 90 or 180 days (DESIGN.md, "When a
+  // login was last used").
+  [ReportType.KeykeeperNotUsed]: {
+    title: "keykeeperNotUsedReport",
+    description: "keykeeperNotUsedReportDesc",
+    route: "not-used-report",
+    icon: ItemTypes,
   },
 };

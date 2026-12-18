@@ -96,6 +96,18 @@ export class ReportsHomeComponent {
       ...(isAdmin
         ? [{ ...reports[ReportType.KeykeeperMemberHealth], variant: ReportVariant.Enabled }]
         : []),
+      // Keykeeper: logins nobody has used in the last 30, 90 or 180 days, by
+      // the event log, for owners and admins (DESIGN.md, "When a login was
+      // last used"); the server answers nobody else.
+      ...(isAdmin
+        ? [
+            {
+              ...reports[ReportType.KeykeeperNotUsed],
+              description: "keykeeperNotUsedReportOrgDesc",
+              variant: ReportVariant.Enabled,
+            },
+          ]
+        : []),
     ];
 
     const passkeyReportEnabled = await firstValueFrom(

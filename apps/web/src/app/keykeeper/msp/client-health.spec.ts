@@ -1,4 +1,6 @@
+import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spec-util";
 import { CipherType, FieldType } from "@bitwarden/common/vault/enums";
+import { orgNotUsedWithin } from "@bitwarden/common/vault/keykeeper/last-used";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { FieldView } from "@bitwarden/common/vault/models/view/field.view";
 import { LoginView } from "@bitwarden/common/vault/models/view/login.view";
@@ -7,6 +9,7 @@ import {
   clientHealth,
   clientItemsToCheck,
   expiringItems,
+  notUsedCell,
   StrengthScorer,
   usernameHints,
 } from "./client-health";
@@ -187,5 +190,68 @@ describe("Expiring across clients", () => {
     const trashed = named(expiringNote("acme", "2026-10-01"), "1", "Trashed");
     trashed.deletedDate = new Date(2026, 9, 2);
     expect(expiringItems([trashed], clients, today)).toEqual([]);
+  });
+});
+
+describe("a client's Not used in 90 days, in the MSP console", () => {
+  const TODAY = "2026-12-17";
+  const old = (org: string, id: string) => {
+    const cipher = login(org, "pw");
+    cipher.id = id;
+    cipher.creationDate = new Date(2025, 0, 1, 12);
+    return cipher;
+  };
+  const items = [old("acme", "used"), old("acme", "unused-1"), old("acme", "unused-2")];
+  const used = [{ cipherId: "used", date: "2026-12-01T12:00:00.000000Z", actingUserId: "ana" }];
+
+  it("counts the client's logins nobody used in 90 days, by its event log", () => {
+    const result = orgNotUsedWithin(
+      items,
+      { on: true, since: "2025-06-01T12:00:00.000000Z", data: used },
+      TODAY,
+      90,
+    );
+    expect(notUsedCell(result, translate)).toEqual({ value: 2, note: null });
+  });
+
+  it("while the log starts later, counts what nobody used since, and says since when", () => {
+    const result = orgNotUsedWithin(
+      items,
+      { on: true, since: "2026-12-05T12:00:00.000000Z", data: used },
+      TODAY,
+      90,
+    );
+    expect(notUsedCell(result, translate, "en-US")).toEqual({
+      value: 3,
+      note: "Not used since December 5, 2026 (12 days)",
+    });
+  });
+
+  it("in the log's first week, says from when it counts, and why", () => {
+    const result = orgNotUsedWithin(
+      items,
+      { on: true, since: "2026-12-14T12:00:00.000000Z", data: used },
+      TODAY,
+      90,
+    );
+    expect(notUsedCell(result, translate, "en-US")).toEqual({
+      value: "From December 21",
+      note: "Counting started on December 14. This list fills in after a week.",
+    });
+  });
+
+  it("says when the client has no event log, or nothing in it", () => {
+    expect(notUsedCell(orgNotUsedWithin(items, { on: false }, TODAY, 90), translate)).toEqual({
+      value: "No event log",
+      note: null,
+    });
+    expect(
+      notUsedCell(
+        orgNotUsedWithin(items, { on: true, since: null, data: [] }, TODAY, 90),
+        translate,
+      ),
+    ).toEqual({ value: "Nothing logged yet", note: null });
+    // A client the person isn't an owner or admin of, or whose answer couldn't be had.
+    expect(notUsedCell(undefined, translate)).toEqual({ value: "-", note: null });
   });
 });

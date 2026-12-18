@@ -71,6 +71,7 @@ import { MessagingService } from "@bitwarden/common/platform/abstractions/messag
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { uuidAsString } from "@bitwarden/common/platform/abstractions/sdk/sdk.service";
 import { Utils } from "@bitwarden/common/platform/misc/utils";
+import { StateProvider } from "@bitwarden/common/platform/state";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { CipherId, CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { CipherArchiveService } from "@bitwarden/common/vault/abstractions/cipher-archive.service";
@@ -84,6 +85,7 @@ import {
   attachingOff,
   attachmentsWindowOpens,
 } from "@bitwarden/common/vault/keykeeper/attachments-plan";
+import { noteKeykeeperUse } from "@bitwarden/common/vault/keykeeper/last-used-state";
 import { TreeNode } from "@bitwarden/common/vault/models/domain/tree-node";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { FieldView } from "@bitwarden/common/vault/models/view/field.view";
@@ -217,6 +219,8 @@ export class VaultComponent<C extends CipherViewLike> implements OnInit, OnDestr
   private readonly vfo1TerminologyService = inject(Vfo1TerminologyService);
   private readonly cipherAuthorizationService = inject(CipherAuthorizationService);
   private readonly injector = inject(Injector);
+  // Keykeeper: for the account's last-used days.
+  private readonly keykeeperStateProvider = inject(StateProvider, { optional: true });
 
   readonly vaultItemsComponent = viewChild(VaultItemsComponent);
 
@@ -1827,6 +1831,10 @@ export class VaultComponent<C extends CipherViewLike> implements OnInit, OnDestr
         EventType.Cipher_ClientCopiedHiddenField,
         uuidAsString(cipher.id),
       );
+      // Keykeeper: copying a login's code is a use of it (DESIGN.md, "When a
+      // login was last used"); its password's copy event notes that one.
+      const userId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
+      await noteKeykeeperUse(this.keykeeperStateProvider, userId, uuidAsString(cipher.id));
     }
   }
 

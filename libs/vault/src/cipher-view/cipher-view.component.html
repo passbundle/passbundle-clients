@@ -142,7 +142,7 @@
   <!-- ITEM HISTORY SECTION -->
   @if (!hideItemHistory()) {
     <!-- Keykeeper: the page showing the item can add its version history here -->
-    <app-item-history-v2 [cipher]="cipher()">
+    <app-item-history-v2 [cipher]="cipher()" [keykeeperAdminConsole]="isAdminConsole()">
       <ng-content select="[slot=history]"></ng-content>
     </app-item-history-v2>
   }

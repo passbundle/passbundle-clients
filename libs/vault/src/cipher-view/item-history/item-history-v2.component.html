@@ -4,6 +4,27 @@
   </bit-section-header>
   @if (vfo1Foundation()) {
     <bit-card-segmented>
+      <!-- Keykeeper: when the login was last used, and in the admin console by anyone -->
+      @if (keykeeperLastUsed; as lastUsed) {
+        <bit-card-content>
+          <div class="tw-flex tw-gap-2 tw-text-fg-body" data-testid="keykeeper-last-used">
+            <span class="tw-flex-1 tw-font-semibold tw-text-sm">{{
+              "keykeeperLastUsed" | i18n
+            }}</span>
+            <span class="tw-flex-1 tw-text-sm tw-text-right">{{ lastUsed }}</span>
+          </div>
+        </bit-card-content>
+      }
+      @if (keykeeperByAnyone(); as byAnyone) {
+        <bit-card-content>
+          <div class="tw-flex tw-gap-2 tw-text-fg-body" data-testid="keykeeper-last-used-by-anyone">
+            <span class="tw-flex-1 tw-font-semibold tw-text-sm">{{
+              "keykeeperLastUsedByAnyone" | i18n
+            }}</span>
+            <span class="tw-flex-1 tw-text-sm tw-text-right">{{ byAnyone }}</span>
+          </div>
+        </bit-card-content>
+      }
       @for (row of historyRows; track $index) {
         <bit-card-content>
           <div class="tw-flex tw-gap-2 tw-text-fg-body">
@@ -29,6 +50,19 @@
     </bit-card-segmented>
   } @else {
     <bit-card>
+      <!-- Keykeeper: when the login was last used, and in the admin console by anyone -->
+      @if (keykeeperLastUsed; as lastUsed) {
+        <p class="tw-mb-1 tw-text-xs tw-text-muted" data-testid="keykeeper-last-used">
+          <span class="tw-font-medium">{{ "keykeeperLastUsed" | i18n }}:</span>
+          {{ lastUsed }}
+        </p>
+      }
+      @if (keykeeperByAnyone(); as byAnyone) {
+        <p class="tw-mb-1 tw-text-xs tw-text-muted" data-testid="keykeeper-last-used-by-anyone">
+          <span class="tw-font-medium">{{ "keykeeperLastUsedByAnyone" | i18n }}:</span>
+          {{ byAnyone }}
+        </p>
+      }
       <p class="tw-mb-1 tw-text-xs tw-text-muted tw-select-all">
         <span class="tw-font-medium">{{ "lastEdited" | i18n }}:</span>
         {{ cipher.revisionDate | date: timeFormat }}

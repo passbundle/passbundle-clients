@@ -24,6 +24,8 @@ import { MigrationRunner } from "@bitwarden/common/platform/services/migration-r
 import { StateProvider } from "@bitwarden/common/platform/state";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
+import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
+import { KeykeeperLastUsedSync } from "@bitwarden/common/vault/keykeeper/last-used-sync";
 import { TaskService } from "@bitwarden/common/vault/tasks";
 import { KeykeeperGeneratorSettingsSync } from "@bitwarden/generator-core";
 import { KeyService as KeyServiceAbstraction } from "@bitwarden/key-management";
@@ -63,6 +65,19 @@ export class InitService {
     undefined,
     undefined,
     [breachCheckSyncedPart(inject(StateProvider))],
+  );
+  // Keykeeper: when each login was last used, the account's own, encrypted
+  // with its key (DESIGN.md, "When a login was last used").
+  private readonly keykeeperLastUsed = new KeykeeperLastUsedSync(
+    inject(ApiService),
+    inject(AccountService),
+    inject(AuthService),
+    inject(SyncService),
+    inject(KeyServiceAbstraction),
+    inject(EncryptService),
+    inject(StateProvider),
+    inject(CipherService),
+    inject(LogService),
   );
 
   constructor(
@@ -132,6 +147,7 @@ export class InitService {
       this.keykeeperRecoveryAtUnlock.start();
       this.keykeeperNewDeviceApprovals.start();
       this.keykeeperGeneratorSettings.start();
+      this.keykeeperLastUsed.start();
 
       // Opportunistic sweep of any sealed open-org-invite secrets whose TTL has expired
       // (defense-in-depth for abandoned registration-crossing flows). Runs unconditionally

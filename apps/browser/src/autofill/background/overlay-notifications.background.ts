@@ -4,6 +4,7 @@ import { CLEAR_NOTIFICATION_LOGIN_DATA_DURATION } from "@bitwarden/common/autofi
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 
 import { BrowserApi } from "../../platform/browser/browser-api";
+import { pageShowsRefusedSignIn } from "../keykeeper/sign-in-refused";
 import { UsernameSteps } from "../keykeeper/username-steps";
 import { whenTabLoaded } from "../keykeeper/when-tab-loaded";
 import { generateDomainMatchPatterns, isInvalidResponseStatusCode } from "../utils";
@@ -547,6 +548,20 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
             trigger: this.notificationBackground.triggerAtRiskPasswordNotification,
           },
         ];
+    // Keykeeper: a sign-in the site turned down (its sign-in page back, with
+    // an error) offers nothing, so a mistyped password is never offered for
+    // saving. The tab stays watched for the next try (keykeeper/sign-in-refused.ts).
+    if (
+      (modifyLoginData.password || modifyLoginData.newPassword) &&
+      (await this.keykeeperSignInRefused(tab))
+    ) {
+      this.activeFormSubmissionRequests.delete(requestId);
+      if (tab.id != null) {
+        this.modifyLoginCipherFormData.delete(tab.id);
+      }
+      return "Sign-in refused.";
+    }
+
     const filteredNotificationCandidates = notificationCandidates.filter(
       (candidate) =>
         this.shouldAttemptNotification(modifyLoginData, candidate.type) ||
@@ -567,6 +582,26 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
     this.clearCompletedWebRequest(requestId, tab.id);
     return results.join(" ");
   };
+
+  /**
+   * Keykeeper: whether the tab's page shows a sign-in the site turned down,
+   * read in the page itself (keykeeper/sign-in-refused.ts). Where the page
+   * can't be read, nothing is known, and the prompt goes ahead as upstream's
+   * does.
+   */
+  private async keykeeperSignInRefused(tab: chrome.tabs.Tab): Promise<boolean> {
+    if (
+      typeof tab.id !== "number" ||
+      !(BrowserApi.isManifestVersion(3) || BrowserApi.isManifestVersion(2))
+    ) {
+      return false;
+    }
+    try {
+      return (await BrowserApi.executeFunctionInTab(tab.id, pageShowsRefusedSignIn)) === true;
+    } catch {
+      return false;
+    }
+  }
 
   /**
    * Determines if the add login notification should be attempted based on the modified login form data.

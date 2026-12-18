@@ -7,6 +7,7 @@ import { LogService } from "@bitwarden/common/platform/abstractions/log.service"
 import { EnvironmentServerConfigData } from "@bitwarden/common/platform/models/data/server-config.data";
 
 import { BrowserApi } from "../../platform/browser/browser-api";
+import { pageShowsRefusedSignIn } from "../keykeeper/sign-in-refused";
 import AutofillField from "../models/autofill-field";
 import AutofillPageDetails from "../models/autofill-page-details";
 import {
@@ -1050,6 +1051,67 @@ describe("OverlayNotificationsBackground", () => {
         await flushPromises();
 
         expect(cipherNotificationSpy).toHaveBeenCalled();
+      });
+
+      // Keykeeper: a sign-in the site turned down, as the page after it says,
+      // offers nothing (keykeeper/sign-in-refused.ts, DESIGN.md "Saving").
+      describe("reading the page for a sign-in the site turned down (Keykeeper)", () => {
+        let spies: jest.SpyInstance[] = [];
+        // A browser that can read the page (these tests' chrome.tabs.get
+        // answers with a callback, as manifest version 2 asks it).
+        const pageSays = (refused: boolean) => {
+          const read = jest.spyOn(BrowserApi, "executeFunctionInTab").mockResolvedValue(refused);
+          spies = [
+            jest.spyOn(BrowserApi, "isManifestVersion").mockImplementation((v) => v === 2),
+            read,
+          ];
+          return read;
+        };
+
+        afterEach(() => {
+          spies.forEach((spy) => spy.mockRestore());
+        });
+
+        const completeSignIn = async () => {
+          chrome.tabs.get = jest.fn().mockImplementationOnce((tabId, callback) => {
+            callback(
+              mock<chrome.tabs.Tab>({ id: sender.tab.id, status: "complete", url: sender.url }),
+            );
+          });
+          triggerWebRequestOnCompletedEvent(
+            mock<chrome.webRequest.OnCompletedDetails>({
+              url: sender.url,
+              tabId: sender.tab.id,
+              requestId,
+            }),
+          );
+          await flushPromises();
+        };
+
+        it("offers nothing when the page shows the sign-in again with an error", async () => {
+          const read = pageSays(true);
+
+          await completeSignIn();
+
+          expect(read).toHaveBeenCalledWith(sender.tab.id, pageShowsRefusedSignIn);
+          expect(notificationChangedPasswordSpy).not.toHaveBeenCalled();
+          expect(notificationAddLoginSpy).not.toHaveBeenCalled();
+          expect(
+            overlayNotificationsBackground["modifyLoginCipherFormData"].get(sender.tab.id),
+          ).toBeUndefined();
+          // Still watching the tab, for the next try.
+          expect(
+            overlayNotificationsBackground["websiteOriginsWithFields"].has(sender.tab.id),
+          ).toBe(true);
+        });
+
+        it("offers as before when the page doesn't", async () => {
+          pageSays(false);
+
+          await completeSignIn();
+
+          expect(notificationAddLoginSpy).toHaveBeenCalled();
+        });
       });
 
       it("triggers the notification on the beforeRequest listener when a post-submission redirection is encountered", async () => {

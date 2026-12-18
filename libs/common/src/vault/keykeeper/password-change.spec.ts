@@ -9,6 +9,7 @@ import { PasswordHistoryView } from "../models/view/password-history.view";
 import {
   allowedIn,
   fieldsWithMarker,
+  mayChangeListedPassword,
   mayChangePassword,
   newPasswordChangeMarker,
   organizationAllowsPasswordChange,
@@ -137,6 +138,34 @@ describe("Keykeeper assisted password change: who may start one", () => {
     shared.edit = true;
     shared.viewPassword = false;
     expect(mayChangePassword(shared, () => true)).toBe(false);
+  });
+
+  it("goes by the person's own vault for an item the admin console loaded, which doesn't say who may edit", () => {
+    const listed = login();
+    listed.organizationId = "org-1";
+    listed.edit = false;
+    const allows = () => true;
+    expect(mayChangeListedPassword(listed, { edit: true, viewPassword: true }, allows)).toBe(true);
+
+    expect(mayChangeListedPassword(listed, { edit: false, viewPassword: true }, allows)).toBe(
+      false,
+    );
+    expect(mayChangeListedPassword(listed, { edit: true, viewPassword: false }, allows)).toBe(
+      false,
+    );
+    // Not in their own vault: the extension doesn't have it either.
+    expect(mayChangeListedPassword(listed, undefined, allows)).toBe(false);
+    // Everything else about it still counts.
+    expect(mayChangeListedPassword(listed, { edit: true, viewPassword: true })).toBe(false);
+    listed.viewPassword = false;
+    expect(mayChangeListedPassword(listed, { edit: true, viewPassword: true }, allows)).toBe(
+      false,
+    );
+  });
+
+  it("never takes the list's word that the person may edit over their own vault's", () => {
+    expect(mayChangeListedPassword(login(), { edit: false, viewPassword: true })).toBe(false);
+    expect(mayChangeListedPassword(login(), null)).toBe(false);
   });
 });
 

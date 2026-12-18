@@ -56,6 +56,14 @@ export abstract class CipherReportComponent implements OnDestroy {
   protected destroyed$: Subject<void> = new Subject();
   private vaultItemDialogRef?: DialogRef<VaultItemDialogResult> | undefined;
 
+  /**
+   * Keykeeper: the report's logins as its table shows them, filtered and
+   * sorted, for Change on the site and the browser extension's Next
+   * (DESIGN.md, "Assisted password change", "From the web vault, a list at a
+   * time").
+   */
+  readonly keykeeperRows = (): Promise<CipherView[]> => firstValueFrom(this.dataSource.connect());
+
   constructor(
     protected cipherService: CipherService,
     private dialogService: DialogService,

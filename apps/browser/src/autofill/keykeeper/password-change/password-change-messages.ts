@@ -4,11 +4,43 @@
 
 import type { PasswordChangeRecipe } from "@bitwarden/common/tools/keykeeper/password-change-recipes";
 import type { FieldPasswordRules } from "@bitwarden/common/tools/keykeeper/password-rules";
+import type {
+  HandOffList,
+  WalkResult,
+} from "@bitwarden/common/vault/keykeeper/password-change-hand-off";
 
-/** An extension page asks the background to start a change: the item's id, and whether it asked for the master password. */
+/**
+ * An extension page asks the background to start a change: the item's id,
+ * whether it asked for the master password, and whether it's the list page
+ * starting the login it offers (`walk`).
+ */
 export const PASSWORD_CHANGE_START = "keykeeperPasswordChangeStart";
 /** An extension page asks whether a change for an item is running in this browser. */
 export const PASSWORD_CHANGE_STATUS = "keykeeperPasswordChangeStatus";
+
+/** The page script passes the web vault's hand-off of a login, with its list, to the background. */
+export const PASSWORD_CHANGE_HAND_OFF = "keykeeperPasswordChangeHandOff";
+/** The page script passes the web vault's question about how its logins went to the background. */
+export const PASSWORD_CHANGE_RESULTS = "keykeeperPasswordChangeResults";
+/** The list page asks the background for the list it's working through. */
+export const PASSWORD_CHANGE_WALK = "keykeeperPasswordChangeWalk";
+/** The list page skips the login it offers. */
+export const PASSWORD_CHANGE_WALK_SKIP = "keykeeperPasswordChangeWalkSkip";
+/** The list page is done with the list. */
+export const PASSWORD_CHANGE_WALK_END = "keykeeperPasswordChangeWalkEnd";
+/** The list page, as the toolbar button and its own window open it. */
+export const PASSWORD_CHANGE_WALK_PAGE = "popup/index.html#/password-change-walk";
+
+/** A list from the web vault, as the list page shows it. */
+export type WalkState = {
+  list: HandOffList;
+  /** Every login on it, in the web vault's order, with how each went in this browser. */
+  rows: { cipherId: string; result: WalkResult | null }[];
+  /** The login it offers now, or null at the end of the list. */
+  next: string | null;
+  /** A change running in this browser: its login, what it says, and whether it's handed over to the person. */
+  running: { cipherId: string; text: string; handedOver: boolean } | null;
+};
 
 /** The background asks the content script in the tab's page: what's on the page? */
 export const PAGE_READ = "keykeeperPasswordChangeRead";
@@ -101,7 +133,13 @@ export type WatchRequest = {
   recipe: PasswordChangeRecipe | null;
 };
 
-export type NoteRequest = { command: typeof PAGE_NOTE; title: string; text: string | null };
+export type NoteRequest = {
+  command: typeof PAGE_NOTE;
+  title: string;
+  text: string | null;
+  /** A list's next step, on a line of its own: how many are left, never a name. */
+  next?: string | null;
+};
 
 /** The page's answer to a request for another address: it moved on. */
 export type Mismatch = { url: string; mismatch: true };

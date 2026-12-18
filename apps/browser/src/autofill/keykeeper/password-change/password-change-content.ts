@@ -119,6 +119,7 @@ export class PasswordChangeContent {
   private noteHost: HTMLElement | null = null;
   private noteTitle: HTMLElement | null = null;
   private noteText: HTMLElement | null = null;
+  private noteNext: HTMLElement | null = null;
 
   constructor(
     private readonly doc: Document,
@@ -454,7 +455,9 @@ export class PasswordChangeContent {
   /**
    * A short note on the page saying what's happening and what to do next.
    * Text only, in a closed shadow root, with no buttons: a page can't trick a
-   * click into it, and decisions are made in the extension's own pages.
+   * click into it, and decisions are made in the extension's own pages. A
+   * list's next step is a line of its own, which says how many are left and
+   * to use the toolbar button, never a name.
    */
   showNote(request: NoteRequest): { shown: boolean } {
     if (request.text == null) {
@@ -477,6 +480,8 @@ export class PasswordChangeContent {
           font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
         .title { display: block; font-weight: 600; margin-bottom: 4px; }
         .text { margin: 0; }
+        .next { margin: 8px 0 0; font-weight: 600; }
+        .next:empty { display: none; }
         @media (prefers-color-scheme: dark) {
           .note { background: #24292f; color: #f0f3f6; border-color: #4a5058; }
         }`;
@@ -488,15 +493,19 @@ export class PasswordChangeContent {
       title.className = "title";
       const text = this.doc.createElement("p");
       text.className = "text";
-      note.append(title, text);
+      const next = this.doc.createElement("p");
+      next.className = "next";
+      note.append(title, text, next);
       shadow.append(style, note);
       (this.doc.body ?? this.doc.documentElement).appendChild(host);
       this.noteHost = host;
       this.noteTitle = title;
       this.noteText = text;
+      this.noteNext = next;
     }
     this.noteTitle!.textContent = request.title;
     this.noteText!.textContent = request.text;
+    this.noteNext!.textContent = typeof request.next === "string" ? request.next : "";
     return { shown: true };
   }
 }

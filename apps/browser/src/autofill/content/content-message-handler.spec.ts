@@ -1,7 +1,17 @@
 import { mock } from "jest-mock-extended";
 
 import { VaultMessages } from "@bitwarden/common/vault/enums/vault-messages.enum";
+import {
+  HAND_OFF,
+  HAND_OFF_ANSWER,
+  RESULTS,
+  RESULTS_ANSWER,
+} from "@bitwarden/common/vault/keykeeper/password-change-hand-off";
 
+import {
+  PASSWORD_CHANGE_HAND_OFF,
+  PASSWORD_CHANGE_RESULTS,
+} from "../keykeeper/password-change/password-change-messages";
 import { postWindowMessage, sendMockExtensionMessage } from "../spec/testing-utils";
 import { EventSecurity } from "../utils/event-security";
 
@@ -99,6 +109,100 @@ describe("ContentMessageHandler", () => {
         code: mockCode,
         referrer: "localhost",
       });
+    });
+  });
+
+  describe("Keykeeper: a password change handed over from the web vault", () => {
+    const vault = "https://vault.example.test";
+    let posted: jest.Mock;
+    /** The background's answer to whatever the page script sends it. */
+    const answerWith = (response: unknown) =>
+      (sendMessageSpy as unknown as jest.Mock).mockImplementation(
+        (_message: unknown, callback: (response: unknown) => void) => callback(response),
+      );
+
+    beforeEach(() => {
+      posted = jest.fn();
+      window.postMessage = posted;
+    });
+
+    afterEach(() => {
+      (sendMessageSpy as unknown as jest.Mock).mockReset();
+    });
+
+    it("carries a hand-off to the background and posts back only its answer, with the request's id", () => {
+      answerWith({ result: { handedOver: true } });
+      postWindowMessage(
+        {
+          command: HAND_OFF,
+          requestId: "req-1",
+          cipherId: "c1",
+          list: "offboarding",
+          ids: ["c1", "c2"],
+          password: "never passed on",
+        },
+        vault,
+        window,
+      );
+
+      expect(sendMessageSpy).toHaveBeenCalledWith(
+        {
+          command: PASSWORD_CHANGE_HAND_OFF,
+          request: { requestId: "req-1", cipherId: "c1", list: "offboarding", ids: ["c1", "c2"] },
+        },
+        expect.any(Function),
+      );
+      expect(posted).toHaveBeenCalledWith({
+        command: HAND_OFF_ANSWER,
+        requestId: "req-1",
+        answer: { handedOver: true },
+      });
+    });
+
+    it("carries a question about results the same way", () => {
+      answerWith({ result: { results: { c1: "changed" } } });
+      postWindowMessage({ command: RESULTS, requestId: "req-2", ids: ["c1"] }, vault, window);
+
+      expect(sendMessageSpy).toHaveBeenCalledWith(
+        {
+          command: PASSWORD_CHANGE_RESULTS,
+          request: { requestId: "req-2", cipherId: undefined, list: undefined, ids: ["c1"] },
+        },
+        expect.any(Function),
+      );
+      expect(posted).toHaveBeenCalledWith({
+        command: RESULTS_ANSWER,
+        requestId: "req-2",
+        answer: { results: { c1: "changed" } },
+      });
+    });
+
+    it("answers with nothing when the background doesn't answer", () => {
+      answerWith(undefined);
+      postWindowMessage(
+        { command: HAND_OFF, requestId: "req-3", cipherId: "c1", list: "weak", ids: ["c1"] },
+        vault,
+        window,
+      );
+
+      expect(posted).toHaveBeenCalledWith({
+        command: HAND_OFF_ANSWER,
+        requestId: "req-3",
+        answer: null,
+      });
+    });
+
+    it("drops a request without a clean request id", () => {
+      for (const requestId of [undefined, 42, "<script>", "x".repeat(65)]) {
+        postWindowMessage(
+          { command: HAND_OFF, requestId, cipherId: "c1", list: "weak", ids: ["c1"] },
+          vault,
+          window,
+        );
+      }
+
+      expect(sendMessageSpy).not.toHaveBeenCalled();
+      expect(posted).not.toHaveBeenCalled();
     });
   });
 

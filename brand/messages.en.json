@@ -1893,11 +1893,17 @@
       }
     }
   },
+  "keykeeperChangeSeveralChangeOne": {
+    "message": "Change 1 password"
+  },
+  "keykeeperChangeSeveralConfirmTitleOne": {
+    "message": "Change 1 password?"
+  },
   "keykeeperChangeSeveralConfirmText": {
     "message": "A window opens and goes through these sites one at a time. Each new password is saved to its item before its site is touched, and the old one stays in password history. Where a site needs you (to sign in, prove you're not a robot, or enter a code), its tab stays open for you and the next site starts. Closing the window stops it all. You'll enter your master password to start."
   },
   "keykeeperChangeSeveralOutlook": {
-    "message": "$ONITSOWN$ have an authenticator key and will likely go through on their own. $NEEDYOU$ probably need you. $UNKNOWN$ can't be told until their sites open.",
+    "message": "With an authenticator key, likely to go through on their own: $ONITSOWN$. Probably need you: $NEEDYOU$. Can't be told until their sites open: $UNKNOWN$.",
     "placeholders": {
       "onitsown": {
         "content": "$1",

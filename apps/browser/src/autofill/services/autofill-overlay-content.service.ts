@@ -123,7 +123,12 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   private readonly loginFieldQualifiers: Record<string, CallableFunction> = {
     [AutofillFieldQualifier.username]: this.inlineMenuFieldQualificationService.isUsernameField,
     [AutofillFieldQualifier.password]: (field: AutofillField) =>
-      this.inlineMenuFieldQualificationService.isCurrentPasswordField(field) &&
+      (this.inlineMenuFieldQualificationService.isCurrentPasswordField(field) ||
+        // Keykeeper: a change-password form's current password field, which
+        // upstream's words for a new password, read from the label beside it
+        // ("New password"), kept out, so the update prompt never came
+        // (DESIGN.md, "Saving").
+        field.inlineMenuFillType === InlineMenuFillTypes.CurrentPasswordUpdate) &&
       !isOneTimeCodeField(field),
   };
   private readonly accountCreationFieldQualifiers: Record<string, CallableFunction> = {

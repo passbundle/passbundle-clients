@@ -130,6 +130,11 @@ import {
                     @if (!c.current) {
                       <span class="tw-text-muted"> (no longer a client)</span>
                     }
+                    @if (c.paysDirectly) {
+                      <span class="tw-text-muted" data-testid="msp-seats-pays-directly">
+                        {{ "keykeeperMspSeatsPaysDirectly" | i18n }}
+                      </span>
+                    }
                   </td>
                   <td bitCell data-testid="msp-seats-seat-days">{{ c.seatDays }}</td>
                   <td bitCell data-testid="msp-seats-prorated">{{ prorated(c.prorated) }}</td>

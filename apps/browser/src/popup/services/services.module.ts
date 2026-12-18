@@ -199,6 +199,7 @@ import {
   DefaultVaultNavService,
   KeykeeperOpenAndFillService,
   KeykeeperPasswordChangeService,
+  KeykeeperPickedIconsService,
   PasswordRepromptService,
   SshImportPromptService,
   VAULT_BASE_ROUTE,
@@ -857,6 +858,13 @@ const safeProviders: SafeProvider[] = [
     provide: KeykeeperPasswordChangeService,
     useClass: BrowserPasswordChangeService,
     deps: [],
+  }),
+  // Keykeeper: each login's picked icon, for its tile in the popup's lists
+  // (DESIGN.md, "Website icons for a local vault, and icons people pick (D44)").
+  safeProvider({
+    provide: KeykeeperPickedIconsService,
+    useClass: KeykeeperPickedIconsService,
+    deps: [AccountService, CipherService],
   }),
   safeProvider({
     provide: SshImportPromptService,

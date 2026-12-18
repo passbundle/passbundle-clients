@@ -2761,7 +2761,7 @@
     }
   },
   "keykeeperMspLinkCodesThen": {
-    "message": "Its owner then confirms one of your admins there, after comparing fingerprint phrases. That admin uses Confirm client on its row, and the rest of your staff get in as in any client, without its owner comparing each one. It keeps its own plan, so it isn't counted in your seats."
+    "message": "Its owner then confirms one of your admins there, after comparing fingerprint phrases. That admin uses Confirm client on its row, and the rest of your staff get in as in any client, without its owner comparing each one. From the day it joins, it's billed to your pool and counted in your seats, like any client. You can have it pay directly instead, on its row under Clients."
   },
   "keykeeperAlreadyInOrganization": {
     "message": "$NAME$ is already in $ORGANIZATION$.",
@@ -3013,6 +3013,106 @@
   },
   "keykeeperMspOwnCleared": {
     "message": "No client is your own company now"
+  },
+  "keykeeperMspBillingWhoPays": {
+    "message": "Who pays for $CLIENT$",
+    "placeholders": {
+      "client": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperMspBillingPool": {
+    "message": "Billed to our pool"
+  },
+  "keykeeperMspBillingDirect": {
+    "message": "The client pays directly"
+  },
+  "keykeeperMspBillingDirectTitle": {
+    "message": "Have $CLIENT$ pay directly?",
+    "placeholders": {
+      "client": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperMspBillingDirectContent": {
+    "message": "From now, $CLIENT$ pays for PassBundle itself: its own owners see its plan and pay for it on its Plan page, and its seats leave your pool from today's count. If it has never had a plan of its own, its 30-day trial starts now. If it has one, that plan applies as it stands, and if it has ended, nothing new can be added to $CLIENT$ until its owners pay.",
+    "placeholders": {
+      "client": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperMspBillingDirectAccept": {
+    "message": "Have it pay directly"
+  },
+  "keykeeperMspBillingPoolTitle": {
+    "message": "Bill $CLIENT$ to your pool?",
+    "placeholders": {
+      "client": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperMspBillingPoolContent": {
+    "message": "From now, your pool covers $CLIENT$, as it covers a client you add: its seats count in your pool from today's count, and its own owners stop paying for it. A plan it has of its own stays as it is, unused while your pool covers it.",
+    "placeholders": {
+      "client": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperMspBillingPoolAccept": {
+    "message": "Bill it to our pool"
+  },
+  "keykeeperMspBillingOwnersSee": {
+    "message": "$CLIENT$'s owners can see this change.",
+    "placeholders": {
+      "client": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperMspBillingSavedDirect": {
+    "message": "$CLIENT$ pays for PassBundle directly now.",
+    "placeholders": {
+      "client": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperMspBillingSavedPool": {
+    "message": "$CLIENT$ is billed to your pool now.",
+    "placeholders": {
+      "client": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperMspSeatsPaysDirectly": {
+    "message": "(pays directly, so none of its seats are in your pool)"
+  },
+  "keykeeperMspJoinWhoPays": {
+    "message": "$ORGANIZATION$ keeps its members, items, collections, and policies. From the day it joins, $MSP$'s pool pays for it, and $MSP$ manages its plan, unless $MSP$ chooses that $ORGANIZATION$ pays for PassBundle directly. $MSP$ can offer its default policies; nothing changes until someone applies them.",
+    "placeholders": {
+      "msp": {
+        "content": "$1",
+        "example": "Northwind IT"
+      },
+      "organization": {
+        "content": "$2",
+        "example": "Acme Dental"
+      }
+    }
   },
   "keykeeperPasskeyAskAgainTitle": {
     "message": "Confirm it's you"

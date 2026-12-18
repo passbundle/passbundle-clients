@@ -56,7 +56,9 @@ describe("KeykeeperSignInCheckComponent", () => {
           provide: I18nService,
           useValue: {
             translationLocale: "en-US",
-            t: (key: string, ...args: string[]) => [key, ...args].join(" "),
+            // The i18n pipe passes its unused arguments as undefined: they say nothing.
+            t: (key: string, ...args: (string | undefined)[]) =>
+              [key, ...args.filter((a) => a != null)].join(" "),
           },
         },
       ],

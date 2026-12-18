@@ -7,6 +7,7 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { allowedIn } from "@bitwarden/common/vault/keykeeper/password-change";
 import {
+  HandOffRefusal,
   readHandOffAnswer,
   SIGN_IN_CHECK_HAND_OFF,
   SIGN_IN_CHECK_HAND_OFF_ANSWER,
@@ -73,9 +74,12 @@ export class WebSignInCheckService extends KeykeeperSignInCheckService {
       });
       return true;
     }
+    // Narrowed by its own field: a refusal names why; no answer is "didn't answer".
+    const reason: HandOffRefusal | "noAnswer" =
+      answer != null && answer.handedOver === false ? answer.reason : "noAnswer";
     this.toastService.showToast({
       variant: "error",
-      message: this.i18nService.t(HAND_OFF_REFUSAL_WORDS[answer?.reason ?? "noAnswer"]),
+      message: this.i18nService.t(HAND_OFF_REFUSAL_WORDS[reason]),
     });
     return false;
   }

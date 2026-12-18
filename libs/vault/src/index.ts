@@ -198,6 +198,7 @@ export * from "./keykeeper/password-change.service";
 export * from "./keykeeper/password-change-card.component";
 export * from "./keykeeper/sign-in-check.service";
 export * from "./keykeeper/sign-in-check.component";
+export * from "./keykeeper/picked-icons.service";
 export { CANT_COPY_ITEM_KEY, mayCloneItem } from "./keykeeper/may-clone";
 export {
   MAX_SELECTION,

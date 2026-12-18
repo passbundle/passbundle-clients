@@ -67,6 +67,7 @@ import { CollectionView } from "../content/components/common-types";
 import { NotificationType } from "../enums/notification-type.enum";
 import { Fido2Background } from "../fido2/background/abstractions/fido2.background";
 import { isHiddenPassword, lastFillHides } from "../keykeeper/hidden-fills";
+import { byCurrentPassword } from "../keykeeper/save-matches";
 import { AutofillService } from "../services/abstractions/autofill.service";
 
 import {
@@ -1023,6 +1024,9 @@ export default class NotificationBackground {
         (cipher) => cipher.login?.username?.toLowerCase() === normalizedUsername,
       );
     }
+    // Keykeeper: a change of password names its account by the current
+    // password typed, where several match (keykeeper/save-matches.ts).
+    ciphers = byCurrentPassword(ciphers, currentPasswordFieldValue, newPasswordFieldValue);
 
     if (ciphers.length === 1) {
       const [cipher] = ciphers;

@@ -1052,6 +1052,39 @@ describe("NotificationBackground", () => {
         );
       });
 
+      // Keykeeper: a change-password form on a site with two accounts
+      // (keykeeper/save-matches.ts, DESIGN.md "Saving").
+      it("offers to update only the login whose password is the current one typed, when the page names no username", async () => {
+        const data: ModifyLoginCipherFormData = {
+          ...mockModifyLoginCipherFormData,
+          uri: "https://example.com",
+          password: "olive-work-1",
+          newPassword: "olive-work-2",
+        };
+        activeAccountStatusMock$.next(AuthenticationStatus.Unlocked);
+        getAllDecryptedForUrlSpy.mockResolvedValueOnce([
+          mock<CipherView>({
+            viewPassword: true,
+            id: "personal",
+            login: { username: "oli", password: "olive-personal-1" },
+          }),
+          mock<CipherView>({
+            viewPassword: true,
+            id: "work",
+            login: { username: "oli-work", password: "olive-work-1" },
+          }),
+        ]);
+
+        await notificationBackground.triggerChangedPasswordNotification(data, tab);
+
+        expect(pushChangePasswordToQueueSpy).toHaveBeenCalledWith(
+          ["work"],
+          "example.com",
+          "olive-work-2",
+          sender.tab,
+        );
+      });
+
       it("adds a change password message to the queue with current password, if there is a current password, but no new password", async () => {
         const data: ModifyLoginCipherFormData = {
           ...mockModifyLoginCipherFormData,

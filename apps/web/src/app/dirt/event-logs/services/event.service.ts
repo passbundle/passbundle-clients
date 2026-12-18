@@ -207,6 +207,17 @@ export class EventService {
           this.getShortId(ev.cipherId),
         );
         break;
+      // Keykeeper: an item an import sorted into Work, moved to its person's personal account.
+      case EventType.Keykeeper_CipherMovedToPersonal:
+        msg = this.i18nService.t(
+          "keykeeperMovedToPersonalItemId",
+          this.formatCipherId(ev, options),
+        );
+        humanReadableMsg = this.i18nService.t(
+          "keykeeperMovedToPersonalItemId",
+          this.getShortId(ev.cipherId),
+        );
+        break;
       case EventType.Cipher_Deleted:
         msg = this.i18nService.t("permanentlyDeletedItemId", this.formatCipherId(ev, options));
         humanReadableMsg = this.i18nService.t(

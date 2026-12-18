@@ -549,6 +549,12 @@ describe("EventService assisted password change events", () => {
     expect(putBack.humanReadableMessage).toBe("keykeeperPasswordPutBackItemId:cipher-1");
   });
 
+  // DESIGN.md, "Work and personal", "Fixing a sort".
+  it("says an item moved to its person's personal account, by item", async () => {
+    const moved = await sut.getEventInfo(itemEvent(EventType.Keykeeper_CipherMovedToPersonal));
+    expect(moved.humanReadableMessage).toBe("keykeeperMovedToPersonalItemId:cipher-1");
+  });
+
   it("says the organization turned it on or off", async () => {
     const on = await sut.getEventInfo({
       type: EventType.Keykeeper_PasswordChangeOn,

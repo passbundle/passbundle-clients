@@ -3020,5 +3020,14 @@
   },
   "keykeeperSavedInPersonal": {
     "message": "Saved in Personal"
+  },
+  "keykeeperMovedToPersonalItemId": {
+    "message": "Moved item $ID$ to its person's personal account.",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "Google"
+      }
+    }
   }
 }

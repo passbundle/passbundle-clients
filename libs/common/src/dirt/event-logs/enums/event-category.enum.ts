@@ -65,6 +65,8 @@ export const EventCategoryEventTypes: Record<EventCategory, EventType[]> = {
     // Keykeeper: an item's earlier versions cleared, or one deleted.
     EventType.Keykeeper_CipherHistoryCleared,
     EventType.Keykeeper_CipherVersionDeleted,
+    // Keykeeper: an item an import sorted into Work, moved to its person's personal account.
+    EventType.Keykeeper_CipherMovedToPersonal,
   ],
   [EventCategory.CollectionEvents]: [
     EventType.Collection_Created,

@@ -1,13 +1,17 @@
 import {
   anyFailsValidation,
   anyMarkedInvalid,
+  asksAuthenticatorCode,
   changedMessages,
   confirmMessages,
   errorMessages,
   findSubmitButton,
   hasCaptcha,
+  personAsk,
   restOfFormInvalid,
+  SIGN_IN_WORDS,
   signShown,
+  stopSign,
 } from "./password-change-page";
 
 function page(html: string): Document {
@@ -160,6 +164,59 @@ describe("Keykeeper password change: what the page says", () => {
       expect(signShown(doc, { path: doc.location.pathname })).toBe(true);
       expect(signShown(doc, { path: "/elsewhere" })).toBe(false);
       expect(signShown(doc, null)).toBe(false);
+    });
+  });
+
+  describe("what a batch's site wants from the person (Change several)", () => {
+    it("names what the page asks for, by its words", () => {
+      const asks: [string, string][] = [
+        ["We sent a code to your phone number ending in 42.", "sms"],
+        ["Enter the code from the text message we sent.", "sms"],
+        ["We emailed a 6-digit code to your email address.", "emailCode"],
+        ["Check your email and click the link to confirm.", "emailLink"],
+        ["We sent a push notification to your phone.", "push"],
+        ["Open the app and approve the sign-in request.", "push"],
+        ["Approve this from your other device.", "device"],
+        ["Insert your security key and touch it.", "securityKey"],
+        ["Use your passkey to continue.", "passkey"],
+      ];
+      for (const [text, ask] of asks) {
+        expect(personAsk(page(`<p>${text}</p>`))).toBe(ask);
+      }
+      expect(personAsk(page(`<h1>Account settings</h1><p>Change your password.</p>`))).toBeNull();
+    });
+
+    it("knows a code from an authenticator app, and never one also sent by text or email", () => {
+      expect(
+        asksAuthenticatorCode(page(`<p>Enter the 6-digit code from your authenticator app.</p>`)),
+      ).toBe(true);
+      expect(
+        asksAuthenticatorCode(
+          page(`<p>Use your authenticator app, or the code we sent by text message.</p>`),
+        ),
+      ).toBe(false);
+      expect(asksAuthenticatorCode(page(`<p>Enter the code.</p>`))).toBe(false);
+    });
+
+    it("reads the site's signs to stop where a page says how things went, not elsewhere", () => {
+      expect(stopSign(page(`<p role="alert">Too many attempts. Try again later.</p>`))).toBe(
+        "tooMany",
+      );
+      expect(stopSign(page(`<div class="error">Your account has been locked.</div>`))).toBe(
+        "accountLocked",
+      );
+      expect(stopSign(page(`<p role="status">We noticed suspicious activity.</p>`))).toBe(
+        "suspicious",
+      );
+      // A heading or the page's text elsewhere isn't a sign.
+      expect(stopSign(page(`<h2>Suspicious activity alerts</h2><p>Too many attempts?</p>`))).toBeNull();
+    });
+
+    it("finds a sign-in or verify button by its words", () => {
+      const doc = page(`<div><input type="password" id="p"><button type="button">Show</button>
+        <button type="button">Continue</button></div>`);
+      const button = findSubmitButton(null, doc.getElementById("p")!, SIGN_IN_WORDS);
+      expect(button?.textContent).toBe("Continue");
     });
   });
 });

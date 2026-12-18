@@ -192,6 +192,19 @@ describe("ContentMessageHandler", () => {
       });
     });
 
+    it("carries nothing that starts a batch of password changes: only the extension's own pages start one", () => {
+      for (const command of [
+        "keykeeperPasswordChangeBatchStart",
+        "keykeeper.passwordChangeBatchStart",
+        "keykeeperPasswordChangeStart",
+      ]) {
+        postWindowMessage({ command, requestId: "req-9", ids: ["c1"], verified: true }, vault, window);
+      }
+
+      expect(sendMessageSpy).not.toHaveBeenCalled();
+      expect(posted).not.toHaveBeenCalled();
+    });
+
     it("drops a request without a clean request id", () => {
       for (const requestId of [undefined, 42, "<script>", "x".repeat(65)]) {
         postWindowMessage(

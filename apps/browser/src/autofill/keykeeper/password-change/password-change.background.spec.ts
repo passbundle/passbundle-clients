@@ -22,6 +22,9 @@ import { BrowserApi } from "../../../platform/browser/browser-api";
 
 import {
   FillAnswer,
+  PAGE_CODE,
+  PAGE_SIGN_IN,
+  PressAnswer,
   PAGE_FILL,
   PAGE_NOTE,
   PAGE_READ,
@@ -29,7 +32,13 @@ import {
   PAGE_WATCH,
   PageReading,
 } from "./password-change-messages";
-import { FIND_FORM_MS, KeykeeperPasswordChange, RESULT_MS } from "./password-change.background";
+import {
+  BATCH_NOTIFICATION,
+  FIND_FORM_MS,
+  KeykeeperPasswordChange,
+  readBatchRequest,
+  RESULT_MS,
+} from "./password-change.background";
 
 const userId = "user-1" as UserId;
 const cipherId = "1b9b2c1e-0000-4000-8000-000000000001";
@@ -83,6 +92,10 @@ function formReading(more: Partial<PageReading> = {}): PageReading {
     submitButton: true,
     stepReady: false,
     filledHere: false,
+    asks: null,
+    authenticatorCode: false,
+    reauth: false,
+    stopSign: null,
     ...more,
   };
 }
@@ -98,7 +111,17 @@ describe("Keykeeper assisted password change: the background", () => {
   let injected: boolean;
   /** Every request the page got, in order, with the saves among them. */
   let log: string[];
-  let read: jest.Mock<PageReading | undefined, []>;
+  let read: jest.Mock<PageReading | undefined, [number]>;
+  let signIn: jest.Mock<PressAnswer | undefined, [object]>;
+  let enterCode: jest.Mock<PressAnswer | undefined, [object]>;
+  let openBatchWindow: jest.Mock;
+  let openTabIn: jest.Mock;
+  let closeTab: jest.Mock;
+  let showTab: jest.Mock;
+  let windowShown: jest.Mock;
+  let notify: jest.Mock;
+  let hasMasterPassword: boolean;
+  let nextTabId: number;
   let fill: jest.Mock<FillAnswer | undefined, [object]>;
   let watch: jest.Mock<PageReading | undefined, []>;
   let save: jest.Mock;
@@ -159,7 +182,37 @@ describe("Keykeeper assisted password change: the background", () => {
     others = [];
     openWalkPage = jest.fn(async () => {});
     showWalkInToolbar = jest.fn(async () => {});
-    read = jest.fn((): PageReading | undefined => formReading());
+    read = jest.fn((_tabId: number): PageReading | undefined => formReading());
+    signIn = jest.fn((_message: object): PressAnswer | undefined => ({
+      url: formPage,
+      filled: true,
+      submitted: true,
+    }));
+    enterCode = jest.fn((_message: object): PressAnswer | undefined => ({
+      url: formPage,
+      filled: true,
+      submitted: true,
+    }));
+    hasMasterPassword = true;
+    nextTabId = 11;
+    openBatchWindow = jest.fn(async () => ({ windowId: 9, pageTabId: 90 }));
+    // A new tab in the batch's window, in front of the others there.
+    openTabIn = jest.fn(async (windowId: number, url: string) => {
+      for (const other of tabs.values()) {
+        if (other.windowId === windowId) {
+          other.active = false;
+        }
+      }
+      const tab = { id: nextTabId++, url, active: true, status: "loading", windowId };
+      tabs.set(tab.id, tab as chrome.tabs.Tab);
+      return { ...tab };
+    });
+    closeTab = jest.fn(async (tabId: number) => {
+      tabs.delete(tabId);
+    });
+    showTab = jest.fn(async () => {});
+    windowShown = jest.fn(async () => true);
+    notify = jest.fn(async () => {});
     fill = jest.fn((_message: object): FillAnswer | undefined => ({
       url: formPage,
       filled: true,
@@ -195,7 +248,11 @@ describe("Keykeeper assisted password change: the background", () => {
       log.push(message.command);
       switch (message.command) {
         case PAGE_READ:
-          return read();
+          return read(_tabId);
+        case PAGE_SIGN_IN:
+          return signIn(message);
+        case PAGE_CODE:
+          return enterCode(message);
         case PAGE_FILL:
           return fill(message);
         case PAGE_WATCH:
@@ -248,6 +305,14 @@ describe("Keykeeper assisted password change: the background", () => {
       webVaultOrigin: async () => webVault,
       openWalkPage,
       showWalkInToolbar,
+      hasMasterPassword: async () => hasMasterPassword,
+      openBatchWindow,
+      openTabIn,
+      closeTab,
+      showTab,
+      windowShown,
+      notify,
+      totpCode: async (cipher) => (cipher.login.totp ? "123456" : null),
       logError: jest.fn(),
     });
     service.init();
@@ -974,6 +1039,374 @@ describe("Keykeeper assisted password change: the background", () => {
       await handOff();
       activeAccount$.next({ id: "user-2" as UserId });
       expect(service.walkState(popup)).toBeNull();
+    });
+  });
+
+  describe("Change several", () => {
+    const cipherD = "1b9b2c1e-0000-4000-8000-000000000004";
+
+    const startBatch = async (ids: string[], sender = popup, verified = true) => {
+      const answer = await service.startBatch({ ids, verified }, sender);
+      await wait(0);
+      return answer;
+    };
+
+    const batch = () => service.batchState(popup);
+    const row = (id: string) => batch()?.rows.find((r) => r.cipherId === id);
+
+    /** The person (or the test) brings a tab of the batch's window to the front. */
+    const bringToFront = async (tabId: number) => {
+      for (const tab of tabs.values()) {
+        tab.active = tab.id === tabId;
+      }
+      listener(chrome.tabs.onActivated)({ tabId, windowId: 9 });
+      await wait(0);
+    };
+
+    /** What a page with nothing but a CAPTCHA reads as. */
+    const captchaPage = () => formReading({ form: "none", captcha: true });
+
+    beforeEach(() => {
+      others = [
+        otherItem(cipherB, "Second login"),
+        otherItem(cipherC, "Third login"),
+        otherItem(cipherD, "Fourth login"),
+      ];
+    });
+
+    it("starts only from the extension's own pages, with the master password just entered, for an account that has one, at most 50, and not while a change runs", async () => {
+      const contentScript = { tab: { id: 3 }, frameId: 0, url: site } as chrome.runtime.MessageSender;
+      expect(await startBatch([cipherId], contentScript)).toEqual({
+        started: false,
+        reason: "notAllowed",
+      });
+      expect(await startBatch([cipherId], popup, false)).toEqual({
+        started: false,
+        reason: "verify",
+      });
+      const many = Array.from({ length: 51 }, (_, i) => `1b9b2c1e-0000-4000-8000-${String(i).padStart(12, "0")}`);
+      expect(await startBatch(many)).toEqual({ started: false, reason: "tooMany" });
+      hasMasterPassword = false;
+      expect(await startBatch([cipherId])).toEqual({ started: false, reason: "noMasterPassword" });
+      hasMasterPassword = true;
+      status$.next(AuthenticationStatus.Locked);
+      expect(await startBatch([cipherId])).toEqual({ started: false, reason: "locked" });
+      status$.next(AuthenticationStatus.Unlocked);
+      item.edit = false;
+      expect(await startBatch([cipherId])).toEqual({ started: false, reason: "notAllowed" });
+      item = accountItem();
+      await start();
+      expect(await startBatch([cipherB])).toEqual({ started: false, reason: "running" });
+      expect(openBatchWindow).not.toHaveBeenCalled();
+      expect(readBatchRequest({ ids: "all", verified: true })).toBeNull();
+      expect(readBatchRequest({ ids: [], verified: true })).toBeNull();
+    });
+
+    it("opens a window of its own, and goes one site at a time, each in a new tab there, closed once its result is in", async () => {
+      expect(await startBatch([cipherId, cipherB, cipherC])).toEqual({ started: true });
+      expect(openBatchWindow).toHaveBeenCalledTimes(1);
+      // One site at a time: only the first is open.
+      expect(openTabIn).toHaveBeenCalledTimes(1);
+      expect(openTabIn).toHaveBeenLastCalledWith(9, wellKnown);
+      expect(BrowserApi.createNewTab).not.toHaveBeenCalled();
+      // Nothing else starts while it runs.
+      expect(await start({ cipherId: cipherD, repromptPassed: true })).toEqual({
+        started: false,
+        reason: "running",
+      });
+
+      for (const [tabId, id] of [
+        [11, cipherId],
+        [12, cipherB],
+        [13, cipherC],
+      ] as const) {
+        expect(service.isRunning(tabId)).toBe(true);
+        await load(formPage, tabId);
+        await wait(1_000);
+        expect(row(id)).toEqual({ cipherId: id, result: "changed", reason: null });
+        expect(closeTab).toHaveBeenCalledWith(tabId);
+      }
+      expect(openTabIn).toHaveBeenCalledTimes(3);
+      // Each saved its new password before its site was touched.
+      expect(log.filter((l) => l === "save" || l === PAGE_FILL).slice(0, 2)).toEqual([
+        "save",
+        PAGE_FILL,
+      ]);
+      expect(batch()).toMatchObject({ done: true, stopped: false });
+      // The end: its page in front, and the totals in a notification, without names or sites.
+      expect(showTab).toHaveBeenCalledWith(90);
+      expect(notify).toHaveBeenLastCalledWith(
+        BATCH_NOTIFICATION,
+        "keykeeperChangeSeveralTitle",
+        "keykeeperChangeSeveralNotifyDone 3 0",
+      );
+    });
+
+    it("leaves a site that needs the person open for them, says how many in a notification, and goes on; that site carries on when they finish", async () => {
+      read.mockImplementation((tabId) => (tabId === 11 ? captchaPage() : formReading()));
+      await startBatch([cipherId, cipherB]);
+      await load(formPage, 11);
+      await wait(1_000);
+      expect(row(cipherId)).toEqual({
+        cipherId,
+        result: "waiting",
+        reason: "keykeeperChangeSeveralNeedCaptcha",
+      });
+      expect(notify).toHaveBeenCalledWith(
+        BATCH_NOTIFICATION,
+        "keykeeperChangeSeveralTitle",
+        "keykeeperChangeSeveralNotifyWaiting 1 keykeeperProductName",
+      );
+      // It moved on: the next site is open in front, and the first stays open, still watched.
+      expect(openTabIn).toHaveBeenCalledTimes(2);
+      expect(closeTab).not.toHaveBeenCalledWith(11);
+      expect(service.isRunning(11)).toBe(true);
+      await load(formPage, 12);
+      await wait(1_000);
+      expect(row(cipherB)?.result).toBe("changed");
+      expect(notify).toHaveBeenLastCalledWith(
+        BATCH_NOTIFICATION,
+        "keykeeperChangeSeveralTitle",
+        "keykeeperChangeSeveralNotifyDone 1 1",
+      );
+
+      // The person proves they're not a robot; the change carries on in that tab.
+      read.mockImplementation(() => formReading());
+      await bringToFront(11);
+      await wait(3_000);
+      expect(row(cipherId)?.result).toBe("changed");
+      expect(item.login.password).toBe(generated);
+      // A tab the person worked in stays open.
+      expect(closeTab).not.toHaveBeenCalledWith(11);
+    });
+
+    it("three hand-overs in a row slow nothing down, and the page groups them by what the person has to do", async () => {
+      read.mockImplementation((tabId) =>
+        tabId === 11
+          ? captchaPage()
+          : tabId === 12
+            ? formReading({ form: "none", codeField: true, asks: "sms" })
+            : tabId === 13
+              ? formReading({ form: "none", asks: "push" })
+              : formReading(),
+      );
+      await startBatch([cipherId, cipherB, cipherC, cipherD]);
+      for (const tabId of [11, 12, 13]) {
+        await load(formPage, tabId);
+        await wait(1_000);
+      }
+      expect(openTabIn).toHaveBeenCalledTimes(4);
+      await load(formPage, 14);
+      await wait(1_000);
+      expect(row(cipherD)?.result).toBe("changed");
+      expect(batch()?.rows.map((r) => [r.result, r.reason])).toEqual([
+        ["waiting", "keykeeperChangeSeveralNeedCaptcha"],
+        ["waiting", "keykeeperChangeSeveralNeedSms"],
+        ["waiting", "keykeeperChangeSeveralNeedApprove"],
+        ["changed", null],
+      ]);
+      expect(notify).toHaveBeenCalledWith(
+        BATCH_NOTIFICATION,
+        "keykeeperChangeSeveralTitle",
+        "keykeeperChangeSeveralNotifyWaiting 3 keykeeperProductName",
+      );
+      // Each one's note names what the site wants.
+      const notes = pageGot(PAGE_NOTE).map(([tabId, m]) => [tabId, (m as { text: string }).text]);
+      expect(notes).toContainEqual([12, "keykeeperPasswordChangeHandoverSms accounts.example.test"]);
+      expect(notes).toContainEqual([13, "keykeeperPasswordChangeHandoverPush accounts.example.test"]);
+    });
+
+    it("skips a site it can't do, with the reason", async () => {
+      read.mockImplementation((tabId) =>
+        tabId === 11 ? formReading({ form: "noCurrent" }) : formReading(),
+      );
+      await startBatch([cipherId, cipherB]);
+      await load(formPage, 11);
+      await wait(1_000);
+      expect(row(cipherId)).toEqual({
+        cipherId,
+        result: "skipped",
+        reason: "keykeeperPasswordChangeStoppedNoCurrent",
+      });
+      expect(save).not.toHaveBeenCalled();
+      expect(closeTab).toHaveBeenCalledWith(11);
+      expect(openTabIn).toHaveBeenCalledTimes(2);
+    });
+
+    it("enters the current authenticator code from the item's key where the page asks for one, once a page, and hands over without a key", async () => {
+      item.login.totp = "JBSWY3DPEHPK3PXP";
+      read.mockImplementation((tabId) =>
+        tabId === 11 && enterCode.mock.calls.length === 0
+          ? formReading({ form: "none", codeField: true, authenticatorCode: true })
+          : tabId === 12
+            ? formReading({ form: "none", codeField: true, authenticatorCode: true })
+            : formReading(),
+      );
+      await startBatch([cipherId, cipherB]);
+      await load(formPage, 11);
+      await wait(1_000);
+      expect(enterCode).toHaveBeenCalledWith(
+        expect.objectContaining({ command: PAGE_CODE, url: formPage, code: "123456" }),
+      );
+      await wait(4_000);
+      expect(row(cipherId)?.result).toBe("changed");
+
+      // The second login has no authenticator key: the person enters the code.
+      await load(formPage, 12);
+      await wait(1_000);
+      expect(enterCode).toHaveBeenCalledTimes(1);
+      expect(row(cipherB)).toEqual({
+        cipherId: cipherB,
+        result: "waiting",
+        reason: "keykeeperChangeSeveralNeedCode",
+      });
+    });
+
+    it("signs in with the item's own username and password, or gives the password asked for again, then carries on", async () => {
+      read.mockImplementation((tabId) =>
+        signIn.mock.calls.length === 0 && tabId === 11
+          ? formReading({ form: "signIn" })
+          : signIn.mock.calls.length === 1 && tabId === 12
+            ? formReading({ form: "none", reauth: true })
+            : formReading(),
+      );
+      await startBatch([cipherId, cipherB]);
+      await load(`${site}/login`, 11);
+      await wait(1_000);
+      expect(signIn).toHaveBeenLastCalledWith(
+        expect.objectContaining({ command: PAGE_SIGN_IN, username: "alice", password: OLD }),
+      );
+      await load(formPage, 11);
+      await wait(1_000);
+      expect(row(cipherId)?.result).toBe("changed");
+
+      await load(`${site}/confirm`, 12);
+      await wait(1_000);
+      expect(signIn).toHaveBeenLastCalledWith(
+        expect.objectContaining({ command: PAGE_SIGN_IN, username: null, password: OLD }),
+      );
+      await load(formPage, 12);
+      await wait(1_000);
+      expect(row(cipherB)?.result).toBe("changed");
+    });
+
+    it("never signs in again on a page that shows an error: the person signs in", async () => {
+      read.mockImplementation(() => formReading({ form: "signIn", errorMessage: true }));
+      await startBatch([cipherId]);
+      await load(`${site}/login`, 11);
+      await wait(1_000);
+      expect(signIn).not.toHaveBeenCalled();
+      expect(row(cipherId)).toEqual({
+        cipherId,
+        result: "waiting",
+        reason: "keykeeperChangeSeveralNeedSignIn",
+      });
+    });
+
+    it("stops for good where the site says too many attempts, a locked account, or suspicious activity, or shows a new CAPTCHA after a press", async () => {
+      read.mockImplementation((tabId) =>
+        tabId === 11 ? formReading({ form: "none", stopSign: "tooMany" }) : formReading(),
+      );
+      watch.mockImplementation(() => formReading({ filledHere: true, captcha: true }));
+      await startBatch([cipherId, cipherB]);
+      await load(formPage, 11);
+      await wait(1_000);
+      expect(row(cipherId)).toEqual({
+        cipherId,
+        result: "blocked",
+        reason: "keykeeperPasswordChangeBlockedTooMany",
+      });
+      // Its tab stays open, to see what the site said; nothing was saved.
+      expect(closeTab).not.toHaveBeenCalledWith(11);
+      expect(save).not.toHaveBeenCalled();
+
+      // The second: saved, pressed, and then a CAPTCHA: stopped, and the item asks.
+      await load(formPage, 12);
+      await wait(1_000);
+      expect(row(cipherB)).toEqual({
+        cipherId: cipherB,
+        result: "blocked",
+        reason: "keykeeperPasswordChangeBlockedNewCaptcha",
+      });
+      const second = others.find((o) => o.id === cipherB)!;
+      expect(unfinishedPasswordChange(second)?.state).toBe("unsure");
+      expect(second.passwordHistory[0].password).toBe(OLD);
+    });
+
+    it("stops at once when its window closes: nothing more starts, and a saved item asks", async () => {
+      read.mockImplementation((tabId) => (tabId === 11 ? formReading({ captcha: true }) : formReading()));
+      fill.mockReturnValue({
+        url: formPage,
+        filled: true,
+        invalid: false,
+        restInvalid: false,
+        submitted: false,
+      });
+      watch.mockReturnValue(formReading({ filledHere: true }));
+      await startBatch([cipherId, cipherB, cipherC]);
+      await load(formPage, 11);
+      await wait(1_000);
+      // The first handed over after its save; the second is open.
+      expect(row(cipherId)?.result).toBe("waiting");
+      expect(openTabIn).toHaveBeenCalledTimes(2);
+
+      listener(chrome.windows.onRemoved)(9);
+      await wait(0);
+      expect(service.isRunning(11)).toBe(false);
+      expect(service.isRunning(12)).toBe(false);
+      expect(batch()).toMatchObject({ stopped: true, done: true });
+      expect(row(cipherId)?.result).toBe("unsure");
+      expect(marker()?.state).toBe("unsure");
+      expect(row(cipherB)).toMatchObject({ result: "skipped" });
+      expect(row(cipherC)).toEqual({
+        cipherId: cipherC,
+        result: "skipped",
+        reason: "keykeeperChangeSeveralNotStarted",
+      });
+      await wait(5_000);
+      expect(openTabIn).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops at once on Stop, and on locking, which forgets it", async () => {
+      await startBatch([cipherId, cipherB]);
+      expect(await service.stopBatchFrom({ tab: { id: 3 }, frameId: 0, url: site } as chrome.runtime.MessageSender)).toBe(false);
+      expect(await service.stopBatchFrom(popup)).toBe(true);
+      expect(batch()).toMatchObject({ stopped: true });
+      expect(service.isRunning(11)).toBe(false);
+
+      openTabIn.mockClear();
+      await startBatch([cipherB]);
+      expect(openTabIn).toHaveBeenCalledTimes(1);
+      status$.next(AuthenticationStatus.Locked);
+      await wait(0);
+      expect(service.isRunning(12)).toBe(false);
+      expect(batch()).toBeNull();
+    });
+
+    it("waits while its window is minimized", async () => {
+      windowShown.mockResolvedValue(false);
+      await startBatch([cipherId]);
+      await load(formPage, 11);
+      await wait(5_000);
+      expect(pageGot(PAGE_READ)).toHaveLength(0);
+      windowShown.mockResolvedValue(true);
+      await wait(3_000);
+      expect(row(cipherId)?.result).toBe("changed");
+    });
+
+    it("keeps each single change's rules: the organization's setting, checked again before the save, and its event", async () => {
+      item.organizationId = "org-1";
+      allowed["org-1"] = true;
+      others[0].organizationId = "org-1";
+      await startBatch([cipherId, cipherB]);
+      await load(formPage, 11);
+      await wait(1_000);
+      expect(collectEvent).toHaveBeenCalledWith(1192, cipherId, "org-1");
+      allowed["org-1"] = false;
+      await load(formPage, 12);
+      await wait(1_000);
+      expect(row(cipherB)).toMatchObject({ result: "skipped" });
+      expect(collectEvent).toHaveBeenCalledTimes(1);
     });
   });
 });

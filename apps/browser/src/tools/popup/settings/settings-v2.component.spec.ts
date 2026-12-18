@@ -179,6 +179,8 @@ describe("SettingsV2Component", () => {
     ).map((a) => a.getAttribute("href"));
     expect(links).toContain("/about");
     expect(links).toContain("/download-bitwarden");
+    // Keykeeper: "Change several" starts from here, in the extension's own pages.
+    expect(links).toContain("/password-change-several");
     expect(links).not.toContain("/more-from-bitwarden");
     expect(fixture.nativeElement.textContent).not.toContain("moreFromBitwarden");
   });

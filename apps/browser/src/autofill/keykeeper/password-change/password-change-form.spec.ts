@@ -1,6 +1,11 @@
 import AutofillField from "../../models/autofill-field";
 
-import { findChangePasswordForm, roleOf } from "./password-change-form";
+import {
+  findChangePasswordForm,
+  isCodeEntryField,
+  isReauth,
+  roleOf,
+} from "./password-change-form";
 
 let nextOpid = 0;
 
@@ -168,5 +173,22 @@ describe("Keykeeper password change: the change-password form", () => {
     ).toBe("signIn");
     expect(findChangePasswordForm([field({ type: "search", htmlID: "q" })]).kind).toBe("none");
     expect(findChangePasswordForm([]).kind).toBe("none");
+  });
+
+  it("knows a page asking for the current password again: one password field, not a new one, no username", () => {
+    expect(isReauth([field({ autoCompleteType: "current-password" })])).toBe(true);
+    expect(isReauth([field({ htmlID: "password" })])).toBe(true);
+    // A sign-in form has a username; a new password isn't asked for again.
+    expect(isReauth([field({ type: "email" }), field()])).toBe(false);
+    expect(isReauth([field({ autoCompleteType: "new-password" })])).toBe(false);
+    expect(isReauth([field(), field()])).toBe(false);
+    expect(isReauth([field({ viewable: false })])).toBe(false);
+  });
+
+  it("knows a one-time code field a person could type in", () => {
+    expect(isCodeEntryField(field({ type: "text", autoCompleteType: "one-time-code" }))).toBe(true);
+    expect(isCodeEntryField(field({ type: "text", autoCompleteType: "one-time-code", viewable: false }))).toBe(false);
+    expect(isCodeEntryField(field({ type: "email", autoCompleteType: "one-time-code" }))).toBe(false);
+    expect(isCodeEntryField(field({ type: "text", htmlID: "username" }))).toBe(false);
   });
 });

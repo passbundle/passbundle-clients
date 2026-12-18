@@ -6,12 +6,15 @@ import AutofillScript from "../../models/autofill-script";
 import { PasswordChangeContent, PageServices } from "./password-change-content";
 import {
   FillAnswer,
+  PAGE_CODE,
   PAGE_FILL,
   PAGE_NOTE,
   PAGE_READ,
+  PAGE_SIGN_IN,
   PAGE_STEP,
   PAGE_WATCH,
   PageReading,
+  PressAnswer,
 } from "./password-change-messages";
 
 const url = () => document.location.href;
@@ -355,5 +358,89 @@ describe("Keykeeper password change: the page's half", () => {
     await content.handle({ command: PAGE_NOTE, title: "Password change", text: "Saving." });
     expect(shadow.querySelector(".next")!.textContent).toBe("");
     attach.mockRestore();
+  });
+
+  describe("a batch's steps before the form (Change several)", () => {
+    const signIn = (username: string | null, password = "old-site-password-1") =>
+      content.handle({ command: PAGE_SIGN_IN, url: url(), username, password }) as Promise<PressAnswer>;
+    const code = (value: string) =>
+      content.handle({ command: PAGE_CODE, url: url(), code: value }) as Promise<PressAnswer>;
+    const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+
+    it("signs in with the item's username and password, and presses the form's button", async () => {
+      document.body.innerHTML = `
+        <form id="signin">
+          <label for="u">Email</label><input type="email" id="u" autocomplete="username">
+          <label for="p">Password</label><input type="password" id="p" autocomplete="current-password">
+          <button type="button">Show</button>
+          <button type="submit">Sign in</button>
+        </form>`;
+      expect(await signIn("alice@example.test")).toEqual({
+        url: url(),
+        filled: true,
+        submitted: true,
+      });
+      expect(value("u")).toBe("alice@example.test");
+      expect(value("p")).toBe("old-site-password-1");
+      expect(submitted).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives only the password where a page asks for it again", async () => {
+      document.body.innerHTML = `
+        <form id="confirm">
+          <label for="p">Password</label><input type="password" id="p">
+          <button type="submit">Continue</button>
+        </form>`;
+      expect((await read()).reauth).toBe(true);
+      expect(await signIn(null)).toMatchObject({ filled: true, submitted: true });
+      expect(value("p")).toBe("old-site-password-1");
+    });
+
+    it("signs in nowhere on a change-password form, or with more than one password field", async () => {
+      expect(await signIn("alice")).toMatchObject({ filled: false, submitted: false });
+      expect(value("current")).toBe("");
+      expect(submitted).not.toHaveBeenCalled();
+    });
+
+    it("enters a code in the page's one code field and presses its button", async () => {
+      document.body.innerHTML = `
+        <form id="mfa">
+          <label for="otp">Authentication code</label>
+          <input type="text" id="otp" autocomplete="one-time-code">
+          <button type="submit">Verify</button>
+        </form>
+        <p>Enter the 6-digit code from your authenticator app.</p>`;
+      const reading = await read();
+      expect(reading.codeField).toBe(true);
+      expect(reading.authenticatorCode).toBe(true);
+      expect(reading.asks).toBeNull();
+      expect(await code("123456")).toMatchObject({ filled: true, submitted: true });
+      expect(value("otp")).toBe("123456");
+    });
+
+    it("enters no code where there's more than one code field", async () => {
+      document.body.innerHTML = `
+        <form id="mfa">
+          <input type="text" id="a" autocomplete="one-time-code">
+          <input type="text" id="b" autocomplete="one-time-code">
+          <button type="submit">Verify</button>
+        </form>`;
+      expect(await code("123456")).toMatchObject({ filled: false, submitted: false });
+      expect(value("a")).toBe("");
+    });
+
+    it("reads what the page asks for, and a sign to stop", async () => {
+      document.body.innerHTML = `
+        <form id="mfa">
+          <label for="otp">Code</label><input type="text" id="otp" autocomplete="one-time-code">
+          <button type="submit">Verify</button>
+        </form>
+        <p>We sent a code to your phone number ending in 42.</p>
+        <p role="alert">Too many attempts. Try again later.</p>`;
+      const reading = await read();
+      expect(reading.asks).toBe("sms");
+      expect(reading.authenticatorCode).toBe(false);
+      expect(reading.stopSign).toBe("tooMany");
+    });
   });
 });

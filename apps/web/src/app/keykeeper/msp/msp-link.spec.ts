@@ -64,10 +64,28 @@ describe("what joining means, before anything changes", () => {
     expect(previewSentences(preview(), "Acme Dental", translate)).toEqual([
       "Northwind IT's people below are added to Acme Dental. None of them can open its items until they're confirmed. First an owner here confirms one of Northwind IT's admins, on this page, after comparing their fingerprint phrase with what they read you.",
       "Once that admin confirms Acme Dental in their MSP console, the rest of Northwind IT's people, and anyone it adds later, are let in automatically, without anyone here comparing their phrases, as long as Acme Dental lets people in when they accept an invitation (Settings, Joining and security). Each one is listed under What Northwind IT did here, on this page.",
-      "Acme Dental keeps its members, items, collections, policies, and plan. Northwind IT can offer its default policies; nothing changes until someone applies them.",
+      "Acme Dental keeps its members, items, collections, and policies. Northwind IT can offer its default policies; nothing changes until someone applies them.",
       "You can remove Northwind IT at any time, on this page.",
     ]);
     expect(joinButton(preview())).toBe("Join Northwind IT");
+  });
+
+  it("says who pays from the day it joins, where plans are enforced", () => {
+    const sentences = previewSentences(preview(), "Acme Dental", translate, true);
+    expect(sentences[2]).toBe(
+      "Acme Dental keeps its members, items, collections, and policies. From the day it joins, Northwind IT's pool pays for it, and Northwind IT manages its plan, unless Northwind IT chooses that Acme Dental pays for PassBundle directly. Northwind IT can offer its default policies; nothing changes until someone applies them.",
+    );
+    expect(sentences).toHaveLength(4);
+    // The same for a move: the new MSP's pool from the day it moves.
+    const move = previewSentences(
+      preview({ current: { id: "msp-2", name: "Contoso IT" } }),
+      "Acme Dental",
+      translate,
+      true,
+    );
+    expect(move[3]).toMatch(
+      /^Acme Dental keeps its members, items, collections, and policies\. From the day it joins, Northwind IT's pool pays for it/,
+    );
   });
 
   it("never says an owner here confirms each of the MSP's people, joining, moving, or with nobody added", () => {

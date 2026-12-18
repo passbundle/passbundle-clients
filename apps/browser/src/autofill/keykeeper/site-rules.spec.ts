@@ -1,10 +1,15 @@
 /**
  * @jest-environment node
  */
-// Node's environment, not jsdom's: node-forge's Ed25519 tells bytes apart by
-// `instanceof ArrayBuffer`, which jsdom's second set of globals breaks. The
-// extension has one set, as here.
-import { createHash, createPrivateKey, sign, webcrypto } from "node:crypto";
+// Node's environment, not jsdom's: one set of globals, as in the extension.
+import {
+  createHash,
+  createPrivateKey,
+  PrivateKeyInput,
+  sign,
+  SignKeyObjectInput,
+  webcrypto,
+} from "node:crypto";
 
 import { mock } from "jest-mock-extended";
 import { BehaviorSubject, firstValueFrom, of } from "rxjs";
@@ -36,10 +41,10 @@ import {
   staticValueFor,
   upsertFillRule,
 } from "./fill-rules";
+import v2 from "./signed-releases-v2.vectors.json";
 import { USE_SITE_FIXES } from "./site-fixes";
 import { KeykeeperSiteRules, USE_PASSBUNDLE_SITE_RULES } from "./site-rules";
 import type { SiteRule } from "./site-rules-feed";
-import vectors from "./site-rules-v1.vectors.json";
 
 const USER = "user-1" as UserId;
 const API = "https://vault.example.test/api";
@@ -48,19 +53,70 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-11-19T12:00:00Z");
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-// The test vectors' key: test only, handed to the service here, never built in.
-const testKey = createPrivateKey({
-  key: Buffer.concat([
-    Buffer.from("302e020100300506032b657004220420", "hex"),
-    Buffer.from(vectors.key.seed, "hex"),
-  ]),
-  format: "der",
-  type: "pkcs8",
-});
+// The test vectors' keys (docs/vectors/signed-releases-v2.json): test only,
+// handed to the service here, never built in. "root" is PassBundle's root in
+// these tests, "test" the signing key it certifies and an operator's key.
+const ROOT = v2.keys.root.publicKey;
+const TEST_KEY = v2.keys.test.publicKey;
+const OTHER_KEY = v2.keys.other.publicKey;
+const LABEL = Buffer.from("COMPSIG-MLDSA87-ECDSA-P384-SHA512");
+
+/** A composite signature in base64 with one of the vectors' keys, by Node's crypto. */
+function signWith(name: keyof typeof v2.keys, ctx: string, message: Buffer): string {
+  const k = v2.keys[name];
+  const mlDsa = createPrivateKey({
+    key: Buffer.from(k.mldsaSeed, "hex"),
+    format: "raw-seed",
+    asymmetricKeyType: "ml-dsa-87",
+  } as unknown as PrivateKeyInput);
+  const ecdsa = createPrivateKey({
+    key: Buffer.concat([
+      Buffer.from("303e0201010430", "hex"),
+      Buffer.from(k.ecdsaPrivate, "hex"),
+      Buffer.from("a00706052b81040022", "hex"),
+    ]),
+    format: "der",
+    type: "sec1",
+  });
+  const ctxBytes = Buffer.from(ctx);
+  const m = Buffer.concat([
+    Buffer.from("CompositeAlgorithmSignatures2025"),
+    LABEL,
+    Buffer.from([ctxBytes.length]),
+    ctxBytes,
+    createHash("sha512").update(message).digest(),
+  ]);
+  return Buffer.concat([
+    sign(null, m, { key: mlDsa, context: LABEL } as unknown as SignKeyObjectInput),
+    sign("sha384", m, { key: ecdsa, dsaEncoding: "der" }),
+  ]).toString("base64");
+}
+
+/** The root's certificate for the test key, for every time these tests set the clock to. */
+const SIGNING_KEY = (() => {
+  const [start, end] = ["2026-11-01T00:00:00Z", "2027-02-01T00:00:00Z"];
+  const message = Buffer.concat([
+    Buffer.from(TEST_KEY, "base64"),
+    Buffer.from([0]),
+    Buffer.from(start),
+    Buffer.from([0]),
+    Buffer.from(end),
+  ]);
+  return {
+    key: TEST_KEY,
+    start,
+    end,
+    signature: signWith("root", "PassBundle signing key v1", message),
+  };
+})();
 
 type Files = Record<string, string>;
 
-/** A feed's three files, signed with the vectors' key as tools/site-rules/sign.mjs signs them. */
+/**
+ * A feed's three files, signed with the vectors' test key as
+ * tools/site-rules/sign.mjs signs them, naming that key and the root's
+ * certificate for it (which an operator's feed ignores).
+ */
 function feed(
   hosts: Record<string, unknown>,
   { sequence = 1, issued = NOW - DAY, expires = NOW + 13 * DAY } = {},
@@ -70,12 +126,11 @@ function feed(
   const filename = `forms-${sha256.slice(0, 16)}.json`;
   const manifest = JSON.stringify({
     maps: { forms: { v1: { filename, cid: sha256, sha256 } } },
-    passbundle: { sequence, issued: iso(issued), expires: iso(expires) },
+    passbundle: { sequence, issued: iso(issued), expires: iso(expires), signingKey: SIGNING_KEY },
   });
-  const signature = sign(null, Buffer.from(`PassBundle site rules v1\n${manifest}`), testKey);
   return {
     "manifest.json": manifest,
-    "manifest.json.sig": `${signature.toString("base64")}\n`,
+    "manifest.json.csig": `${signWith("test", "PassBundle site rules v2", Buffer.from(manifest))}\n`,
     [filename]: rules,
   };
 }
@@ -155,7 +210,7 @@ describe("Site rules from a signed feed", () => {
     });
 
     it("is taken with a key the test hands it, and fills only on https pages", async () => {
-      const { service, server } = setUp({ passBundleKeys: [vectors.key.public] });
+      const { service, server } = setUp({ passBundleKeys: [ROOT] });
       server.files = feed({ [HOST]: shadowSignIn });
 
       await service.refresh(USER);
@@ -169,7 +224,7 @@ describe("Site rules from a signed feed", () => {
     });
 
     it("can be turned off: then nothing is downloaded, the copy kept goes, and none fill", async () => {
-      const { service, server, stateProvider } = setUp({ passBundleKeys: [vectors.key.public] });
+      const { service, server, stateProvider } = setUp({ passBundleKeys: [ROOT] });
       server.files = feed({ [HOST]: shadowSignIn });
       await service.refresh(USER);
 
@@ -192,7 +247,7 @@ describe("Site rules from a signed feed", () => {
   describe("an operator's feed", () => {
     it("is checked with the key its server names, and is used as site fixes are", async () => {
       const { service, server, stateProvider } = setUp();
-      server.source = { feed: "operator", key: vectors.key.public };
+      server.source = { feed: "operator", key: TEST_KEY };
       server.files = feed({ [HOST]: shadowSignIn });
 
       await service.refresh(USER);
@@ -210,14 +265,14 @@ describe("Site rules from a signed feed", () => {
 
     it("signed with another key than its server names is refused", async () => {
       const { service, server } = setUp();
-      server.source = { feed: "operator", key: vectors.otherKey.public };
+      server.source = { feed: "operator", key: OTHER_KEY };
       server.files = feed({ [HOST]: shadowSignIn });
 
       await service.refresh(USER);
       expect(await service.rulesFor(`https://${HOST}/`)).toEqual([]);
     });
 
-    it("whose key isn't one a signature may check with is no feed (the neutral point)", async () => {
+    it("whose key isn't a composite public key is no feed (an Ed25519 key, say)", async () => {
       const { service, server } = setUp();
       server.source = { feed: "operator", key: `01${"00".repeat(31)}` };
       server.files = feed({ [HOST]: shadowSignIn });
@@ -228,8 +283,8 @@ describe("Site rules from a signed feed", () => {
     });
 
     it("is never checked with PassBundle's keys", async () => {
-      const { service, server } = setUp({ passBundleKeys: [vectors.key.public] });
-      server.source = { feed: "operator", key: vectors.otherKey.public };
+      const { service, server } = setUp({ passBundleKeys: [ROOT] });
+      server.source = { feed: "operator", key: OTHER_KEY };
       server.files = feed({ [HOST]: shadowSignIn });
       await service.refresh(USER);
       expect(await service.rulesFor(`https://${HOST}/`)).toEqual([]);
@@ -238,7 +293,7 @@ describe("Site rules from a signed feed", () => {
 
   describe("checking again", () => {
     const signedIn = async (hosts = { [HOST]: shadowSignIn }) => {
-      const set = setUp({ passBundleKeys: [vectors.key.public] });
+      const set = setUp({ passBundleKeys: [ROOT] });
       set.server.files = feed(hosts, { sequence: 5 });
       await set.service.refresh(USER);
       expect(ids(await set.service.rulesFor(`https://${HOST}/`))).toEqual(["shadow"]);
@@ -253,7 +308,7 @@ describe("Site rules from a signed feed", () => {
       expect(server.asked).toEqual([
         "/keykeeper/site-rules",
         "/keykeeper/site-rules/manifest.json",
-        "/keykeeper/site-rules/manifest.json.sig",
+        "/keykeeper/site-rules/manifest.json.csig",
       ]);
 
       // Signed again with a later expiry, the same rules: still no download.
@@ -282,7 +337,7 @@ describe("Site rules from a signed feed", () => {
         "a bad signature",
         (files: Files) => ({
           ...files,
-          "manifest.json.sig": files["manifest.json.sig"].replace(/^./, (c) =>
+          "manifest.json.csig": files["manifest.json.csig"].replace(/^./, (c) =>
             c === "A" ? "B" : "A",
           ),
         }),
@@ -364,7 +419,7 @@ describe("Site rules from a signed feed", () => {
 
     it("drops the copy when the server stops mirroring a feed, or mirrors another's", async () => {
       const { service, server } = await signedIn();
-      server.source = { feed: "operator", key: vectors.otherKey.public };
+      server.source = { feed: "operator", key: OTHER_KEY };
       await service.refresh(USER);
       expect(await service.rulesFor(`https://${HOST}/`)).toEqual([]);
 

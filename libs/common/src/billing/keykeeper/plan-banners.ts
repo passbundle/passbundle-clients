@@ -6,7 +6,11 @@
  * - to whoever manages a plan, from 7 days before its trial (or a free
  *   offer) ends;
  * - to whoever pays, while a payment is due;
- * - to an organization's owners and admins, once its plan has ended.
+ * - once an organization's plan has ended, to everyone in it where the
+ *   server says when only its own owners can open its shared items
+ *   (`ownersOnlyFrom`), since it's their access that stops, and otherwise to
+ *   its owners and admins. It says when that happens, and once it has,
+ *   whether the person reading can still open them.
  *
  * A client of an MSP gets no trial or payment banner of its own: the pool is
  * the MSP's admins' to pay for, and they see it in the MSP console. Each
@@ -85,8 +89,13 @@ function bannerFor(
     }
     case "paymentDue":
       return ownPool && plan.until != null ? banner("paymentDue") : null;
-    case "ended":
-      return whose.kind !== "person" && (roles.isOwner || roles.isAdmin) ? banner("ended") : null;
+    case "ended": {
+      if (whose.kind === "person") {
+        return null;
+      }
+      const everyone = whose.kind === "organization" && plan.ownersOnlyFrom != null;
+      return everyone || roles.isOwner || roles.isAdmin ? banner("ended") : null;
+    }
     default:
       return null;
   }
@@ -149,8 +158,9 @@ export function planBannerWords(
   banner: KeykeeperPlanBanner,
   t: Translate,
   date: DateInWords,
+  now: Date = new Date(),
 ): string {
-  const words = bannerWords(banner, t, date);
+  const words = bannerWords(banner, t, date, now);
   const codes =
     banner.whose.kind === "person"
       ? "keykeeperPlanBannerCodesYou"
@@ -160,23 +170,113 @@ export function planBannerWords(
   return codes == null ? words : `${words} ${t(codes)}`;
 }
 
-function bannerWords(banner: KeykeeperPlanBanner, t: Translate, date: DateInWords): string {
+/**
+ * Whether only an organization's own owners can open its shared items now,
+ * as the server's date says. False where it doesn't say.
+ */
+export function ownersOnlyNow(plan: KeykeeperPlanEnforced, now: Date): boolean {
+  return (
+    plan.state === "ended" &&
+    plan.ownersOnlyFrom != null &&
+    Date.parse(plan.ownersOnlyFrom) <= now.getTime()
+  );
+}
+
+/**
+ * An ended plan's banner (DESIGN.md, "What happens when payment stops"):
+ * before the date the server gives, when only an organization's own owners
+ * will open its shared items; after it, that only they can, and whether the
+ * person reading is one. A server that gives no date gets the words from
+ * before there was one.
+ */
+function endedWords(
+  plan: KeykeeperPlanEnforced,
+  whose: PlanWhose,
+  t: Translate,
+  date: DateInWords,
+  now: Date,
+): string {
+  const name = whose.kind === "person" ? "" : whose.name;
+  if (plan.ownersOnlyFrom == null) {
+    return t(
+      whose.kind === "msp" ? "keykeeperPlanBannerPoolEnded" : "keykeeperPlanBannerEnded",
+      name,
+    );
+  }
+  const after = ownersOnlyNow(plan, now);
+  const from = date(plan.ownersOnlyFrom);
+  if (whose.kind === "msp") {
+    return after
+      ? t("keykeeperPlanBannerPoolOwnersOnly", name)
+      : t("keykeeperPlanBannerPoolEndedOwnersOnlyFrom", name, from);
+  }
+  if (plan.coveredBy != null) {
+    const msp = plan.coveredBy.name;
+    if (!after) {
+      return t("keykeeperPlanBannerClientEndedOwnersOnlyFrom", name, from, msp);
+    }
+    return t(
+      plan.sharedItemsOpen
+        ? "keykeeperPlanBannerClientOwnersOnlyYou"
+        : "keykeeperPlanBannerClientOwnersOnly",
+      name,
+      msp,
+    );
+  }
+  if (!after) {
+    return t("keykeeperPlanBannerEndedOwnersOnlyFrom", name, from);
+  }
+  return t(
+    plan.sharedItemsOpen ? "keykeeperPlanBannerOwnersOnlyYou" : "keykeeperPlanBannerOwnersOnly",
+    name,
+  );
+}
+
+function bannerWords(
+  banner: KeykeeperPlanBanner,
+  t: Translate,
+  date: DateInWords,
+  now: Date,
+): string {
   const { plan, whose } = banner;
   const name = whose.kind === "person" ? "" : whose.name;
   switch (banner.kind) {
     case "trialEnding": {
       const offer = plan.freeWhy === "offer";
       const when = date(plan.freeUntil!);
+      // When only its own owners would open its shared items, where the
+      // server says.
+      const ownersOnly = plan.ownersOnlyFrom == null ? null : date(plan.ownersOnlyFrom);
       switch (whose.kind) {
         case "person":
           return t(offer ? "keykeeperPlanBannerFreeYou" : "keykeeperPlanBannerTrialYou", when);
         case "organization":
+          if (ownersOnly != null) {
+            return t(
+              offer
+                ? "keykeeperPlanBannerFreeOrganizationOwnersOnly"
+                : "keykeeperPlanBannerTrialOrganizationOwnersOnly",
+              name,
+              when,
+              ownersOnly,
+            );
+          }
           return t(
             offer ? "keykeeperPlanBannerFreeOrganization" : "keykeeperPlanBannerTrialOrganization",
             name,
             when,
           );
         case "msp":
+          if (ownersOnly != null) {
+            return t(
+              offer
+                ? "keykeeperPlanBannerFreePoolOwnersOnly"
+                : "keykeeperPlanBannerTrialPoolOwnersOnly",
+              name,
+              when,
+              ownersOnly,
+            );
+          }
           return t(
             offer ? "keykeeperPlanBannerFreePool" : "keykeeperPlanBannerTrialPool",
             name,
@@ -197,10 +297,7 @@ function bannerWords(banner: KeykeeperPlanBanner, t: Translate, date: DateInWord
         : t("keykeeperPlanBannerDueEnds", name, until, date(plan.endsAt));
     }
     case "ended":
-      return t(
-        whose.kind === "msp" ? "keykeeperPlanBannerPoolEnded" : "keykeeperPlanBannerEnded",
-        name,
-      );
+      return endedWords(plan, whose, t, date, now);
   }
   return "";
 }

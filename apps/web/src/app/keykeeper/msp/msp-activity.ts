@@ -54,6 +54,12 @@ export function describeEvent(
       return detail === "off"
         ? `${actor} stopped requiring two-step login of ${org}'s admins`
         : `${actor} required two-step login of ${org}'s admins`;
+    case "client_passkey_ask_again_set":
+      return detail === "off"
+        ? `${actor} stopped asking ${org}'s people again before a passkey sign-in`
+        : detail === "chosenSites"
+          ? `${actor} had ${org}'s people asked again before a passkey sign-in on chosen sites`
+          : `${actor} had ${org}'s people asked again before a passkey sign-in on every site`;
     case "client_browser_autofill_set":
       return detail === "unchanged"
         ? `${actor} left the browsers' card and address autofill as they are in ${org}`

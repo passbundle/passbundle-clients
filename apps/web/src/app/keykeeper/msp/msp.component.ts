@@ -65,6 +65,7 @@ import {
   ItemToFix,
   StrengthScorer,
 } from "./client-health";
+import { clientOwnerLine, clientOwnerProblem } from "./client-owner";
 import { KeykeeperDefaultPoliciesComponent } from "./default-policies.component";
 import { withMemberHealth } from "./member-health-policy";
 import { describeEvent, MspEvent } from "./msp-activity";
@@ -101,6 +102,7 @@ import { KeykeeperMspSiteFixesComponent } from "./msp-site-fixes.component";
 import { KeykeeperMspTemplatesComponent } from "./msp-templates.component";
 import { KeykeeperMspTwoStepComponent } from "./msp-two-step.component";
 import { KeykeeperMspWorkService } from "./msp-work.service";
+import { withPasskeyAskAgain } from "./passkey-ask-again-policy";
 import { withPasswordChangeOff } from "./password-change-policy";
 import { compareLine } from "./staff-fingerprint";
 import { DEFAULT_ACCESS, describeAccess, reachesEveryClient } from "./technician-access";
@@ -326,6 +328,19 @@ const CLIENT_FEATURES = {
                             {{ line }}
                           </button>
                         </div>
+                      }
+                      <!-- Keykeeper: its own owners, where plans are enforced (DESIGN.md, "Every client names one of its own people as an owner"). -->
+                      @if (m.clientOwnerRequired) {
+                        @if (clientOwnerLine(client); as owners) {
+                          <div
+                            class="tw-text-xs"
+                            [class.tw-text-muted]="!owners.missing"
+                            [class.tw-text-danger]="owners.missing"
+                            data-testid="msp-client-own-owner"
+                          >
+                            {{ owners.text }}
+                          </div>
+                        }
                       }
                       <!-- Keykeeper: people the client took out itself, who stay out (DESIGN.md, "Offboarding"). -->
                       @if (clientRemovedLine(client); as removed) {
@@ -691,8 +706,34 @@ const CLIENT_FEATURES = {
                   <option value="none">None</option>
                 </select>
               </bit-form-field>
+              <!-- Keykeeper: one of the client's own people, invited as its owner (DESIGN.md, "Every client names one of its own people as an owner"). -->
+              <bit-form-field disableMargin class="tw-min-w-64">
+                <bit-label>{{
+                  m.clientOwnerRequired ? "Client's own owner" : "Client's own owner (optional)"
+                }}</bit-label>
+                <input
+                  bitInput
+                  type="email"
+                  formControlName="owner"
+                  aria-describedby="msp-client-owner-help"
+                />
+              </bit-form-field>
               <button bitButton bitFormButton buttonType="primary" type="submit">Add client</button>
             </form>
+            <p
+              bitTypography="helper"
+              class="tw-mt-1 tw-text-muted"
+              id="msp-client-owner-help"
+              data-testid="msp-client-owner-help"
+            >
+              The email of someone at the client, invited to own it with you. If your plan ends, its
+              own owners can still open and export its items.
+            </p>
+            @if (clientOwnerError(); as problem) {
+              <p class="tw-mt-1 tw-text-danger" role="alert" data-testid="msp-client-owner-error">
+                {{ problem }}
+              </p>
+            }
           }
           <app-keykeeper-msp-link-codes [msp]="m" />
         </section>
@@ -1179,7 +1220,13 @@ export class KeykeeperMspComponent implements OnInit {
   protected readonly clientForm = this.formBuilder.group({
     name: ["", [Validators.required, Validators.maxLength(100)]],
     preset: ["business" as ClientPreset, Validators.required],
+    // Keykeeper: one of the client's own people, as its owner: needed where
+    // plans are enforced (clientOwnerRequired), checked when it's added.
+    owner: [""],
   });
+  /** Why the owner typed can't be used, after Add client was pressed. */
+  protected readonly clientOwnerError = signal<string | null>(null);
+  protected readonly clientOwnerLine = clientOwnerLine;
   protected readonly staffForm = this.formBuilder.group({
     email: ["", [Validators.required, Validators.email]],
     role: ["technician" as MspRole, Validators.required],
@@ -1374,12 +1421,25 @@ export class KeykeeperMspComponent implements OnInit {
       this.clientForm.markAllAsTouched();
       return;
     }
+    const ownerProblem = clientOwnerProblem(
+      this.clientForm.value.owner,
+      msp.clientOwnerRequired === true,
+    );
+    this.clientOwnerError.set(ownerProblem);
+    if (ownerProblem != null) {
+      return;
+    }
     await this.attempt(async () => {
       const name = this.clientForm.value.name!.trim();
-      await this.mspApi.createClient(msp.id, name, this.clientForm.value.preset as ClientPreset);
+      await this.mspApi.createClient(
+        msp.id,
+        name,
+        this.clientForm.value.preset as ClientPreset,
+        this.clientForm.value.owner ?? undefined,
+      );
       // Everyone else on staff joined the new client; give them its key now.
       await this.confirmWaiting(msp.id);
-      this.clientForm.reset({ name: "", preset: "business" });
+      this.clientForm.reset({ name: "", preset: "business", owner: "" });
       this.toast(`Added ${name}`);
       // Templates for every client apply to the new one too.
       const failures = await this.work.run();
@@ -1759,12 +1819,16 @@ export class KeykeeperMspComponent implements OnInit {
         }
       }
       // Keykeeper: and two-step login for each client's admins, turning off
-      // assisted password change, Members' own passwords, and turning off the
-      // browsers' card and address autofill, in the server's order.
+      // assisted password change, Members' own passwords, turning off the
+      // browsers' card and address autofill, and asking again before a passkey
+      // sign-in, in the server's order.
       this.policyDefinitions.set(
-        withBrowserAutofillOff(
-          withMemberHealth(
-            withPasswordChangeOff(withAdminTwoStep(definitions, policies.types), policies.types),
+        withPasskeyAskAgain(
+          withBrowserAutofillOff(
+            withMemberHealth(
+              withPasswordChangeOff(withAdminTwoStep(definitions, policies.types), policies.types),
+              policies.types,
+            ),
             policies.types,
           ),
           policies.types,

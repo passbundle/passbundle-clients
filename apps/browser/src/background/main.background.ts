@@ -379,6 +379,7 @@ import { DefaultPasswordManagerPromptStateAccessor } from "../autofill/default-p
 import { Fido2Background as Fido2BackgroundAbstraction } from "../autofill/fido2/background/abstractions/fido2.background";
 import { Fido2Background } from "../autofill/fido2/background/fido2.background";
 import { PermissionsPolicyBackground } from "../autofill/fido2/background/permissions-policy/permissions-policy.background";
+import { passkeyAskAgain } from "../autofill/fido2/keykeeper/passkey-ask-again";
 import {
   BrowserFido2ParentWindowReference,
   BrowserFido2UserInterfaceService,
@@ -1581,6 +1582,14 @@ export default class MainBackground {
       this.logService,
       // Keykeeper: refuses a counting passkey in a login kept out of Personal before it signs.
       this.policyService,
+      // Keykeeper: asks the person again before a passkey sign-in where their setting or an
+      // organization's says so (DESIGN.md, "Asking again before a passkey sign-in (D38)").
+      passkeyAskAgain(
+        this.stateProvider,
+        this.organizationService,
+        this.keyService,
+        this.encryptService,
+      ),
     );
     this.fido2ActiveRequestManager = new Fido2ActiveRequestManager();
     this.fido2ClientService = new Fido2ClientService(

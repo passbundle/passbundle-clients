@@ -758,6 +758,19 @@ ${scale}
   );
 }
 
+/**
+ * Whether `key` is a composite ML-DSA-87 and ECDSA P-384 public key (RFC
+ * 10073) in standard base64: 2,689 bytes, the P-384 point uncompressed. Its
+ * signatures are checked in apps/cli/src/keykeeper/release-signature.ts.
+ */
+function isCompositeKey(key) {
+  if (typeof key !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(key)) {
+    return false;
+  }
+  const bytes = Buffer.from(key, "base64");
+  return bytes.length === 2689 && bytes[2592] === 0x04 && bytes.toString("base64") === key;
+}
+
 function brandCli() {
   const cli = BRAND.cli;
   if (
@@ -768,12 +781,12 @@ function brandCli() {
     !/^https:\/\//.test(cli.releases ?? "") ||
     !/^[\w.-]+\/[\w.-]+$/.test(cli.releaseRepository ?? "") ||
     !Array.isArray(cli.releaseKeys) ||
-    !cli.releaseKeys.every((key) => /^[0-9a-f]{64}$/.test(key))
+    !cli.releaseKeys.every(isCompositeKey)
   ) {
     fail(
       'brand.json needs "cli": {"command", "envPrefix" (such as "EXAMPLE_"), "releases" (an https address), ' +
         '"releaseRepository" (owner/name on GitHub), "releaseKeys" (the CLI release key\'s public halves, ' +
-        "64 lowercase hex digits each; empty until it's made)}.",
+        "composite ML-DSA-87 and ECDSA P-384 keys in standard base64, 3,588 characters each; empty until it's made)}.",
     );
   }
   // The tool's own version: the release's, or a development build's.

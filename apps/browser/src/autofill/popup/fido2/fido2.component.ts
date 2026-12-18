@@ -17,6 +17,7 @@ import {
 
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { NoResults } from "@bitwarden/assets/svg";
+import { UserVerificationDialogComponent } from "@bitwarden/auth/angular";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { DomainSettingsService } from "@bitwarden/common/autofill/services/domain-settings.service";
@@ -296,7 +297,17 @@ export class Fido2Component implements OnInit, OnDestroy {
     if (data?.type === BrowserFido2MessageTypes.PickCredentialRequest) {
       // TODO: Revert to use fido2 user verification service once user verification for passkeys is approved for production.
       // PM-4577 - https://github.com/bitwarden/clients/pull/8746
-      const userVerified = await this.handleUserVerification(data.userVerification, this.cipher);
+      const askAgain = data.askAgain === true;
+      const userVerified = await this.handleUserVerification(
+        data.userVerification,
+        this.cipher,
+        askAgain,
+      );
+      // Keykeeper: asked again and not confirmed: nothing is signed, and the window stays on the
+      // passkeys; closing it tells the site nothing was signed.
+      if (askAgain && !userVerified) {
+        return;
+      }
 
       this.send({
         sessionId: this.sessionId,
@@ -497,6 +508,7 @@ export class Fido2Component implements OnInit, OnDestroy {
   private async handleUserVerification(
     userVerificationRequested: boolean,
     cipher: CipherView,
+    askAgain = false,
   ): Promise<boolean> {
     const masterPasswordRepromptRequired = cipher && cipher.reprompt !== 0;
 
@@ -504,7 +516,27 @@ export class Fido2Component implements OnInit, OnDestroy {
       return await this.passwordRepromptService.showPasswordPrompt();
     }
 
+    // Keykeeper: the person's setting or an organization's asks again before a passkey sign-in on
+    // this site (DESIGN.md, "Asking again before a passkey sign-in (D38)").
+    if (askAgain) {
+      return await this.confirmItsThem();
+    }
+
     return userVerificationRequested;
+  }
+
+  /**
+   * Keykeeper: the check unlocking uses, in the extension only: the master password, or a PIN or
+   * biometrics where unlocking with them is on. True only once it passed.
+   */
+  private async confirmItsThem(): Promise<boolean> {
+    const result = await UserVerificationDialogComponent.open(this.dialogService, {
+      title: "keykeeperPasskeyAskAgainTitle",
+      bodyText: "keykeeperPasskeyAskAgainBody",
+      confirmButtonOptions: { text: "continue", type: "primary" },
+      verificationType: "client",
+    });
+    return result?.userAction === "confirm" && result.verificationSuccess === true;
   }
 
   private send(msg: BrowserFido2Message) {

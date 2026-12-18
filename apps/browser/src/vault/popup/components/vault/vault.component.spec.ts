@@ -211,6 +211,24 @@ class KeykeeperPlanBannersStubComponent {
 }
 
 @Component({
+  selector: "app-keykeeper-work-account-notice",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperWorkAccountNoticeStubComponent {}
+
+@Component({
+  selector: "app-keykeeper-own-folder-line",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperOwnFolderLineStubComponent {
+  readonly folder = input<unknown>(null);
+}
+
+@Component({
   selector: "app-autofill-vault-list-items",
   standalone: true,
   template: "",
@@ -554,6 +572,8 @@ describe("VaultComponent", () => {
           KeykeeperTwoStepNeededStubComponent,
           KeykeeperTwoStepNudgeStubComponent,
           KeykeeperBrowserAutofillNoticeStubComponent,
+          KeykeeperWorkAccountNoticeStubComponent,
+          KeykeeperOwnFolderLineStubComponent,
           KeykeeperPlanBannersStubComponent,
           VaultPopupListTableStubComponent,
           VaultSwitcherStubComponent,

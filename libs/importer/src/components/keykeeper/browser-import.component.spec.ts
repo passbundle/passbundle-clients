@@ -35,7 +35,7 @@ describe("KeykeeperBrowserImportComponent", () => {
       workIds: ["w"],
       personalIds: ["p"],
     })),
-    scorer: jest.fn(() => null),
+    scorer: jest.fn((): null => null),
   };
   let reviewAnswer: unknown;
   const dialogService = { open: jest.fn(() => ({ closed: of(reviewAnswer) })) };

@@ -183,6 +183,9 @@ export type NotificationBackgroundExtensionMessageHandlers = {
     sender,
   }: BackgroundOnMessageHandlerParams) => Promise<void>;
   bgNeverSave: ({ sender }: BackgroundSenderParam) => Promise<void>;
+  /** Keykeeper: the save prompt's nudge (DESIGN.md, "Work and personal", "Nudges both ways"). */
+  bgKeykeeperSaveInOtherAccount: ({ sender }: BackgroundSenderParam) => Promise<void>;
+  bgKeykeeperNudgeNo: ({ sender }: BackgroundSenderParam) => Promise<void>;
   bgReopenUnlockPopout: ({ sender }: BackgroundSenderParam) => Promise<void>;
   checkNotificationQueue: ({ sender }: BackgroundSenderParam) => Promise<void>;
   collectPageDetailsResponse: ({ message }: BackgroundMessageParam) => Promise<void>;

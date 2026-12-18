@@ -30,6 +30,8 @@ describe("the emailed invitation's page", () => {
   async function shown(stashed: DirectOrganizationInvite | null) {
     const invites = mock<OrganizationInviteService>();
     invites.getOrganizationInvite.mockResolvedValue(stashed);
+    // Each call sets up a page of its own, so one test can look at two.
+    TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [{ provide: OrganizationInviteService, useValue: invites }],
     });

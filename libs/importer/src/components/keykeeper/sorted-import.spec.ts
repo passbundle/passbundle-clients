@@ -19,6 +19,7 @@ import { CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/gu
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { CipherType, FieldType } from "@bitwarden/common/vault/enums";
 import { markSorted } from "@bitwarden/common/vault/keykeeper/sorted-items";
+import { PersonalSide, WorkSide } from "@bitwarden/common/vault/keykeeper/work-or-personal";
 import {
   KeykeeperWorkPersonalAccounts,
   WorkPersonalAccount,
@@ -72,14 +73,17 @@ describe("KeykeeperSortedImport", () => {
   let signedIn: WorkPersonalAccount[];
   const accounts = {
     accounts: jest.fn(async () => signedIn),
-    workSide: jest.fn(async () => ({
+    workSide: jest.fn(async (): Promise<WorkSide> => ({
       orgDomains: ["harbor-dental.example"],
       workSites: [],
       sharedWebsites: [],
       email: "ana@harbor-dental.example",
       usernames: [],
     })),
-    personalSide: jest.fn(async () => ({ email: "ana.lopez@gmail.com", usernames: [] })),
+    personalSide: jest.fn(async (): Promise<PersonalSide> => ({
+      email: "ana.lopez@gmail.com",
+      usernames: [],
+    })),
     ownFolder: jest.fn(
       async (): Promise<{ organizationId: string; collectionId: string } | null> => ({
         organizationId: ORG,

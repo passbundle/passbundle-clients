@@ -266,8 +266,10 @@ export class CipherView implements View, InitializerMetadata {
     }
     view.deletedDate = obj.deletedDate == null ? undefined : new Date(obj.deletedDate);
     view.archivedDate = obj.archivedDate == null ? undefined : new Date(obj.archivedDate);
-    view.keykeeperSortedAt =
-      obj.keykeeperSortedAt == null ? undefined : new Date(obj.keykeeperSortedAt);
+    // Keykeeper: only when there is one, so a view without it reads back the same.
+    if (obj.keykeeperSortedAt != null) {
+      view.keykeeperSortedAt = new Date(obj.keykeeperSortedAt);
+    }
     view.attachments = obj.attachments?.map((a: any) => AttachmentView.fromJSON(a)) ?? [];
     view.fields = obj.fields?.map((f: any) => FieldView.fromJSON(f)) ?? [];
     view.passwordHistory =

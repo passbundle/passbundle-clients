@@ -188,7 +188,11 @@ export const BATCH_REFRESH_MS = 1_000;
         } @else if (confirming()) {
           <!-- The confirm screen -->
           <h2 bitTypography="h5" data-testid="keykeeper-several-confirm-title">
-            {{ "keykeeperChangeSeveralConfirmTitle" | i18n: counts().total.toString() }}
+            {{
+              counts().total === 1
+                ? ("keykeeperChangeSeveralConfirmTitleOne" | i18n)
+                : ("keykeeperChangeSeveralConfirmTitle" | i18n: counts().total.toString())
+            }}
           </h2>
           <p bitTypography="body2">{{ "keykeeperChangeSeveralConfirmText" | i18n }}</p>
           <p bitTypography="body2" data-testid="keykeeper-several-outlook">
@@ -289,7 +293,11 @@ export const BATCH_REFRESH_MS = 1_000;
                 (click)="confirming.set(true)"
                 data-testid="keykeeper-several-next"
               >
-                {{ "keykeeperChangeSeveralChangeN" | i18n: ticked().size.toString() }}
+                {{
+                  ticked().size === 1
+                    ? ("keykeeperChangeSeveralChangeOne" | i18n)
+                    : ("keykeeperChangeSeveralChangeN" | i18n: ticked().size.toString())
+                }}
               </button>
             }
           }

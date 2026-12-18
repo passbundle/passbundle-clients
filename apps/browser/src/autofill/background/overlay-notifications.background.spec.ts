@@ -376,6 +376,68 @@ describe("OverlayNotificationsBackground", () => {
       });
     });
 
+    // Keykeeper: a sign-in that asks for the username on one page and the
+    // password on the next (DESIGN.md, "Saving").
+    describe("a username page, then a password page (Keykeeper)", () => {
+      const usernamePage = {
+        command: "formFieldSubmitted",
+        uri: "https://example.com/sign-in/username",
+        username: "alice",
+        password: "",
+        newPassword: "",
+      };
+
+      it("gives the password page's submission the username the page before sent", async () => {
+        sendMockExtensionMessage(usernamePage, sender);
+        await flushPromises();
+        // The username page's submission was handled when the password page loaded.
+        overlayNotificationsBackground["modifyLoginCipherFormData"].delete(sender.tab.id);
+
+        sendMockExtensionMessage(
+          {
+            command: "formFieldSubmitted",
+            uri: "https://example.com/sign-in/password",
+            username: "",
+            password: "correct-password",
+            newPassword: "",
+          },
+          sender,
+        );
+        await flushPromises();
+
+        expect(
+          overlayNotificationsBackground["modifyLoginCipherFormData"].get(sender.tab.id),
+        ).toEqual({
+          uri: "https://example.com/sign-in/password",
+          username: "alice",
+          password: "correct-password",
+          newPassword: "",
+        });
+      });
+
+      it("never gives it to another site's password page", async () => {
+        sendMockExtensionMessage(usernamePage, sender);
+        await flushPromises();
+        overlayNotificationsBackground["modifyLoginCipherFormData"].delete(sender.tab.id);
+
+        sendMockExtensionMessage(
+          {
+            command: "formFieldSubmitted",
+            uri: "https://example.net/sign-in/password",
+            username: "",
+            password: "correct-password",
+            newPassword: "",
+          },
+          sender,
+        );
+        await flushPromises();
+
+        expect(
+          overlayNotificationsBackground["modifyLoginCipherFormData"].get(sender.tab.id)?.username,
+        ).toBe("");
+      });
+    });
+
     it("clears the modified login cipher form data after 5 seconds", () => {
       sendMockExtensionMessage(
         {

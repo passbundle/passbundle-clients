@@ -4,6 +4,7 @@ import { CLEAR_NOTIFICATION_LOGIN_DATA_DURATION } from "@bitwarden/common/autofi
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 
 import { BrowserApi } from "../../platform/browser/browser-api";
+import { UsernameSteps } from "../keykeeper/username-steps";
 import { whenTabLoaded } from "../keykeeper/when-tab-loaded";
 import { generateDomainMatchPatterns, isInvalidResponseStatusCode } from "../utils";
 
@@ -34,6 +35,8 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
   private modifyLoginCipherFormData: ModifyLoginCipherFormDataForTab = new Map();
   private clearLoginCipherFormDataSubject: Subject<void> = new Subject();
   private notificationFallbackTimeout: number | NodeJS.Timeout | null = null;
+  /** Keykeeper: a sign-in's username from its first page, for its password page. */
+  private keykeeperUsernameSteps = new UsernameSteps();
   private readonly formSubmissionRequestMethods: Set<string> = new Set(["POST", "PUT", "PATCH"]);
   private readonly extensionMessageHandlers: OverlayNotificationsExtensionMessageHandlers = {
     generatedPasswordFilled: ({ message, sender }) =>
@@ -178,7 +181,14 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
     }
 
     this.clearLoginCipherFormDataSubject.next();
-    const formData = { uri, username, password, newPassword };
+    // Keykeeper: a password page's submission takes the username its sign-in's
+    // first page sent (keykeeper/username-steps.ts).
+    const formData = this.keykeeperUsernameSteps.apply(tabId, {
+      uri,
+      username,
+      password,
+      newPassword,
+    });
 
     const existingModifyLoginData = this.modifyLoginCipherFormData.get(tabId);
     if (existingModifyLoginData) {
@@ -681,6 +691,7 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
    */
   private handleTabRemoved = (tabId: number) => {
     this.modifyLoginCipherFormData.delete(tabId);
+    this.keykeeperUsernameSteps.forget(tabId);
     if (this.websiteOriginsWithFields.has(tabId)) {
       this.websiteOriginsWithFields.delete(tabId);
       this.setupWebRequestsListeners();

@@ -9,6 +9,7 @@ import { CollectionView, I18n, OrgView } from "../content/components/common-type
 import { AtRiskNotification } from "../content/components/notification/at-risk-password/container";
 import { NotificationConfirmationContainer } from "../content/components/notification/confirmation/container";
 import { NotificationContainer } from "../content/components/notification/container";
+import { KeykeeperNudgeRow } from "../content/components/notification/keykeeper-nudge";
 import { selectedCipher as selectedCipherSignal } from "../content/components/signals/selected-cipher";
 import { selectedFolder as selectedFolderSignal } from "../content/components/signals/selected-folder";
 import { selectedVault as selectedVaultSignal } from "../content/components/signals/selected-vault";
@@ -94,6 +95,13 @@ function getI18n() {
     updateLoginAction: chrome.i18n.getMessage("updateLoginAction"),
     vault: chrome.i18n.getMessage("vault"),
     view: chrome.i18n.getMessage("view"),
+    keykeeperNudgeWork: chrome.i18n.getMessage("keykeeperNudgeWork"),
+    keykeeperNudgePersonal: chrome.i18n.getMessage("keykeeperNudgePersonal"),
+    keykeeperSaveInWork: chrome.i18n.getMessage("keykeeperSaveInWork"),
+    keykeeperSaveInPersonal: chrome.i18n.getMessage("keykeeperSaveInPersonal"),
+    keykeeperNudgeNo: chrome.i18n.getMessage("keykeeperNudgeNo"),
+    keykeeperSavedInWork: chrome.i18n.getMessage("keykeeperSavedInWork"),
+    keykeeperSavedInPersonal: chrome.i18n.getMessage("keykeeperSavedInPersonal"),
   };
 }
 
@@ -292,21 +300,38 @@ async function initNotificationBar(message: NotificationBarWindowMessage) {
     };
 
     // @TODO use context to avoid prop drilling
-    return render(
-      NotificationContainer({
-        ...notificationBarIframeInitData,
-        headerMessage,
-        type: notificationType,
-        theme: resolvedTheme,
-        notificationTestId,
-        personalVaultIsAllowed: !personalVaultDisallowed,
-        handleCloseNotification,
-        handleSaveAction,
-        handleEditOrUpdateAction,
-        i18n,
-      }),
-      document.body,
-    );
+    const renderPrompt = (keykeeperSaving = false): void => {
+      // Keykeeper: drawn again after "No" or "Save in ...", unless something newer came.
+      if (shown !== keykeeperShown) {
+        return;
+      }
+      render(
+        NotificationContainer({
+          ...notificationBarIframeInitData,
+          headerMessage,
+          type: notificationType,
+          theme: resolvedTheme,
+          notificationTestId,
+          personalVaultIsAllowed: !personalVaultDisallowed,
+          handleCloseNotification,
+          handleSaveAction,
+          handleEditOrUpdateAction,
+          i18n,
+          keykeeperNudge: keykeeperNudgeFor(
+            notificationType,
+            i18n,
+            resolvedTheme,
+            keykeeperSaving,
+            {
+              save: () => renderPrompt(true),
+              no: () => renderPrompt(),
+            },
+          ),
+        }),
+        document.body,
+      );
+    };
+    return renderPrompt();
   });
 
   function handleEditOrUpdateAction(e: Event) {
@@ -332,10 +357,59 @@ function handleCloseNotification(e: Event) {
   });
 }
 
+/**
+ * Keykeeper: the offer to save in the person's other account, for a new login, while it's there:
+ * "Save in ..." saves it there in the background, and "No" puts the offer away for good on this
+ * site (DESIGN.md, "Work and personal", "Nudges both ways").
+ */
+function keykeeperNudgeFor(
+  type: NotificationType,
+  i18n: I18n,
+  theme: Theme,
+  saving: boolean,
+  redraw: { save: () => void; no: () => void },
+) {
+  const nudge = notificationBarIframeInitData.keykeeper?.nudge;
+  if (nudge == null || type !== NotificationTypes.Add) {
+    return undefined;
+  }
+  const toWork = nudge.to === "work";
+  return KeykeeperNudgeRow({
+    message: toWork ? i18n.keykeeperNudgeWork : i18n.keykeeperNudgePersonal,
+    email: nudge.email,
+    saveText: toWork ? i18n.keykeeperSaveInWork : i18n.keykeeperSaveInPersonal,
+    noText: i18n.keykeeperNudgeNo,
+    isLoading: saving,
+    theme,
+    handleSave: (e: Event) => {
+      e.preventDefault();
+      sendPlatformMessage({ command: "bgKeykeeperSaveInOtherAccount" });
+      redraw.save();
+    },
+    handleNo: (e: Event) => {
+      e.preventDefault();
+      sendPlatformMessage({ command: "bgKeykeeperNudgeNo" });
+      notificationBarIframeInitData = {
+        ...notificationBarIframeInitData,
+        keykeeper: { ...notificationBarIframeInitData.keykeeper, nudge: undefined },
+      };
+      redraw.no();
+    },
+  });
+}
+
 function handleSaveAction(e: Event) {
   const selectedCipher = selectedCipherSignal.get();
   const selectedVault = selectedVaultSignal.get();
   const selectedFolder = selectedFolderSignal.get();
+
+  // Keykeeper: under "Remove individual vault", Save puts a new login in the person's own folder,
+  // without the editor (DESIGN.md, "Work and personal").
+  if (notificationBarIframeInitData.keykeeper?.ownFolder) {
+    e.preventDefault();
+    sendSaveCipherMessage(selectedCipher, false);
+    return;
+  }
 
   if (selectedVault.length > 1) {
     openAddEditVaultItemPopout(e, {
@@ -389,11 +463,17 @@ function handleSaveCipherConfirmation(message: NotificationBarWindowMessage) {
   keykeeperShown++;
   const { theme, type } = notificationBarIframeInitData;
   const { error, data } = message;
-  const { cipherId, task, itemName } = data || {};
+  const { cipherId, task, itemName, keykeeperSavedIn } = data || {};
   const i18n = getI18n();
   const resolvedTheme = getResolvedTheme(theme ?? ThemeTypes.Light);
   const resolvedType = resolveNotificationType(notificationBarIframeInitData);
-  const headerMessage = getConfirmationHeaderMessage(i18n, resolvedType, error);
+  // Keykeeper: a login saved in the person's other account says which.
+  const headerMessage =
+    !error && keykeeperSavedIn != null
+      ? keykeeperSavedIn === "work"
+        ? i18n.keykeeperSavedInWork
+        : i18n.keykeeperSavedInPersonal
+      : getConfirmationHeaderMessage(i18n, resolvedType, error);
   const notificationTestId = getNotificationTestId(resolvedType, true);
   appendHeaderMessageToTitle(headerMessage);
 

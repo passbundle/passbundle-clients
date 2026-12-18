@@ -1,6 +1,7 @@
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { SecurityTask } from "@bitwarden/common/vault/tasks";
 
+import type { KeykeeperSaveExtras } from "../../keykeeper/work-personal-types";
 import AutofillPageDetails from "../../models/autofill-page-details";
 import { NotificationTypes } from "../../notification/abstractions/notification-bar";
 
@@ -8,6 +9,8 @@ export type NotificationTypeData = {
   isVaultLocked?: boolean;
   theme?: string;
   removeIndividualVault?: boolean;
+  /** Keykeeper: see work-personal-types.ts. */
+  keykeeper?: KeykeeperSaveExtras;
   importType?: string;
   launchTimestamp?: number;
   showAnimations?: boolean;

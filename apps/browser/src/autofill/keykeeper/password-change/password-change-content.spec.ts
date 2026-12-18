@@ -333,4 +333,27 @@ describe("Keykeeper password change: the page's half", () => {
     await content.handle({ command: PAGE_NOTE, title: "Password change", text: null });
     expect(document.body.contains(host)).toBe(false);
   });
+
+  it("shows a list's next step as a line of its own, as text", async () => {
+    const attach = jest.spyOn(Element.prototype, "attachShadow");
+    await content.handle({
+      command: PAGE_NOTE,
+      title: "Password change",
+      text: "Password changed. The new one is saved in the item.",
+      next: "<b>2 more</b> on your list.",
+    });
+    const shadow = attach.mock.results[0].value as ShadowRoot;
+    expect(shadow.querySelector(".text")!.textContent).toBe(
+      "Password changed. The new one is saved in the item.",
+    );
+    expect(shadow.querySelector(".next")!.textContent).toBe("<b>2 more</b> on your list.");
+    // Text, never markup, and still no buttons.
+    expect(shadow.querySelector("b")).toBeNull();
+    expect(shadow.querySelectorAll("button")).toHaveLength(0);
+
+    // A note without one empties the line.
+    await content.handle({ command: PAGE_NOTE, title: "Password change", text: "Saving." });
+    expect(shadow.querySelector(".next")!.textContent).toBe("");
+    attach.mockRestore();
+  });
 });

@@ -9,8 +9,9 @@
 //   field with one of our names keeps its value under a visible name.
 // - From our own .json export (plain or password-protected): our fields come
 //   back only when they're well formed, rewritten from what was read, and a
-//   template definition never comes back as an MSP's copy. Anything else
-//   under our names keeps its value under a visible name.
+//   template definition never comes back as an MSP's copy. A picked icon
+//   (picked-icons.ts) comes back hidden, once, and in one of its two forms.
+//   Anything else under our names keeps its value under a visible name.
 
 import { FieldType } from "@bitwarden/common/vault/enums";
 import {
@@ -25,6 +26,11 @@ import {
   FillSource,
   parseFillRule,
 } from "@bitwarden/common/vault/keykeeper/fill-rules";
+import {
+  parsePickedIcon,
+  PICKED_ICON_FIELD_NAME,
+  pickedIconText,
+} from "@bitwarden/common/vault/keykeeper/picked-icons";
 import { isReservedFieldName } from "@bitwarden/common/vault/keykeeper/reserved-fields";
 import {
   TEMPLATE_DEFINITION_FIELD_NAME,
@@ -133,6 +139,13 @@ function wellFormed(field: FieldView, seen: Set<string>): string | null {
     }
     case TEMPLATE_FIELD_NAME:
       return !seen.has(name) ? wellFormedMarker(field.value) : null;
+    case PICKED_ICON_FIELD_NAME: {
+      // A picked icon: hidden, once, and one of its two forms, written
+      // again in exactly that form.
+      const icon =
+        !seen.has(name) && field.type === FieldType.Hidden ? parsePickedIcon(field.value) : null;
+      return icon ? pickedIconText(icon) : null;
+    }
     case TEMPLATE_DEFINITION_FIELD_NAME: {
       // Never as an MSP's copy: that comes only from the MSP keeping it current.
       const definition = !seen.has(name) ? templateDefinition({ fields: [field] }) : null;

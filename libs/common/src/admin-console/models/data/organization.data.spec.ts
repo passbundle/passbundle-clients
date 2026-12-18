@@ -134,6 +134,8 @@ describe("an organization's plan", () => {
       coveredBy: { id: "msp-1", name: "Contoso IT" },
       canManage: false,
       canPay: false,
+      ownersOnlyFrom: "2026-12-31T12:00:00.000000Z",
+      sharedItemsOpen: false,
     };
     expect(fromProfile({ keykeeperPlan: plan }).keykeeperPlan).toEqual(plan);
   });

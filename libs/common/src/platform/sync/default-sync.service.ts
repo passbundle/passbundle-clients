@@ -22,6 +22,7 @@ import { InternalNewPolicyService } from "../../admin-console/abstractions/polic
 import { InternalPolicyService } from "../../admin-console/abstractions/policy/policy.service.abstraction";
 import { ProviderService } from "../../admin-console/abstractions/provider.service";
 import { OrganizationUserType } from "../../admin-console/enums";
+import { KEYKEEPER_OWN_PASSKEY_ASK_AGAIN } from "../../admin-console/keykeeper/passkey-ask-again";
 import { CollectionData, CollectionDetailsResponse } from "../../admin-console/models/collections";
 import { OrganizationData } from "../../admin-console/models/data/organization.data";
 import { PolicyData } from "../../admin-console/models/data/policy.data";
@@ -315,6 +316,13 @@ export class DefaultSyncService extends CoreSyncService {
     // Keykeeper: the person's own plan, for the Plan page and the plan banners (DESIGN.md,
     // "Plans and billing").
     await this.stateProvider.setUserState(KEYKEEPER_OWN_PLAN, response.keykeeperPlan, response.id);
+    // Keykeeper: whether they ask again before a passkey sign-in (DESIGN.md, "Asking again before
+    // a passkey sign-in (D38)"), their chosen sites still encrypted.
+    await this.stateProvider.setUserState(
+      KEYKEEPER_OWN_PASSKEY_ASK_AGAIN,
+      response.keykeeperPasskeyAskAgain,
+      response.id,
+    );
     await this.keyConnectorService.setUsesKeyConnector(response.usesKeyConnector, response.id);
 
     await this.setForceSetPasswordReasonIfNeeded(response);

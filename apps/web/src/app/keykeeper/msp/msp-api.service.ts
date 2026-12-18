@@ -436,9 +436,16 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
   /**
    * Creates a client organization, with its keys made here, like upstream's
    * new organization. The Business preset also gets "Everyone" and "Admins"
-   * collections; the server turns on its policies. Returns the new client's id.
+   * collections; the server turns on its policies. `owner` is the email of one
+   * of the client's own people, whom the server invites as its owner (needed
+   * where plans are enforced). Returns the new client's id.
    */
-  async createClient(mspId: string, name: string, preset: ClientPreset): Promise<string> {
+  async createClient(
+    mspId: string,
+    name: string,
+    preset: ClientPreset,
+    owner?: string,
+  ): Promise<string> {
     const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
     const [encryptedKey, key] = await this.legacyCompatKeyService.makeOrgKey<OrgKey>(userId);
     const [publicKey, encryptedPrivateKey] = await this.legacyCompatKeyService.makeKeyPair(key);
@@ -460,6 +467,7 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
         adminsCollectionName,
         key: encryptedKey.encryptedString,
         keys: { publicKey, encryptedPrivateKey: encryptedPrivateKey.encryptedString },
+        ...(owner != null && owner.trim() !== "" ? { owner: owner.trim() } : {}),
       },
       true,
       true,

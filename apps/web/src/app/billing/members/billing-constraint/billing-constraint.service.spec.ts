@@ -650,6 +650,8 @@ describe("BillingConstraintService", () => {
           coveredBy: null,
           canManage: true,
           canPay: false,
+          ownersOnlyFrom: null,
+          sharedItemsOpen: true,
         },
         ...overrides,
       });

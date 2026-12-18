@@ -141,6 +141,23 @@ describe("KeykeeperMspSeatsComponent, an MSP's own company", () => {
     expect(form()).toBeNull();
   });
 
+  it("says which clients pay directly, whose seats aren't in the pool", async () => {
+    await render({
+      ...month,
+      clients: [
+        month.clients[0],
+        { ...month.clients[1], seatDays: 0, prorated: 0, most: 0, today: 0, paysDirectly: true },
+      ],
+    });
+    const row = (name: string) => page().querySelector(`[data-testid="msp-seats-${name}"]`)!;
+    expect(
+      row("Acme Dental")
+        .querySelector('[data-testid="msp-seats-pays-directly"]')
+        ?.textContent?.trim(),
+    ).toBe("(pays directly, so none of its seats are in your pool)");
+    expect(row("Northwind").querySelector('[data-testid="msp-seats-pays-directly"]')).toBeNull();
+  });
+
   it("shows the line and the client marked now, with none and each client to choose", async () => {
     await render(withOwnCompany);
     expect(line()!.textContent).toContain(

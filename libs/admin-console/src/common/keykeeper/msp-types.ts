@@ -49,11 +49,26 @@ export type MspClient = {
   removedSinceToken?: number;
   /**
    * The organization was one of its own and joined with a code its owner
-   * entered: its own owner confirms the MSP's first people there, and it
-   * keeps its own plan (DESIGN.md, "An organization that already uses
-   * PassBundle"). Older servers leave it out.
+   * entered: its own owner confirms the MSP's first people there (DESIGN.md,
+   * "An organization that already uses PassBundle"). Older servers leave it
+   * out.
    */
   joinedWithCode?: boolean;
+  /**
+   * Who pays for the client, where plans are enforced: false is "Billed to
+   * our pool", the default, and true "The client pays directly" (DESIGN.md,
+   * "Who pays for a client"). Null on a server that doesn't enforce plans,
+   * which bills nobody, and left out by older servers: then the console has
+   * no such choice.
+   */
+  clientPays?: boolean | null;
+  /**
+   * The client's own owners, invited or joined: never one of the MSP's
+   * people. Where plans are enforced, 30 days after the MSP's plan ends only
+   * they can open its items (DESIGN.md, "Every client names one of its own
+   * people as an owner"). Older servers leave it out.
+   */
+  ownOwners?: { email: string; joined: boolean }[];
 };
 
 /** The custom role permissions the server enforces. */
@@ -125,6 +140,11 @@ export type MspDetails = MspSummary & {
   invites: MspInvite[];
   /** For a technician limited to chosen clients, just those. */
   clients: MspClient[];
+  /**
+   * Whether adding a client needs one of its own people named as its owner:
+   * where plans are enforced. Older servers leave it out.
+   */
+  clientOwnerRequired?: boolean;
 };
 
 /**
@@ -616,6 +636,14 @@ export type OrgMemberHealthSetting = {
  * 1002 is "Members' own passwords". See DESIGN.md, "Addresses and cards".
  */
 export const KEYKEEPER_BROWSER_AUTOFILL_OFF_POLICY = 1003;
+
+/**
+ * The type number of the MSP default "Ask again before a passkey sign-in", which isn't an upstream
+ * policy either: on, a client's people confirm it's them before signing in with a passkey, with
+ * one option, `{ sites: [...] }`, the sites it covers (none: every site). See DESIGN.md, "Asking
+ * again before a passkey sign-in (D38)".
+ */
+export const KEYKEEPER_PASSKEY_ASK_AGAIN_POLICY = 1004;
 
 /** Someone two-step login for admins covers who hasn't set up a method that counts. */
 export type TwoStepNotSetUp = {

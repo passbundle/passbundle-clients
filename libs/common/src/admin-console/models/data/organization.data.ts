@@ -5,6 +5,7 @@ import { ProductTierType } from "../../../billing/enums";
 import { KeykeeperPlan, keykeeperPlanFrom } from "../../../billing/keykeeper/keykeeper-plan";
 import { OrganizationUserStatusType, OrganizationUserType, ProviderType } from "../../enums";
 import { BrowserAutofillMode, browserAutofillMode } from "../../keykeeper/browser-autofill";
+import { orgPasskeyAskAgainFrom, PasskeyAskAgain } from "../../keykeeper/passkey-ask-again";
 import { PermissionsApi } from "../api/permissions.api";
 import { ProfileOrganizationResponse } from "../response/profile-organization.response";
 
@@ -72,6 +73,7 @@ export class OrganizationData {
   usePhishingBlocker: boolean;
   keykeeperPasswordChange: boolean;
   keykeeperBrowserAutofill: BrowserAutofillMode;
+  keykeeperPasskeyAskAgain: PasskeyAskAgain;
   keykeeperFromMsp: boolean;
   keykeeperPlan: KeykeeperPlan;
   useMyItems: boolean;
@@ -145,6 +147,7 @@ export class OrganizationData {
     this.usePhishingBlocker = response.usePhishingBlocker;
     this.keykeeperPasswordChange = response.keykeeperPasswordChange === true;
     this.keykeeperBrowserAutofill = browserAutofillMode(response.keykeeperBrowserAutofill);
+    this.keykeeperPasskeyAskAgain = orgPasskeyAskAgainFrom(response.keykeeperPasskeyAskAgain);
     this.keykeeperFromMsp = response.keykeeperFromMsp === true;
     this.keykeeperPlan = keykeeperPlanFrom(response.keykeeperPlan);
     this.useMyItems = response.useMyItems;

@@ -127,6 +127,7 @@ import {
   DefaultThemeStateService,
   ThemeStateService,
 } from "@bitwarden/common/platform/theming/theme-state.service";
+import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { PremiumUpgradePromptService } from "@bitwarden/common/vault/abstractions/premium-upgrade-prompt.service";
 import { DialogService, ToastService } from "@bitwarden/components";
 import { GeneratorServicesModule } from "@bitwarden/generator-components";
@@ -162,6 +163,7 @@ import {
   CipherFormGenerationService,
   DefaultSshImportPromptService,
   DefaultVaultNavService,
+  KeykeeperPickedIconsService,
   PasswordRepromptService,
   SHARE_ITEM_ENTRY_POINT,
   SshImportPromptService,
@@ -253,6 +255,13 @@ const safeProviders: SafeProvider[] = [
     ],
   }),
   safeProvider(EventService),
+  // Keykeeper: each login's picked icon, for its tile in the vault's lists
+  // (DESIGN.md, "Website icons for a local vault, and icons people pick (D44)").
+  safeProvider({
+    provide: KeykeeperPickedIconsService,
+    useClass: KeykeeperPickedIconsService,
+    deps: [AccountService, CipherService],
+  }),
   safeProvider({
     provide: POLICY_EDIT_REGISTER,
     useValue: ossPolicyEditRegister,

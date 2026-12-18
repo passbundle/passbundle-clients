@@ -290,6 +290,13 @@ export class DefaultSyncService extends CoreSyncService {
     }
 
     await this.keyService.setProviderKeys(response.providers, response.id);
+    // Keykeeper: the account's quantum-safe key pair, which organization keys
+    // are wrapped to (DESIGN.md, "Quantum-safe encryption").
+    await this.keyService.setHybridKey(
+      response.keykeeperKemPublicKey,
+      response.keykeeperKemPrivateKey,
+      response.id,
+    );
     await this.keyService.setOrgKeys(
       response.organizations,
       response.providerOrganizations,

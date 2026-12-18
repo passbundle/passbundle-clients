@@ -131,6 +131,7 @@ function setUp(msp: MspDetails, mspJoining?: MspJoining) {
     mock<I18nService>(),
     mock<SyncService>(),
     sealer,
+    mock<KeyService>(),
   );
   return { api, sent, memory };
 }

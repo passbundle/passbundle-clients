@@ -9,6 +9,8 @@ const MiniCssExtractPlugin = require("mini-css-extract-plugin");
 const TerserPlugin = require("terser-webpack-plugin");
 const webpack = require("webpack");
 
+const { nobleResolvePlugin } = require("../../libs/shared/keykeeper-noble-resolve");
+
 const config = require(path.resolve(__dirname, "config.js"));
 const pjson = require(path.resolve(__dirname, "package.json"));
 
@@ -195,6 +197,11 @@ module.exports.buildConfig = function buildConfig(params) {
     new webpack.ProvidePlugin({
       process: "process/browser.js",
     }),
+    // Keykeeper: noble's own requests for @noble/hashes and @noble/curves are
+    // resolved as Node resolves them, so noble gets the @noble/hashes 2 it needs
+    // and not the top-level 1.x (libs/shared/keykeeper-noble-resolve.js).
+    // Without it the quantum-safe key pair a new account needs is never made.
+    nobleResolvePlugin(webpack),
     new webpack.EnvironmentPlugin({
       ENV: ENV,
       NODE_ENV: NODE_ENV === "production" ? "production" : "development",

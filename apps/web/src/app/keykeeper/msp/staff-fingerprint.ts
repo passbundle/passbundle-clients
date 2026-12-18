@@ -1,36 +1,36 @@
 // Keykeeper: each staff member's fingerprint phrase on the MSP console's
 // Staff list (DESIGN.md, "Key fingerprints"). Staff get each client's key when
-// an MSP admin's console confirms them, encrypted to the public key the
-// server gives for them. The phrase is upstream's, made here from that key and
+// an MSP admin's console confirms them, wrapped to the quantum-safe public key
+// the server gives for them. The phrase is upstream's, made here from that key and
 // the person's account id, the same words their own Settings, My account
 // shows from the key their device holds, so someone who compares the two can
 // tell whether the server handed out a key of its own. Showing it changes
 // nothing about who is confirmed, or when.
 
-import { Utils } from "@bitwarden/common/platform/misc/utils";
-
-/** Upstream's fingerprint phrase maker (LegacyCompatKeyService.getFingerprint). */
-export type FingerprintMaker = {
-  getFingerprint(fingerprintMaterial: string, publicKey: Uint8Array): Promise<string[]>;
-};
-
-/** A staff member as the server lists them, with the public key it holds for them. */
-export type StaffKey = { userId: string; publicKey?: string | null };
+import { hybridFingerprintPhrase, hybridPublicKeyFromBase64 } from "@bitwarden/key-management";
 
 /**
- * A staff member's phrase, words joined by hyphens as account settings show
- * it, or null when the server gives no key for them (an older server, or an
- * account that has no keys yet) or one that can't be read.
+ * A staff member as the server lists them, with the quantum-safe public key it
+ * holds for them, which organizations' keys are wrapped to (DESIGN.md,
+ * "Quantum-safe encryption").
  */
-export async function staffPhrase(
-  maker: FingerprintMaker,
-  person: StaffKey,
-): Promise<string | null> {
-  if (person.publicKey == null || person.publicKey === "") {
+export type StaffKey = { userId: string; keykeeperKemPublicKey?: string | null };
+
+/**
+ * A staff member's phrase: upstream's computation over their hybrid public key
+ * and account id, 8 words (DESIGN.md, Q8), joined by hyphens as account
+ * settings show it; or null when the server gives no such key for them (an
+ * account with no keys yet) or one that isn't one.
+ */
+export async function staffPhrase(person: StaffKey): Promise<string | null> {
+  if (person.keykeeperKemPublicKey == null || person.keykeeperKemPublicKey === "") {
     return null;
   }
   try {
-    const words = await maker.getFingerprint(person.userId, Utils.fromB64ToArray(person.publicKey));
+    const words = await hybridFingerprintPhrase(
+      person.userId,
+      hybridPublicKeyFromBase64(person.keykeeperKemPublicKey),
+    );
     return words.length > 0 ? words.join("-") : null;
   } catch {
     return null;
@@ -38,13 +38,10 @@ export async function staffPhrase(
 }
 
 /** Every staff member's phrase, by account id; those without one are left out. */
-export async function staffPhrases(
-  maker: FingerprintMaker,
-  staff: StaffKey[],
-): Promise<Map<string, string>> {
+export async function staffPhrases(staff: StaffKey[]): Promise<Map<string, string>> {
   const phrases = new Map<string, string>();
   for (const person of staff) {
-    const phrase = await staffPhrase(maker, person);
+    const phrase = await staffPhrase(person);
     if (phrase != null) {
       phrases.set(person.userId, phrase);
     }

@@ -7,9 +7,9 @@ import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { ListResponse } from "@bitwarden/common/models/response/list.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { OrganizationId } from "@bitwarden/common/types/guid";
-import { KeyService } from "@bitwarden/key-management";
+import { KeyService, KeykeeperConfirmTarget, wrapOrganizationKey } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
-import { EncryptService } from "@bitwarden/legacy-crypto";
+import { EncryptedString, EncryptService } from "@bitwarden/legacy-crypto";
 
 import {
   OrganizationUserApiService,
@@ -42,24 +42,32 @@ export class DefaultOrganizationUserService implements OrganizationUserService {
 
   buildConfirmRequest(
     organization: Organization,
-    publicKey: Uint8Array,
+    member: KeykeeperConfirmTarget,
   ): Observable<OrganizationUserConfirmRequest> {
     const encryptedCollectionName$ = this.getEncryptedDefaultCollectionName$(organization);
 
+    // Keykeeper: the organization's key as a quantum-safe wrap to the member's
+    // hybrid key, bound to the organization and the member (DESIGN.md,
+    // "Quantum-safe encryption"); never RSA, which the server refuses.
     const encryptedKey$ = this.orgKey$(organization).pipe(
-      switchMap((orgKey) => this.encryptService.encapsulateKeyUnsigned(orgKey, publicKey)),
+      switchMap((orgKey) => wrapOrganizationKey(orgKey, organization.id, member)),
     );
 
     return combineLatest([encryptedKey$, encryptedCollectionName$]).pipe(
       map(([key, collectionName]) => ({
-        key: key.encryptedString,
+        // A `pq1.` string where upstream's type 4 was.
+        key: key as EncryptedString,
         defaultUserCollectionName: collectionName.encryptedString,
       })),
     );
   }
 
-  confirmUser(organization: Organization, userId: string, publicKey: Uint8Array): Observable<void> {
-    return this.buildConfirmRequest(organization, publicKey).pipe(
+  confirmUser(
+    organization: Organization,
+    userId: string,
+    member: KeykeeperConfirmTarget,
+  ): Observable<void> {
+    return this.buildConfirmRequest(organization, member).pipe(
       switchMap((request) =>
         this.organizationUserApiService.postOrganizationUserConfirm(
           organization.id,

@@ -99,11 +99,13 @@ exports[`WebRegistrationFinishService finishRegistration() - SDK flow populates 
 `;
 
 exports[`WebRegistrationFinishService finishRegistration() - legacy flow forwards the emergency-access fields when both invite token and access id are provided 1`] = `
-RegisterFinishRequest {
+{
   "acceptEmergencyAccessId": "emergencyAccessId",
   "acceptEmergencyAccessInviteToken": "acceptEmergencyAccessInviteToken",
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -136,11 +138,13 @@ RegisterFinishRequest {
 `;
 
 exports[`WebRegistrationFinishService finishRegistration() - legacy flow forwards the org-sponsored free family plan token 1`] = `
-RegisterFinishRequest {
+{
   "acceptEmergencyAccessId": undefined,
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -173,11 +177,13 @@ RegisterFinishRequest {
 `;
 
 exports[`WebRegistrationFinishService finishRegistration() - legacy flow forwards the provider-invite fields when both token and user id are provided 1`] = `
-RegisterFinishRequest {
+{
   "acceptEmergencyAccessId": undefined,
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -210,11 +216,13 @@ RegisterFinishRequest {
 `;
 
 exports[`WebRegistrationFinishService finishRegistration() - legacy flow populates direct-invite fields on the request when a direct org invite is stashed 1`] = `
-RegisterFinishRequest {
+{
   "acceptEmergencyAccessId": undefined,
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -247,11 +255,13 @@ RegisterFinishRequest {
 `;
 
 exports[`WebRegistrationFinishService finishRegistration() - legacy flow populates open-org-invite fields and skips direct-invite fields when a stashed open org invite is active 1`] = `
-RegisterFinishRequest {
+{
   "acceptEmergencyAccessId": undefined,
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": undefined,
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,
@@ -306,11 +316,13 @@ exports[`WebRegistrationFinishService finishRegistration() — SDK flow only del
 `;
 
 exports[`WebRegistrationFinishService finishRegistration() — legacy flow only derives the master key + user key + key pair and posts a RegisterFinishRequest 1`] = `
-RegisterFinishRequest {
+{
   "acceptEmergencyAccessId": undefined,
   "acceptEmergencyAccessInviteToken": undefined,
   "email": "test@email.com",
   "emailVerificationToken": "emailVerificationToken",
+  "keykeeperKemPrivateKey": "2.hybrid|private|form",
+  "keykeeperKemPublicKey": Any<String>,
   "masterPasswordAuthentication": {
     "kdf": PBKDF2KdfConfig {
       "iterations": 600000,

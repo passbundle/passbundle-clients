@@ -13,6 +13,7 @@ export abstract class RegistrationFinishService {
    * @param providerInviteToken The optional provider invite token.
    * @param providerUserId The optional provider user id which is required to validate the provider invite token.
    * @param salesAssistedToken The optional sales-assisted trial token. Only present in sales-assisted scenarios.
+   * @param keykeeperName Keykeeper: the name the person kept or typed on a sign-up the company asked for (D60).
    * @returns a promise which resolves upon a successful account creation.
    */
   abstract finishRegistration(
@@ -25,5 +26,6 @@ export abstract class RegistrationFinishService {
     providerInviteToken?: string,
     providerUserId?: string,
     salesAssistedToken?: string,
+    keykeeperName?: string,
   ): Promise<void>;
 }

@@ -164,5 +164,67 @@ describe("InviteMembersDialogComponent", () => {
 
       expect(memberActionsService.invite).not.toHaveBeenCalled();
     });
+
+    // Keykeeper: a name with each email, one person per line, which the
+    // invitation's link and sign-up page fill in (DESIGN.md, "Joining
+    // without typing or clicking (D60)").
+    it("sends each person's name with their email, one person per line", async () => {
+      const { component, memberActionsService } = await createComponent();
+
+      setEmails(
+        component,
+        "Alice Kim, alice@example.test\nbob@example.test\nCarol Diaz <carol@example.test>",
+      );
+      await component.submit();
+
+      const request = memberActionsService.invite.mock.calls[0][1];
+      expect(request.emails).toEqual([
+        "alice@example.test",
+        "bob@example.test",
+        "carol@example.test",
+      ]);
+      expect(request.keykeeperNames).toEqual({
+        "alice@example.test": "Alice Kim",
+        "carol@example.test": "Carol Diaz",
+      });
+    });
+
+    it("reads rows pasted from a spreadsheet", async () => {
+      const { component, memberActionsService } = await createComponent();
+
+      setEmails(component, "Alice\tKim\talice@example.test\r\nBob\tLee\tbob@example.test\r\n");
+      await component.submit();
+
+      const request = memberActionsService.invite.mock.calls[0][1];
+      expect(request.emails).toEqual(["alice@example.test", "bob@example.test"]);
+      expect(request.keykeeperNames).toEqual({
+        "alice@example.test": "Alice Kim",
+        "bob@example.test": "Bob Lee",
+      });
+    });
+
+    it("sends no names when none were given", async () => {
+      const { component, memberActionsService } = await createComponent();
+
+      setEmails(component, "user@bitwarden.com, user1@bitwarden.com");
+      await component.submit();
+
+      expect(memberActionsService.invite.mock.calls[0][1].keykeeperNames).toBeUndefined();
+    });
+
+    it("does not invite when a line has a name and more than one email", async () => {
+      const { component, memberActionsService } = await createComponent();
+
+      setEmails(component, "Alice Kim, alice@example.test, bob@example.test");
+      await component.submit();
+
+      expect(memberActionsService.invite).not.toHaveBeenCalled();
+      expect((component as any).formGroup.controls.emails.errors).toMatchObject({
+        keykeeperInviteNames: {
+          message:
+            "Put each person with a name on a line of their own: Alice Kim, alice@example.test, bob@example.test",
+        },
+      });
+    });
   });
 });

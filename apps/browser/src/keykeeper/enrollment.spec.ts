@@ -58,6 +58,10 @@ type Options = {
   msps?: unknown[];
   organizations?: Partial<Organization>[];
   joinParts?: { secret: string | null; orgKey: string | null };
+  /** Keykeeper (D60): the address this browser made an account for under the token, if any. */
+  madeFor?: string | null;
+  /** The signed-in account's email. */
+  accountEmail?: string;
 };
 
 function setUp(options: Options = {}) {
@@ -69,6 +73,8 @@ function setUp(options: Options = {}) {
     msps = [],
     organizations = [],
     joinParts = { secret: joinSecret, orgKey: fingerprintOf(orgPublicKey) },
+    madeFor = null,
+    accountEmail = "alice@acme.example",
   } = options;
   // An explicit undefined means the window couldn't open.
   const answer = "answer" in options ? options.answer : true;
@@ -95,6 +101,12 @@ function setUp(options: Options = {}) {
   let state = saved;
   const notices: [string, string][] = [];
   const asked: JoinRequest[] = [];
+  let made = madeFor;
+  const madeAsked: string[] = [];
+  const accountService = mock<AccountService>();
+  accountService.accounts$ = new BehaviorSubject({
+    [userId]: { email: accountEmail, name: "Alice", emailVerified: true },
+  } as never);
   const platform: EnrollmentPlatform = {
     managedToken: async () => managedToken,
     managedServer: async () => managedServer,
@@ -111,9 +123,16 @@ function setUp(options: Options = {}) {
       return answer;
     },
     onAnswered: () => {},
+    madeFor: async (tokenHash) => {
+      madeAsked.push(tokenHash);
+      return made;
+    },
+    forgetMade: async () => {
+      made = null;
+    },
   };
   const enrollment = new KeykeeperEnrollment(
-    mock<AccountService>(),
+    accountService,
     mock<AuthService>(),
     apiService,
     keyService,
@@ -161,6 +180,8 @@ function setUp(options: Options = {}) {
     respond,
     state: () => state,
     info,
+    made: () => made,
+    madeAsked,
   };
 }
 
@@ -230,6 +251,50 @@ describe("Keykeeper enrollment through the install command", () => {
       ]);
       expect(t.apiService.send).not.toHaveBeenCalled();
     }
+  });
+
+  // Keykeeper: an account this browser made moments ago with the install
+  // command's emailed code joins without the question; any other is asked
+  // once (DESIGN.md, "Joining without typing or clicking (D60)").
+  it("joins an account this browser just made with the command's code without asking, once", async () => {
+    const t = setUp({ madeFor: "alice@acme.example", accountEmail: "Alice@acme.example" });
+    t.respond(t.info(true));
+
+    expect(await t.enrollment.run(userId)).toBe("joined");
+    expect(t.asked).toEqual([]);
+    expect(t.madeAsked).toEqual([await hash(token)]);
+    // It joined with the command's proof and account recovery, as any join does.
+    const join = t.apiService.send.mock.calls.find((c) => c[1] === "/keykeeper/enrollment/join");
+    expect(join?.[2]).toMatchObject({ token, resetPasswordKey: "4.recovery" });
+    expect((join?.[2] as { proof?: string }).proof).toBeTruthy();
+    // Remembered once: it's forgotten after joining.
+    expect(t.made()).toBeNull();
+  });
+
+  it("still asks an existing account that signs in", async () => {
+    const t = setUp({ madeFor: null });
+    t.respond(t.info(true));
+    expect(await t.enrollment.run(userId)).toBe("joined");
+    expect(t.asked).toHaveLength(1);
+  });
+
+  it("still asks when the account signed in isn't the one this browser made", async () => {
+    const t = setUp({ madeFor: "alice@acme.example", accountEmail: "bob@acme.example" });
+    t.respond(t.info(false));
+    expect(await t.enrollment.run(userId)).toBe("joined");
+    expect(t.asked).toHaveLength(1);
+    // What this browser made stays for its own account.
+    expect(t.made()).toBe("alice@acme.example");
+  });
+
+  it("asks when the person says Not now to an account it didn't make, and never skips it later", async () => {
+    const t = setUp({ madeFor: null, answer: false });
+    t.respond(t.info(false));
+    expect(await t.enrollment.run(userId)).toBe("declined");
+    expect(t.asked).toHaveLength(1);
+    expect(t.apiService.send.mock.calls.map((c) => c[1])).not.toContain(
+      "/keykeeper/enrollment/join",
+    );
   });
 
   it("says in its question when the organization's admins will see how many of their own passwords are weak, reused, or exposed", async () => {

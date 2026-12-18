@@ -57,6 +57,7 @@ import {
 } from "@bitwarden/vault";
 
 import { KeykeeperBrowserAutofillNoticeComponent } from "../../../../keykeeper/popup/browser-autofill-notice.component";
+import { KeykeeperPendingInvitationsComponent } from "../../../../keykeeper/popup/pending-invitations.component";
 import { KeykeeperTwoStepNeededComponent } from "../../../../keykeeper/popup/two-step-needed.component";
 import { KeykeeperTwoStepNudgeComponent } from "../../../../keykeeper/popup/two-step-nudge.component";
 import { BrowserApi } from "../../../../platform/browser/browser-api";
@@ -187,6 +188,14 @@ class KeykeeperTwoStepNeededStubComponent {}
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class KeykeeperTwoStepNudgeStubComponent {}
+
+@Component({
+  selector: "app-keykeeper-pending-invitations",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperPendingInvitationsStubComponent {}
 
 @Component({
   selector: "app-keykeeper-browser-autofill-notice",
@@ -520,6 +529,7 @@ describe("VaultComponent", () => {
           // Keykeeper
           KeykeeperTwoStepNeededComponent,
           KeykeeperTwoStepNudgeComponent,
+          KeykeeperPendingInvitationsComponent,
           KeykeeperBrowserAutofillNoticeComponent,
           KeykeeperPlanBannersComponent,
           VaultPopupListTableComponent,
@@ -545,6 +555,7 @@ describe("VaultComponent", () => {
           VaultOrganizationUserNotificationsStubComponent,
           KeykeeperTwoStepNeededStubComponent,
           KeykeeperTwoStepNudgeStubComponent,
+          KeykeeperPendingInvitationsStubComponent,
           KeykeeperBrowserAutofillNoticeStubComponent,
           KeykeeperPlanBannersStubComponent,
           VaultPopupListTableStubComponent,

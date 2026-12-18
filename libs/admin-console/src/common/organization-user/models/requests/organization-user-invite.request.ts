@@ -14,6 +14,12 @@ export class OrganizationUserInviteRequest {
    * email. See DESIGN.md, "Joins a hacked server can't forge".
    */
   keykeeperSeals?: Record<string, string>;
+  /**
+   * Keykeeper: the name the admin gave each person, by email, which the
+   * invitation's link and sign-up page fill in (DESIGN.md, "Joining without
+   * typing or clicking (D60)").
+   */
+  keykeeperNames?: Record<string, string>;
 
   constructor(c: {
     emails: string[];

@@ -1,3 +1,5 @@
+import { parseInvitees } from "../../admin-console/organizations/members/components/member-dialog/validators/keykeeper-invitees";
+
 import { MspClient } from "./msp-api.service";
 
 /**
@@ -38,9 +40,31 @@ export function clientOwnerProblem(
   owner: string | null | undefined,
   required: boolean,
 ): string | null {
-  const email = (owner ?? "").trim();
-  if (email === "") {
+  if ((owner ?? "").trim() === "") {
     return required ? "Name one of the client's own people as its owner." : null;
   }
+  const parsed = parseInvitees(owner);
+  if (parsed.problem != null) {
+    return parsed.problem;
+  }
+  if (parsed.people.length > 1) {
+    return "Name one person as the client's owner.";
+  }
+  const email = parsed.people[0]?.email ?? "";
   return /^[^@\s]+@[^@\s]+$/.test(email) ? null : "That isn't an email address.";
+}
+
+/**
+ * Keykeeper: the owner typed in Add client, as a name and an email ("Dana
+ * Ruiz, dana@acme.com") or an email alone, for the server to invite with
+ * the name filled in (DESIGN.md, "Joining without typing or clicking
+ * (D60)"). Null when none was typed; check it with `clientOwnerProblem` first.
+ */
+export function clientOwner(
+  owner: string | null | undefined,
+): { email: string; name?: string } | null {
+  if ((owner ?? "").trim() === "") {
+    return null;
+  }
+  return parseInvitees(owner).people[0] ?? null;
 }

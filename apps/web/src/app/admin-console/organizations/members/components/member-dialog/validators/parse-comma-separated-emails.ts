@@ -1,3 +1,5 @@
+import { parseInvitees } from "./keykeeper-invitees";
+
 /**
  * Splits a comma-separated email input into trimmed, non-empty entries.
  *
@@ -6,8 +8,8 @@
  * submission then forwards in a form the server rejects — so every call site shares this helper.
  */
 export function parseCommaSeparatedEmails(value: string | null | undefined): string[] {
-  return (value ?? "")
-    .split(",")
-    .map((email) => email.trim())
-    .filter((email) => email !== "");
+  // Keykeeper: one person per line, with a name if the admin gives one
+  // ("Alice Kim, alice@acme.com"); several emails on a line split by commas
+  // still work. Every caller still gets just the emails (keykeeper-invitees.ts).
+  return parseInvitees(value).emails;
 }

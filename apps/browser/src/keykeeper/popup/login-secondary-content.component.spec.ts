@@ -9,6 +9,8 @@ import {
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { DefaultServerSettingsService } from "@bitwarden/common/platform/services/default-server-settings.service";
 
+import { BrowserApi } from "../../platform/browser/browser-api";
+
 import { KeykeeperLoginSecondaryContentComponent } from "./login-secondary-content.component";
 
 describe("KeykeeperLoginSecondaryContentComponent", () => {
@@ -72,5 +74,56 @@ describe("KeykeeperLoginSecondaryContentComponent", () => {
 
     expect(closed()).toBeNull();
     expect(createAccount()).not.toBeNull();
+  });
+});
+
+// Keykeeper: on a computer the install command set up, the sign-in page says
+// first to open the invitation the company emailed, then offers setting up
+// with a work email (DESIGN.md, "Joining without typing or clicking (D60)").
+describe("KeykeeperLoginSecondaryContentComponent on a computer the install command set up", () => {
+  const setUp = async (start: object | null) => {
+    jest
+      .spyOn(BrowserApi, "sendMessageWithResponse")
+      .mockResolvedValue({ result: start } as never);
+    await TestBed.configureTestingModule({
+      imports: [KeykeeperLoginSecondaryContentComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: DefaultServerSettingsService,
+          useValue: { isUserRegistrationDisabled$: of(false) },
+        },
+        {
+          provide: EnvironmentService,
+          useValue: { globalEnvironment$: of({ getRegion: () => Region.SelfHosted }) },
+        },
+        { provide: I18nService, useValue: { t: (key: string) => key } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(KeykeeperLoginSecondaryContentComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  };
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("says to open the invitation first, then offers the code's set-up", async () => {
+    const el = await setUp({ organizationName: "Acme", domains: ["acme.example"], codes: true });
+    expect(BrowserApi.sendMessageWithResponse).toHaveBeenCalledWith("keykeeper.workSetup", {
+      step: "start",
+    });
+    expect(
+      el.querySelector('[data-testid="keykeeper-install-invitation"]')?.textContent?.trim(),
+    ).toBe("Open the invitation Acme emailed you.");
+    const setUpLink = el.querySelector('[data-testid="keykeeper-install-set-up"]');
+    expect(setUpLink?.textContent?.trim()).toBe("No invitation? Set up with your work email");
+    expect(setUpLink?.getAttribute("href")).toBe("/keykeeper-setup");
+  });
+
+  it("says nothing of it on a computer without the command", async () => {
+    const el = await setUp(null);
+    expect(el.querySelector('[data-testid="keykeeper-install-first"]')).toBeNull();
   });
 });

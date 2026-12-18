@@ -182,7 +182,7 @@ export class KeykeeperMspRolloutComponent implements OnInit {
       }
       const [cards, computers] = await Promise.all([
         getMspRollout(this.apiService, msp.id),
-        getMspComputers(this.apiService, msp.id).catch((e: unknown) => {
+        getMspComputers(this.apiService, msp.id).catch((e: unknown): null => {
           this.logService.error(e);
           return null;
         }),

@@ -95,7 +95,7 @@ export class KeykeeperOrgRolloutComponent implements OnInit {
       // extension inventory: the server sends `health` only to them.
       if (page.health != null) {
         this.computers.set(
-          await getOrgComputers(this.apiService, organizationId).catch((e: unknown) => {
+          await getOrgComputers(this.apiService, organizationId).catch((e: unknown): null => {
             this.logService.error(e);
             return null;
           }),

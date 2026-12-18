@@ -50,7 +50,7 @@ describe("KeykeeperMspLinkCodesComponent, what an MSP admin reads about bringing
     const page = fixture.nativeElement as HTMLElement;
     const then = page.querySelector('[data-testid="msp-link-codes-then"]')!;
     expect(then.textContent!.replace(/\s+/g, " ").trim()).toBe(
-      "Its owner then confirms one of your admins there, after comparing fingerprint phrases. That admin uses Confirm client on its row, and the rest of your staff get in as in any client, without its owner comparing each one. It keeps its own plan, so it isn't counted in your seats.",
+      "Its owner then confirms one of your admins there, after comparing fingerprint phrases. That admin uses Confirm client on its row, and the rest of your staff get in as in any client, without its owner comparing each one. From the day it joins, it's billed to your pool and counted in your seats, like any client. You can have it pay directly instead, on its row under Clients.",
     );
     expect(page.textContent).not.toContain("Your staff then wait for its owner to confirm them");
   });

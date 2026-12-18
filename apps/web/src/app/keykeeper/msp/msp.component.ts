@@ -55,6 +55,7 @@ import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
 
 import { withAdminTwoStep } from "./admin-two-step-policy";
 import { withBrowserAutofillOff } from "./browser-autofill-policy";
+import { KeykeeperClientBillingComponent } from "./client-billing.component";
 import { clientConsoleWay, noConsoleHelp } from "./client-console";
 import {
   ClientHealth,
@@ -134,6 +135,7 @@ const CLIENT_FEATURES = {
   imports: [
     SharedModule,
     HeaderModule,
+    KeykeeperClientBillingComponent,
     KeykeeperDefaultPoliciesComponent,
     KeykeeperMspJoiningComponent,
     KeykeeperMspLinkCodesComponent,
@@ -327,6 +329,13 @@ const CLIENT_FEATURES = {
                           }}
                         </div>
                       }
+                      <!-- Keykeeper: who pays for it, for MSP admins where plans are enforced (DESIGN.md, "Who pays for a client"). -->
+                      <app-keykeeper-client-billing
+                        [mspId]="m.id"
+                        [role]="m.role"
+                        [client]="client"
+                        (changed)="reload(m.id)"
+                      />
                       <!-- Keykeeper: its members' own passwords, added up, for staff who manage it (DESIGN.md, "Members' own passwords"). -->
                       @if (ownHealthLine(ownHealth()?.get(client.id)); as line) {
                         <div class="tw-text-xs" data-testid="msp-client-own-health">

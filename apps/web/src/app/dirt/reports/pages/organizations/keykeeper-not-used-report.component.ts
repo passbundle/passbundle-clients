@@ -16,6 +16,7 @@ import {
   lastUsedByAnyoneWords,
   LastUsedMember,
   notUsedHeading,
+  notUsedNotYet,
   OrgLastUsedAnswer,
   orgNotUsedNote,
   orgNotUsedWithin,
@@ -171,8 +172,9 @@ export class KeykeeperOrgNotUsedReportComponent
     const result = orgNotUsedWithin(this.orgItems, this.orgAnswer, today, this.span);
     this.heading =
       result.state === "ready" ? notUsedHeading(result.window, this.t, this.locale) : null;
-    this.note = orgNotUsedNote(result, this.t);
-    this.cantTell = result.state !== "ready";
+    this.note = orgNotUsedNote(result, this.t, this.locale);
+    // No log, an empty one, or counting's first week: no list, and no "Good news".
+    this.cantTell = result.state !== "ready" || notUsedNotYet(result.window);
     const found = result.state === "ready" ? result.items.map(({ item }) => item) : [];
     this.lastUsed = new Map(
       found.map((item): [string, string] => [

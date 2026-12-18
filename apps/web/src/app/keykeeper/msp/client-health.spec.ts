@@ -227,6 +227,19 @@ describe("a client's Not used in 90 days, in the MSP console", () => {
     });
   });
 
+  it("in the log's first week, says from when it counts, and why", () => {
+    const result = orgNotUsedWithin(
+      items,
+      { on: true, since: "2026-12-14T12:00:00.000000Z", data: used },
+      TODAY,
+      90,
+    );
+    expect(notUsedCell(result, translate, "en-US")).toEqual({
+      value: "From December 21",
+      note: "Counting started on December 14. This list fills in after a week.",
+    });
+  });
+
   it("says when the client has no event log, or nothing in it", () => {
     expect(notUsedCell(orgNotUsedWithin(items, { on: false }, TODAY, 90), translate)).toEqual({
       value: "No event log",

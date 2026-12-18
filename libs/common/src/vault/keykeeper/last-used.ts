@@ -308,6 +308,11 @@ export function dayInWords(day: string, locale?: string): string {
   return safeFormat(locale, { dateStyle: "long" }).format(new Date(utcOf(day)));
 }
 
+/** A day in words without its year: "December 17". */
+export function monthDayInWords(day: string, locale?: string): string {
+  return safeFormat(locale, { month: "long", day: "numeric" }).format(new Date(utcOf(day)));
+}
+
 /**
  * A login's "Last used": "Today", "Yesterday", "3 days ago" (up to 30
  * days), then its month, "March 2026", or "Not used yet" with no day. A day
@@ -361,14 +366,24 @@ function oldestFirst<T>(a: { day: string | null; item: T }, b: { day: string | n
 }
 
 /**
+ * How long counting runs before the "Not used" lists show anything: on the
+ * first days, every login would be "not used since" then, which says
+ * nothing.
+ */
+export const NOT_USED_SETTLING_DAYS = 7;
+
+/**
  * How far back the "Not used" list looks, W: the later of the span's start
  * (today minus the span, in plain days) and where counting started. "full"
  * when counting reaches back the whole span; "partial" when it started
- * since, so the list is what hasn't been used since then.
+ * since, so the list is what hasn't been used since then; "settling" in the
+ * first week of counting, when nothing is listed yet (`from` is the day the
+ * list fills in).
  */
 export type NotUsedWindow =
   | { kind: "full"; span: NotUsedSpan; from: string }
-  | { kind: "partial"; span: NotUsedSpan; from: string; days: number };
+  | { kind: "partial"; span: NotUsedSpan; from: string; days: number }
+  | { kind: "settling"; span: NotUsedSpan; since: string; from: string };
 
 /** The window for a span, from where counting started; null before it has. */
 export function notUsedWindow(
@@ -379,10 +394,25 @@ export function notUsedWindow(
   if (since == null) {
     return null;
   }
+  const counted = daysBetween(since, today);
+  if (counted < NOT_USED_SETTLING_DAYS) {
+    return { kind: "settling", span, since, from: addDays(since, NOT_USED_SETTLING_DAYS) };
+  }
   const spanStart = addDays(today, -span);
   return since <= spanStart
     ? { kind: "full", span, from: spanStart }
-    : { kind: "partial", span, from: since, days: Math.max(0, daysBetween(since, today)) };
+    : { kind: "partial", span, from: since, days: counted };
+}
+
+/** "Counting started on December 17. This list fills in after a week." */
+export function notUsedSettling(
+  window: NotUsedWindow | null,
+  t: LastUsedTranslate,
+  locale?: string,
+): string | null {
+  return window?.kind === "settling"
+    ? t("keykeeperNotUsedSettling", monthDayInWords(window.since, locale))
+    : null;
 }
 
 /**
@@ -416,7 +446,7 @@ export function notUsedWithin<T extends LastUsedItem>(
   span: NotUsedSpan,
 ): NotUsedResult<T> {
   const window = notUsedWindow(today, span, doc?.since ?? null);
-  if (window == null) {
+  if (window == null || window.kind === "settling") {
     return { window, items: [] };
   }
   const found: { item: T; day: string | null }[] = [];
@@ -435,28 +465,42 @@ export function notUsedWithin<T extends LastUsedItem>(
 /**
  * The list's heading: "Not used in the last 90 days" when counting reaches
  * back the whole span, otherwise "Not used since December 17, 2026 (12
- * days)", everything not used since counting started.
+ * days)", everything not used since counting started. None in its first
+ * week, when the note says when the list fills in (`notUsedSettling`).
  */
 export function notUsedHeading(
   window: NotUsedWindow,
   t: LastUsedTranslate,
   locale?: string,
-): string {
-  if (window.kind === "full") {
-    return t("keykeeperNotUsedHeadingFull", String(window.span));
+): string | null {
+  switch (window.kind) {
+    case "full":
+      return t("keykeeperNotUsedHeadingFull", String(window.span));
+    case "partial":
+      return t("keykeeperNotUsedHeadingDays", dayInWords(window.from, locale), String(window.days));
+    default:
+      return null;
   }
-  const since = dayInWords(window.from, locale);
-  if (window.days === 0) {
-    return t("keykeeperNotUsedHeadingToday", since);
-  }
-  return window.days === 1
-    ? t("keykeeperNotUsedHeadingOneDay", since)
-    : t("keykeeperNotUsedHeadingDays", since, String(window.days));
 }
 
-/** The person's list says why it's empty before anything was counted; null otherwise. */
-export function notUsedNote(result: NotUsedResult<unknown>, t: LastUsedTranslate): string | null {
-  return result.window == null ? t("keykeeperNotUsedNotCounting") : null;
+/**
+ * The person's list says why it's empty before anything was counted, or in
+ * counting's first week, when it fills in; null otherwise.
+ */
+export function notUsedNote(
+  result: NotUsedResult<unknown>,
+  t: LastUsedTranslate,
+  locale?: string,
+): string | null {
+  if (result.window == null) {
+    return t("keykeeperNotUsedNotCounting");
+  }
+  return notUsedSettling(result.window, t, locale);
+}
+
+/** Whether a list says nothing about its logins yet: nothing counted, or counting's first week. */
+export function notUsedNotYet(window: NotUsedWindow | null): boolean {
+  return window == null || window.kind === "settling";
 }
 
 /** The server's answer for an organization (`/keykeeper/organizations/<id>/last-used`). */
@@ -529,7 +573,8 @@ export function orgNotUsedWithin<T extends LastUsedItem>(
   }
   const uses = orgUses(answer);
   const found: { item: T; day: string | null; use: OrgUse | null }[] = [];
-  for (const item of items) {
+  // In counting's first week nothing is listed (`notUsedSettling`).
+  for (const item of window.kind === "settling" ? [] : items) {
     if (!isLogin(item) || item.isDeleted) {
       continue;
     }
@@ -547,10 +592,14 @@ export function orgNotUsedWithin<T extends LastUsedItem>(
   };
 }
 
-/** What the organization's list says besides its heading: no log, an empty one, or a short one. */
+/**
+ * What the organization's list says besides its heading: no log, an empty
+ * one, counting's first week, or a short one.
+ */
 export function orgNotUsedNote(
   result: OrgNotUsedResult<unknown>,
   t: LastUsedTranslate,
+  locale?: string,
 ): string | null {
   switch (result.state) {
     case "off":
@@ -558,6 +607,9 @@ export function orgNotUsedNote(
     case "empty":
       return t("keykeeperNotUsedLogEmpty");
     default:
+      if (result.window.kind === "settling") {
+        return notUsedSettling(result.window, t, locale);
+      }
       return result.shortRetention == null
         ? null
         : t("keykeeperNotUsedLogKeptDays", String(result.shortRetention));

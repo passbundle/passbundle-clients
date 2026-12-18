@@ -21,6 +21,8 @@ import {
   noteUse,
   notUsedHeading,
   notUsedNote,
+  notUsedNotYet,
+  notUsedSettling,
   notUsedWindow,
   notUsedWithin,
   OrgLastUsedAnswer,
@@ -243,6 +245,28 @@ describe("the span the report looks back", () => {
     expect(notUsedWindow(TODAY, 90, null)).toBeNull();
   });
 
+  it("lists nothing in counting's first week, and says when it fills in", () => {
+    // Started today, and six days ago: still the first week.
+    for (const since of [TODAY, "2026-12-11"]) {
+      const window = notUsedWindow(TODAY, 90, since);
+      expect(window).toEqual({ kind: "settling", span: 90, since, from: addDays(since, 7) });
+      expect(notUsedNotYet(window)).toBe(true);
+      expect(notUsedHeading(window!, translate)).toBeNull();
+    }
+    expect(notUsedSettling(notUsedWindow(TODAY, 30, "2026-12-11"), translate, "en-US")).toBe(
+      "Counting started on December 11. This list fills in after a week.",
+    );
+    // Seven days: the list fills in.
+    expect(notUsedWindow(TODAY, 90, "2026-12-10")).toEqual({
+      kind: "partial",
+      span: 90,
+      from: "2026-12-10",
+      days: 7,
+    });
+    expect(notUsedNotYet(notUsedWindow(TODAY, 90, "2026-12-10"))).toBe(false);
+    expect(notUsedNotYet(null)).toBe(true);
+  });
+
   it("is said in the heading", () => {
     const heading = (since: string, span: 30 | 90 | 180 = 90) =>
       notUsedHeading(notUsedWindow(TODAY, span, since)!, translate, "en-US");
@@ -250,8 +274,7 @@ describe("the span the report looks back", () => {
     expect(heading("2026-01-10", 30)).toBe("Not used in the last 30 days");
     expect(heading("2026-01-10", 180)).toBe("Not used in the last 180 days");
     expect(heading("2026-12-05")).toBe("Not used since December 5, 2026 (12 days)");
-    expect(heading("2026-12-16")).toBe("Not used since December 16, 2026 (1 day)");
-    expect(heading(TODAY)).toBe("Not used since December 17, 2026 (today)");
+    expect(heading("2026-12-10")).toBe("Not used since December 10, 2026 (7 days)");
   });
 });
 
@@ -317,6 +340,14 @@ describe("the person's logins not used in the span", () => {
       ["used-at-w", "2026-09-18"],
       ["used-recently", "2026-12-01"],
     ]);
+  });
+
+  it("in counting's first week, lists nothing and says when it fills in", () => {
+    const result = notUsedWithin(items, doc("2026-12-14", days), TODAY, 90);
+    expect(result.items).toEqual([]);
+    expect(notUsedNote(result, translate, "en-US")).toBe(
+      "Counting started on December 14. This list fills in after a week.",
+    );
   });
 
   it("with nothing counted yet, lists nothing and says counting starts at the next sync", () => {
@@ -394,6 +425,21 @@ describe("an organization's logins nobody has used in the span, from a seeded ev
     // As long as the span, it's said nowhere.
     const enough = orgNotUsedWithin(items, { ...seeded, keptDays: 30 }, TODAY, 30);
     expect(orgNotUsedNote(enough, translate)).toBeNull();
+  });
+
+  it("lists nothing in its log's first week, and says when it fills in", () => {
+    const recent = orgNotUsedWithin(
+      items,
+      { ...seeded, since: "2026-12-13T12:00:00.000000Z", keptDays: 30 },
+      TODAY,
+      90,
+    );
+    expect(recent.state === "ready" && recent.items).toEqual([]);
+    expect(recent.state === "ready" && recent.window.kind).toBe("settling");
+    // Its first week is all it says, retention aside.
+    expect(orgNotUsedNote(recent, translate, "en-US")).toBe(
+      "Counting started on December 13. This list fills in after a week.",
+    );
   });
 
   it("lists nothing, and says why, with no event log or nothing in it", () => {

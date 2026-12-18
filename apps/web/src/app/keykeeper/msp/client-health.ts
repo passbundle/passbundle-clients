@@ -22,7 +22,9 @@ import {
 } from "@bitwarden/common/vault/keykeeper/expiration";
 import {
   LastUsedTranslate,
+  monthDayInWords,
   notUsedHeading,
+  notUsedSettling,
   OrgNotUsedResult,
 } from "@bitwarden/common/vault/keykeeper/last-used";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
@@ -189,12 +191,13 @@ export function expiringItems(
 
 /**
  * Keykeeper: a client's "Not used in 90 days" in the console's table
- * (DESIGN.md, "Not used in the last 30, 90 or 180 days"): how many of its
- * logins nobody has used in 90 days by its event log, under the report's rule,
- * with "Not used since <date> (N days)" for a tooltip while its log starts
- * later than that. "No event log", "Nothing logged yet", or a dash where the
- * person doesn't see it (they aren't an owner or admin there, or the answer
- * couldn't be had).
+ * (DESIGN.md, "Not used lately"): how many of its logins nobody has used in
+ * 90 days by its event log, under the report's rule, with "Not used since
+ * <date> (N days)" for a tooltip while its log starts later than that. In
+ * its log's first week, "From <the day the count starts>" with the report's
+ * note for a tooltip. "No event log", "Nothing logged yet", or a dash where
+ * the person doesn't see it (they aren't an owner or admin there, or the
+ * answer couldn't be had).
  */
 export function notUsedCell(
   result: OrgNotUsedResult<unknown> | null | undefined,
@@ -209,6 +212,13 @@ export function notUsedCell(
   }
   if (result.state === "empty") {
     return { value: "Nothing logged yet", note: null };
+  }
+  if (result.window.kind === "settling") {
+    // Counting's first week: when its count starts, and why.
+    return {
+      value: `From ${monthDayInWords(result.window.from, locale)}`,
+      note: notUsedSettling(result.window, t, locale),
+    };
   }
   return {
     value: result.items.length,

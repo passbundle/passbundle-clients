@@ -3152,21 +3152,12 @@
       }
     }
   },
-  "keykeeperNotUsedHeadingOneDay": {
-    "message": "Not used since $DATE$ (1 day)",
+  "keykeeperNotUsedSettling": {
+    "message": "Counting started on $DATE$. This list fills in after a week.",
     "placeholders": {
       "date": {
         "content": "$1",
-        "example": "December 17, 2026"
-      }
-    }
-  },
-  "keykeeperNotUsedHeadingToday": {
-    "message": "Not used since $DATE$ (today)",
-    "placeholders": {
-      "date": {
-        "content": "$1",
-        "example": "December 17, 2026"
+        "example": "December 17"
       }
     }
   },

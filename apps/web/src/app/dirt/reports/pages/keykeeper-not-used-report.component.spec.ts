@@ -14,7 +14,12 @@ import { UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { SyncService } from "@bitwarden/common/vault/abstractions/sync/sync.service.abstraction";
 import { CipherType } from "@bitwarden/common/vault/enums";
-import { addDays, dayOf, LAST_USED_TYPE } from "@bitwarden/common/vault/keykeeper/last-used";
+import {
+  addDays,
+  dayOf,
+  LAST_USED_TYPE,
+  monthDayInWords,
+} from "@bitwarden/common/vault/keykeeper/last-used";
 import { KEYKEEPER_LAST_USED } from "@bitwarden/common/vault/keykeeper/last-used-state";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { LoginView } from "@bitwarden/common/vault/models/view/login.view";
@@ -41,11 +46,11 @@ function login(id: string, addedDaysAgo: number): CipherView {
 }
 
 describe("KeykeeperNotUsedReportComponent", () => {
-  async function open(): Promise<KeykeeperNotUsedReportComponent> {
+  async function open(since = addDays(today, -400)): Promise<KeykeeperNotUsedReportComponent> {
     const state = new FakeStateProvider(mockAccountServiceWith(userId));
     await state.getUser(userId, KEYKEEPER_LAST_USED).update(() => ({
       type: LAST_USED_TYPE,
-      since: addDays(today, -400),
+      since,
       items: { "used-60-days-ago": addDays(today, -60) },
     }));
     TestBed.configureTestingModule({ providers: [{ provide: StateProvider, useValue: state }] });
@@ -101,5 +106,16 @@ describe("KeykeeperNotUsedReportComponent", () => {
     component["chooseSpan"](180);
     expect(component["heading"]).toBe("Not used in the last 180 days");
     expect(component.ciphers.map((c) => c.id)).toEqual(["never-used"]);
+  });
+
+  it("in counting's first week, lists nothing and says when it fills in, never Good news", async () => {
+    const since = addDays(today, -3);
+    const component = await open(since);
+    expect(component["heading"]).toBeNull();
+    expect(component["note"]).toBe(
+      `Counting started on ${monthDayInWords(since, "en-US")}. This list fills in after a week.`,
+    );
+    expect(component.ciphers).toEqual([]);
+    expect(component["cantTell"]).toBe(true);
   });
 });

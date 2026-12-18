@@ -16,6 +16,7 @@ import {
   NOT_USED_SPANS,
   notUsedHeading,
   notUsedNote,
+  notUsedNotYet,
   NotUsedSpan,
   notUsedWithin,
 } from "@bitwarden/common/vault/keykeeper/last-used";
@@ -123,8 +124,9 @@ export class KeykeeperNotUsedReportComponent extends CipherReportComponent imple
     const result = notUsedWithin(this.loaded, this.days, today, this.span);
     this.heading =
       result.window == null ? null : notUsedHeading(result.window, this.t, this.locale);
-    this.note = notUsedNote(result, this.t);
-    this.cantTell = result.window == null;
+    this.note = notUsedNote(result, this.t, this.locale);
+    // Nothing counted yet, or counting's first week: no list, and no "Good news".
+    this.cantTell = notUsedNotYet(result.window);
     this.lastUsed = new Map(
       result.items.map(({ item, day }): [string, string] => [
         item.id,

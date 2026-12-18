@@ -3633,6 +3633,49 @@ describe("AutofillOverlayContentService", () => {
       );
     });
 
+    it("offers the current password of a change-password form whose next label says new password", async () => {
+      document.body.innerHTML = `
+      <form id="change">
+        <input type="password" id="current" />
+        <input type="password" id="new" />
+        <input type="password" id="confirm" />
+      </form>
+      `;
+      await setUp(
+        {
+          current: field("current", "Current password", {
+            form: "change",
+            elementNumber: 0,
+            type: "password",
+            autoCompleteType: "current-password",
+            // The label after it, as the page's scan reads the text beside a field.
+            "label-right": "New password",
+          }),
+          new: field("new", "New password", {
+            form: "change",
+            elementNumber: 1,
+            type: "password",
+            autoCompleteType: "new-password",
+          }),
+          confirm: field("confirm", "Confirm new password", {
+            form: "change",
+            elementNumber: 2,
+            type: "password",
+            autoCompleteType: "new-password",
+          }),
+        },
+        ["change"],
+      );
+
+      type(element("current"), "nutmeg-old-1");
+      type(element("new"), "nutmeg-new-2");
+      type(element("confirm"), "nutmeg-new-2");
+
+      expect(autofillOverlayContentService["getFormFieldData"]()).toEqual(
+        expect.objectContaining({ password: "nutmeg-old-1", newPassword: "nutmeg-new-2" }),
+      );
+    });
+
     describe("Enter on a page with no form", () => {
       beforeEach(async () => {
         document.body.innerHTML = `

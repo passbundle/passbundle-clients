@@ -588,3 +588,51 @@ describe("EventService assisted password change events", () => {
     );
   });
 });
+
+// Keykeeper: the browser extensions on an organization's computers (DESIGN.md,
+// "Browser extension management").
+describe("EventService browser extension events", () => {
+  let sut: EventService;
+  const i18n = mock<I18nService>();
+  i18n.t.mockImplementation(
+    (id: string, p1?: string, p2?: string) => `${id}:${p1 ?? ""}|${p2 ?? ""}`,
+  );
+
+  beforeEach(() => {
+    const policyService = mock<PolicyService>();
+    policyService.policies$.mockReturnValue(of([]));
+    const accountService = mock<AccountService>();
+    (accountService as any).activeAccount$ = of({ id: "user-id" });
+    const configService = mock<ConfigService>();
+    configService.getFeatureFlag.mockResolvedValue(false);
+    sut = new EventService(i18n, policyService, accountService, configService);
+  });
+
+  it("says the organization turned the inventory on or off", async () => {
+    const said = async (type: EventType) =>
+      (await sut.getEventInfo({ type } as EventResponse)).humanReadableMessage;
+    expect(await said(EventType.Keykeeper_ExtensionInventoryOn)).toBe(
+      "keykeeperExtensionInventoryOnEvent:|",
+    );
+    expect(await said(EventType.Keykeeper_ExtensionInventoryOff)).toBe(
+      "keykeeperExtensionInventoryOffEvent:|",
+    );
+  });
+
+  it("names the member and says the computer, the extension, and its flags, escaped", async () => {
+    const flagged = {
+      type: EventType.Keykeeper_ExtensionFlagged,
+      organizationId: "org",
+      organizationUserId: "member-1234-5678",
+      keykeeperDetail:
+        "<b>LastPass</b> 4.150.0 (hdokiejnpimakedhajhdlcegeplioahd) in Chrome on DESKTOP-7Q2: another password manager",
+    } as EventResponse;
+    const info = await sut.getEventInfo(flagged);
+    expect(info.humanReadableMessage).toBe(
+      "keykeeperExtensionFlaggedEvent:member-1|<b>LastPass</b> 4.150.0 (hdokiejnpimakedhajhdlcegeplioahd) in Chrome on DESKTOP-7Q2: another password manager",
+    );
+    expect(info.message).toContain("viewEvents=member-1234-5678");
+    expect(info.message).toContain("&lt;b&gt;LastPass&lt;/b&gt;");
+    expect(info.message).not.toContain("<b>LastPass</b>");
+  });
+});

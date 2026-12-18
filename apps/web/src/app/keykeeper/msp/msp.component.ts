@@ -41,6 +41,11 @@ import {
 import { HeaderModule } from "../../layouts/header/header.module";
 import { SharedModule } from "../../shared";
 import { KeykeeperEventStreamingComponent } from "../event-streaming/event-streaming.component";
+import {
+  getMspExtensionInventory,
+  MspExtensionClient,
+  mspExtensionsLine,
+} from "../extensions/extension-inventory";
 import { KeykeeperBreachCheckSetting } from "../health/breach-check-setting.service";
 import { KeykeeperExposureChecks } from "../health/exposure-checks.service";
 import { KeykeeperJoinSealer } from "../joining/join-sealer.service";
@@ -299,6 +304,14 @@ const CLIENT_FEATURES = {
                   <th bitCell title="Passwords with a strength of 2 or less out of 4">Weak</th>
                   <th bitCell title="Passwords used by more than one login">Reused</th>
                   <th bitCell [title]="exposedTitle">Exposed</th>
+                  @if (extensionInventory() != null) {
+                    <th
+                      bitCell
+                      title="Computers reporting their browser extensions, flagged extensions, and computers with another password manager"
+                    >
+                      Browser extensions
+                    </th>
+                  }
                   <th bitCell><span class="tw-sr-only">Actions</span></th>
                 </tr>
               </ng-container>
@@ -410,6 +423,22 @@ const CLIENT_FEATURES = {
                         "
                       />
                     </td>
+                    <!-- Keykeeper: the browser extensions on its people's computers, for staff
+                      who manage it, opening its own page in its admin console (DESIGN.md,
+                      "Browser extension management"). -->
+                    @if (extensionInventory(); as inventory) {
+                      <td bitCell data-testid="msp-client-extensions">
+                        @if (mspExtensionsLine(inventory.get(client.id)); as line) {
+                          <a
+                            bitLink
+                            class="tw-whitespace-nowrap"
+                            [routerLink]="extensionsLink(client)"
+                            [attr.aria-label]="'Browser extensions in ' + client.name + ': ' + line"
+                            >{{ line }}</a
+                          >
+                        }
+                      </td>
+                    }
                     <td bitCell>
                       <!-- Keykeeper: a client's actions, one to a line so each stays whole and
                         they line up from row to row. Each says what it does in a tooltip, and
@@ -1182,6 +1211,13 @@ export class KeykeeperMspComponent implements OnInit {
   /** The client whose members' own passwords are showing. */
   protected readonly ownHealthFor = signal<MspClient | null>(null);
   protected readonly ownHealthLine = ownHealthLine;
+  /**
+   * Keykeeper: the browser extensions on the computers of the clients the
+   * person manages, by client id (DESIGN.md, "Browser extension
+   * management"); null from a server without it.
+   */
+  protected readonly extensionInventory = signal<Map<string, MspExtensionClient> | null>(null);
+  protected readonly mspExtensionsLine = mspExtensionsLine;
   private readonly apiService = inject(ApiService);
   protected readonly exposedTitle =
     "Passwords found in known data breaches. Only the first 5 characters of each password's SHA-1 hash leave this browser.";
@@ -1355,6 +1391,7 @@ export class KeykeeperMspComponent implements OnInit {
     this.expiring.set(null);
     this.exposedCheck.set(null);
     this.ownHealth.set(null);
+    this.extensionInventory.set(null);
     this.events.set([]);
     this.phrases.set(new Map());
     this.templates.set(null);
@@ -1779,6 +1816,7 @@ export class KeykeeperMspComponent implements OnInit {
     this.trusted.set(msp.role === "admin" ? await this.mspApi.trustedClientIds(mspId, msp) : null);
     void this.computeHealth(msp);
     void this.loadOwnHealth(mspId);
+    void this.loadExtensionInventory(mspId);
     await this.loadPolicies(mspId);
     await this.loadTemplates(mspId);
     const events = await this.mspApi.listEvents(mspId);
@@ -1793,6 +1831,20 @@ export class KeykeeperMspComponent implements OnInit {
     } catch {
       this.ownHealth.set(null);
     }
+  }
+
+  /** Keykeeper: the browser extensions per client; nothing of it shows if it can't be read. */
+  private async loadExtensionInventory(mspId: string) {
+    try {
+      this.extensionInventory.set(await getMspExtensionInventory(this.apiService, mspId));
+    } catch {
+      this.extensionInventory.set(null);
+    }
+  }
+
+  /** The client's own Browser extensions page, in its admin console. */
+  protected extensionsLink(client: MspClient): string[] {
+    return ["/organizations", client.id, "reporting", "reports", "browser-extensions-report"];
   }
 
   protected toggleOwnHealth(client: MspClient) {

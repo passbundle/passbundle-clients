@@ -732,6 +732,25 @@ export class EventService {
       case EventType.Keykeeper_MemberHealthOff:
         msg = humanReadableMsg = this.i18nService.t("keykeeperMemberHealthOffEvent");
         break;
+      // Keykeeper: the browser extension inventory (DESIGN.md, "Browser extension management").
+      case EventType.Keykeeper_ExtensionInventoryOn:
+        msg = humanReadableMsg = this.i18nService.t("keykeeperExtensionInventoryOnEvent");
+        break;
+      case EventType.Keykeeper_ExtensionInventoryOff:
+        msg = humanReadableMsg = this.i18nService.t("keykeeperExtensionInventoryOffEvent");
+        break;
+      case EventType.Keykeeper_ExtensionFlagged:
+        msg = this.i18nService.t(
+          "keykeeperExtensionFlaggedEvent",
+          this.formatOrgUserId(ev, options),
+          this.escapeHtml(ev.keykeeperDetail ?? ""),
+        );
+        humanReadableMsg = this.i18nService.t(
+          "keykeeperExtensionFlaggedEvent",
+          this.getShortId(ev.organizationUserId),
+          ev.keykeeperDetail ?? "",
+        );
+        break;
       case EventType.Keykeeper_SsoSettingsChanged:
         msg = this.i18nService.t(
           "keykeeperSsoSettingsChanged",

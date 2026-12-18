@@ -96,6 +96,11 @@ export class ReportsHomeComponent {
       ...(isAdmin
         ? [{ ...reports[ReportType.KeykeeperMemberHealth], variant: ReportVariant.Enabled }]
         : []),
+      // Keykeeper: the browser extensions on its people's computers, for owners
+      // and admins (DESIGN.md, "Browser extension management").
+      ...(isAdmin
+        ? [{ ...reports[ReportType.KeykeeperExtensionInventory], variant: ReportVariant.Enabled }]
+        : []),
     ];
 
     const passkeyReportEnabled = await firstValueFrom(

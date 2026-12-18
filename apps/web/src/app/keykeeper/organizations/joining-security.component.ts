@@ -10,6 +10,7 @@ import { KeykeeperOrgJoiningComponent } from "../joining/org-joining.component";
 
 import { KeykeeperAdminTwoStepComponent } from "./admin-two-step.component";
 import { KeykeeperBrowserAutofillSettingComponent } from "./browser-autofill-setting.component";
+import { KeykeeperExtensionInventorySettingComponent } from "./extension-inventory-setting.component";
 import { KeykeeperMemberHealthSettingComponent } from "./member-health-setting.component";
 import { KeykeeperOrgInstallComponent } from "./org-install.component";
 import { KeykeeperPasskeyAskAgainSettingComponent } from "./passkey-ask-again-setting.component";
@@ -20,7 +21,7 @@ import { KeykeeperScriptAccessComponent } from "./script-access.component";
  * Keykeeper: an organization's "Joining and security" page, under Settings,
  * for its owners and admins: a family's invite link, two-step login for
  * admins, how people join, the install command, script access, assisted password change, Members' own
- * passwords, the browsers' card and address autofill, and asking again before a
+ * passwords, the browser extensions on members' computers, the browsers' card and address autofill, and asking again before a
  * passkey sign-in. Organization info,
  * where these were, is upstream's owners-only page, and it loads an
  * owners-only endpoint, so a company's own IT admin couldn't reach them
@@ -39,6 +40,7 @@ import { KeykeeperScriptAccessComponent } from "./script-access.component";
     HeaderModule,
     KeykeeperAdminTwoStepComponent,
     KeykeeperBrowserAutofillSettingComponent,
+    KeykeeperExtensionInventorySettingComponent,
     KeykeeperFamilyLinkComponent,
     KeykeeperMemberHealthSettingComponent,
     KeykeeperOrgJoiningComponent,
@@ -61,6 +63,7 @@ import { KeykeeperScriptAccessComponent } from "./script-access.component";
           <app-keykeeper-script-access [organizationId]="id" />
           <app-keykeeper-password-change-setting [organizationId]="id" />
           <app-keykeeper-member-health-setting [organizationId]="id" />
+          <app-keykeeper-extension-inventory-setting [organizationId]="id" />
           <app-keykeeper-browser-autofill-setting [organizationId]="id" />
           <app-keykeeper-passkey-ask-again-setting [organizationId]="id" />
         </div>

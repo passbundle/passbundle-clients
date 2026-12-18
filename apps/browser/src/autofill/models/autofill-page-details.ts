@@ -21,4 +21,11 @@ export default class AutofillPageDetails {
   fields!: AutofillField[];
   /** Non-null asserted. */
   collectedTimestamp!: number;
+  /**
+   * Keykeeper: the field the cursor is in, when the page has the focus, and
+   * the field last right-clicked, by their `opid`. A login filled from a
+   * one-time code box fills only its code there (keykeeper/code-field-fill.ts).
+   */
+  keykeeperFocusedOpid?: string;
+  keykeeperRightClickedOpid?: string;
 }

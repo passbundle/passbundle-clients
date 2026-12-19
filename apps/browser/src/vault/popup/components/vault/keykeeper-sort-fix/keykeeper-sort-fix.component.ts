@@ -74,7 +74,7 @@ export class KeykeeperSortFixComponent {
   private readonly i18nService = inject(I18nService);
   private readonly router = inject(Router);
   /** The person's accounts side by side; none where the page has no way to tell (a test's page). */
-  private accounts: KeykeeperWorkPersonalAccounts | null = this.accountsHere();
+  private readonly accounts: KeykeeperWorkPersonalAccounts | null = this.accountsHere();
 
   constructor() {
     effect(() => {

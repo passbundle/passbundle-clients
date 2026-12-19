@@ -104,17 +104,17 @@ export class KeykeeperOwnFolderLineComponent {
   }
 
   /** Counts what the line was asked to show, so a slower answer for an earlier folder is dropped. */
-  private asked = 0;
+  private readonly asked = { times: 0 };
 
   async show(folder: FolderForLine | undefined) {
-    const asked = ++this.asked;
+    const asked = ++this.asked.times;
     let text: string | null = null;
     try {
       text = await this.notices.ownFolderSentence(folder);
     } catch {
       text = null;
     }
-    if (asked === this.asked) {
+    if (asked === this.asked.times) {
       this.line.set(text);
     }
   }

@@ -1,13 +1,12 @@
 import { Theme } from "@bitwarden/common/platform/enums";
 
-import type { KeykeeperSaveExtras } from "../../keykeeper/work-personal-types";
-
 import { NotificationCipherData } from "../../../autofill/content/components/cipher/types";
 import {
   FolderView,
   OrgView,
   CollectionView,
 } from "../../../autofill/content/components/common-types";
+import type { KeykeeperSaveExtras } from "../../keykeeper/work-personal-types";
 
 const NotificationTypes = {
   /** represents scenarios handling saving new ciphers after form submit */

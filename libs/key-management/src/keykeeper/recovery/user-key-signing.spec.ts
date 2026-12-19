@@ -1,8 +1,10 @@
 // Keykeeper: the user key's signing key against docs/vectors/recovery-code-v1.json
 // (its copy beside this file): both accounts' keys from their user keys and
 // ids, the values' hash, every signed challenge made again byte for byte
-// (RFC 6979) and checked, every signature that mustn't check, and the forms
-// of public key the server takes.
+// (RFC 6979) and checked, every signature that mustn't check, the forms of
+// public key the server takes, and a biometric reset's signature, which the
+// apps make and the server checks, over the same values' hash.
+import { concat, eachThenZero } from "./bytes";
 import * as vectors from "./recovery-code-v1.vectors.json";
 import {
   NEW_MASTER_PASSWORD_LABEL,
@@ -318,5 +320,51 @@ describe("the forms of public key the server takes", () => {
     );
     expect(await biometricPublicKeyFrom(ben.publicKey)).toBeNull();
     expect(await signingPublicKeyFrom(vectors.biometric.publicKey)).toBeNull();
+  });
+});
+
+describe("a biometric reset's signature (the apps make it, the server checks it)", () => {
+  const { biometric } = vectors;
+  type Signed = { userId: string; deviceId: string; challenge: string; hash: string };
+
+  /** The label, the account's id, and the device's identifier, each followed by a zero byte, then the challenge and the values' hash. */
+  const messageOf = (signed: Signed) =>
+    concat(
+      eachThenZero([vectors.derivation.biometricLabel, signed.userId, signed.deviceId]),
+      fromB64(signed.challenge),
+      hex(signed.hash),
+    );
+
+  /** ECDSA P-256 with SHA-256, r then s, under the vectors' biometric key, by WebCrypto. */
+  async function checks(signed: Signed, signature: string): Promise<boolean> {
+    const point = await biometricPublicKeyFrom(biometric.publicKey);
+    if (point == null) {
+      throw new Error("The biometric key is one the server takes.");
+    }
+    const ecdsa = { name: "ECDSA", namedCurve: "P-256" };
+    const subtle = globalThis.crypto.subtle;
+    const key = await subtle.importKey("raw", point, ecdsa, false, ["verify"]);
+    return subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      fromB64(signature),
+      messageOf(signed),
+    );
+  }
+
+  it("checks over its label, account, device, challenge, and values", async () => {
+    expect(toHex(messageOf(biometric))).toBe(biometric.message);
+    expect(await checks(biometric, biometric.signature)).toBe(true);
+  });
+
+  it.each(biometric.refusals)("mustn't check $name", async (refusal) => {
+    expect(await checks(refusal, refusal.signature)).toBe(false);
+  });
+
+  it("is over a message the signing key never signs: the labels differ", () => {
+    expect(vectors.derivation.biometricLabel).not.toBe(USER_KEY_PROOF_LABEL);
+    for (const challenge of vectors.challenges) {
+      expect(challenge.message.startsWith(toHex(eachThenZero([USER_KEY_PROOF_LABEL])))).toBe(true);
+    }
   });
 });

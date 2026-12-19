@@ -3,10 +3,12 @@
 // code's words from fixed random bytes, every typed form read back or refused
 // where the vectors say, each step from the words to what the server keeps,
 // the wraps made and opened (and refused with another key), the server's
-// forms, and the device's own check of a new code. The signing key's vectors
-// are user-key-signing.spec.ts's.
+// forms, the device's own check of a new code, and the hash the server keeps
+// of a two-step recovery code. The signing key's vectors are
+// user-key-signing.spec.ts's.
 import { EFFLongWordList } from "@bitwarden/common/platform/misc/wordlist";
 
+import { concat, eachThenZero, sha256 } from "./bytes";
 import {
   RECOVERY_CODE_LIMIT,
   RECOVERY_CODE_SALT,
@@ -217,6 +219,26 @@ describe("a typed recovery code", () => {
   it.each(vectors.twoStep.refused)("doesn't take a two-step code with $name for one", (code) => {
     expect(isTwoStepRecoveryCode(code.typed)).toBe(false);
     expect(readRecoveryCode(code.typed)).not.toEqual({ refusedAt: "two-step code" });
+  });
+});
+
+describe("the hash the server keeps of a two-step recovery code", () => {
+  /** `h1.` and the SHA-256 of the label, a zero byte, and the code without its separators, in lowercase. */
+  const stored = async (canonical: string) =>
+    `h1.${toB64(
+      await sha256(concat(eachThenZero([vectors.derivation.twoStepLabel]), utf8(canonical))),
+    )}`;
+  const canonicalOf = (typed: string) => typed.replace(/[ \t\n\r-]/g, "").toLowerCase();
+
+  it.each(vectors.twoStep.codes)("$name", async (code) => {
+    expect(canonicalOf(code.typed)).toBe(code.canonical);
+    expect(await stored(code.canonical)).toBe(code.stored);
+  });
+
+  it("is another for another code", async () => {
+    const { other, codes } = vectors.twoStep;
+    expect(await stored(canonicalOf(other.typed))).toBe(other.stored);
+    expect(other.stored).not.toBe(codes[0].stored);
   });
 });
 

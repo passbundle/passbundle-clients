@@ -369,9 +369,12 @@ export class VaultItemDialogComponent implements OnInit, OnDestroy {
   }
 
   protected get submitButtonText$(): Observable<string> {
-    return this.userHasPremium$.pipe(
-      map((hasPremium) =>
-        this.isCipherArchived && !hasPremium
+    // Keykeeper: whether they can archive, which saving an archived item
+    // follows (cipher-form.component.ts), not whether they have Premium:
+    // Archive is free on every plan, so saving keeps an item archived.
+    return this.userCanArchive$.pipe(
+      map((canArchive) =>
+        this.isCipherArchived && !canArchive
           ? this.i18nService.t("unArchiveAndSave")
           : this.i18nService.t("save"),
       ),

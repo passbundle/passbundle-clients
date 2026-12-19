@@ -2009,6 +2009,18 @@
       }
     }
   },
+  "keykeeperPlanInvoiceEndedDay": {
+    "message": "1 day the plan had ended, not billed"
+  },
+  "keykeeperPlanInvoiceEndedDays": {
+    "message": "$DAYS$ days the plan had ended, not billed",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "10"
+      }
+    }
+  },
   "keykeeperPlanInvoiceSent": {
     "message": "Invoiced"
   },
@@ -2717,7 +2729,13 @@
     }
   },
   "keykeeperMspLinkCodesThen": {
-    "message": "Its owner then confirms one of your admins there, after comparing fingerprint phrases. That admin uses Confirm client on its row, and the rest of your staff get in as in any client, without its owner comparing each one. From the day it joins, it's billed to your pool and counted in your seats, like any client. You can have it pay directly instead, on its row under Clients."
+    "message": "Its owner then confirms one of your admins there, after comparing fingerprint phrases. That admin uses Confirm client on its row, and the rest of your staff get in as in any client, without its owner comparing each one."
+  },
+  "keykeeperMspLinkCodesPool": {
+    "message": "From the day it joins, it's billed to your pool and counted in your seats, like any client. You can have it pay directly instead, on its row under Clients."
+  },
+  "keykeeperMspLinkCodesSeats": {
+    "message": "It's counted in your seats, like any client."
   },
   "keykeeperAlreadyInOrganization": {
     "message": "$NAME$ is already in $ORGANIZATION$.",

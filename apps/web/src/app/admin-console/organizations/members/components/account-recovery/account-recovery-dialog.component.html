@@ -9,8 +9,10 @@
       </bit-form-control>
 
       @if (form.value.resetMasterPassword) {
+        <!-- Keykeeper: whose master password it is, for the master password rules. -->
         <auth-input-password
           [flow]="inputPasswordFlow"
+          [keykeeperAccount]="{ email: dialogData.email, name: dialogData.name }"
           [masterPasswordPolicyOptions]="masterPasswordPolicyOptions$ | async"
         ></auth-input-password>
       }

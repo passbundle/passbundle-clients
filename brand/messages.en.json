@@ -2988,6 +2988,45 @@
   "keykeeperMspOwnCleared": {
     "message": "No client is your own company now"
   },
+  "keykeeperMasterPasswordNotText": {
+    "message": "This password has a character that can't be used. Type it again."
+  },
+  "keykeeperMasterPasswordUnassigned": {
+    "message": "This password has a character PassBundle doesn't know yet. Use another."
+  },
+  "keykeeperMasterPasswordShort": {
+    "message": "Use at least 15 characters."
+  },
+  "keykeeperMasterPasswordLong": {
+    "message": "That's longer than 256 characters."
+  },
+  "keykeeperMasterPasswordEmail": {
+    "message": "Leave your email address out of it."
+  },
+  "keykeeperMasterPasswordWord": {
+    "message": "Leave the word PassBundle out of it."
+  },
+  "keykeeperMasterPasswordGuessable": {
+    "message": "That's too easy to guess. Try a longer sentence that only you would write."
+  },
+  "keykeeperMasterPasswordLeaked": {
+    "message": "That password is in a list of leaked passwords. Pick another."
+  },
+  "keykeeperMasterPasswordLeakedTitle": {
+    "message": "Leaked master password"
+  },
+  "keykeeperMasterPasswordLeakedLater": {
+    "message": "Your master password is in a list of leaked passwords. Change it."
+  },
+  "keykeeperMasterPasswordChangeIt": {
+    "message": "Change it"
+  },
+  "keykeeperMasterPasswordSuggest": {
+    "message": "Suggest one"
+  },
+  "keykeeperMasterPasswordGuide": {
+    "message": "Long beats complicated. Write a sentence or phrase only you would think of, at least 15 characters. Spaces are fine. We can't reset it, so make it one you'll remember."
+  },
   "keykeeperMspBillingWhoPays": {
     "message": "Who pays for $CLIENT$",
     "placeholders": {

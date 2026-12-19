@@ -1,7 +1,7 @@
 // FIXME: Update this file to be type safe and remove this and next line
 // @ts-strict-ignore
 import { CommonModule } from "@angular/common";
-import { Component, OnDestroy, OnInit, signal } from "@angular/core";
+import { Component, inject, OnDestroy, OnInit, signal } from "@angular/core";
 import { ActivatedRoute, Params, Router, RouterModule } from "@angular/router";
 import { Subject, firstValueFrom } from "rxjs";
 
@@ -21,6 +21,7 @@ import {
   OpenOrgInviteUnsealError,
 } from "@bitwarden/common/auth/organization-invite";
 import { HttpStatusCode } from "@bitwarden/common/enums";
+import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
@@ -157,6 +158,10 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   } | null>(null);
 
   masterPasswordPolicyOptions: MasterPasswordPolicyOptions | null = null;
+
+  // Keykeeper: where a master password the breach check couldn't reach is
+  // marked, to be asked about again at the next unlock.
+  private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
 
   constructor(
     private activatedRoute: ActivatedRoute,
@@ -436,6 +441,13 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       }
 
       const authenticationResult = await this.loginStrategyService.logIn(credentials);
+
+      // Keykeeper: the breach check couldn't be made as the password was set,
+      // so this device asks again at its next unlock, which starts with this
+      // sign-in (LoginSuccessHandlerService).
+      if (passwordInputResult.keykeeperBreachUnchecked && authenticationResult?.userId != null) {
+        await this.keykeeperRecheck?.markUnchecked(authenticationResult.userId);
+      }
 
       // 2FA is reachable on a freshly-created account when the joining org enables email 2FA
       // at account creation via policy (direct-invite path). The deep-link persistence above

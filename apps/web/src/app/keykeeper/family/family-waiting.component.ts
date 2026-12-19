@@ -16,7 +16,6 @@ import { OrganizationUserService, PendingMember } from "@bitwarden/admin-console
 import { Organization } from "@bitwarden/common/admin-console/models/domain/organization";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import {
   ButtonModule,
   CalloutModule,
@@ -24,8 +23,6 @@ import {
   ToastService,
   TypographyModule,
 } from "@bitwarden/components";
-// eslint-disable-next-line no-restricted-imports
-import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 
 import { KeykeeperMspApiService } from "../msp/msp-api.service";
 import { KeykeeperMspWorkService } from "../msp/msp-work.service";
@@ -116,7 +113,6 @@ export class KeykeeperFamilyWaitingComponent implements OnInit {
   private readonly api = inject(KeykeeperMspApiService);
   private readonly work = inject(KeykeeperMspWorkService);
   private readonly organizationUserService = inject(OrganizationUserService);
-  private readonly fingerprints = inject(LegacyCompatKeyService);
   private readonly toastService = inject(ToastService);
   private readonly i18nService = inject(I18nService);
   private readonly destroyRef = inject(DestroyRef);
@@ -143,7 +139,10 @@ export class KeykeeperFamilyWaitingComponent implements OnInit {
     for (const p of here) {
       waiting.push({
         p,
-        phrase: await staffPhrase(this.fingerprints, { userId: p.userId, publicKey: p.publicKey }),
+        phrase: await staffPhrase({
+          userId: p.userId,
+          keykeeperKemPublicKey: p.keykeeperKemPublicKey,
+        }),
       });
     }
     this.waiting.set(waiting);
@@ -158,11 +157,10 @@ export class KeykeeperFamilyWaitingComponent implements OnInit {
     this.busy.set(true);
     try {
       await firstValueFrom(
-        this.organizationUserService.confirmUser(
-          org,
-          w.p.memberId,
-          Utils.fromB64ToArray(w.p.publicKey),
-        ),
+        this.organizationUserService.confirmUser(org, w.p.memberId, {
+          userId: w.p.userId,
+          keykeeperKemPublicKey: w.p.keykeeperKemPublicKey,
+        }),
       );
       this.toastService.showToast({
         variant: "success",

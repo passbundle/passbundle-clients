@@ -34,6 +34,7 @@ import { KeykeeperMspApiService } from "./msp-api.service";
         </p>
         <p bitTypography="body2" data-testid="msp-link-codes-then">
           {{ "keykeeperMspLinkCodesThen" | i18n }}
+          {{ billingWords() | i18n }}
         </p>
         <form class="tw-flex tw-items-end tw-gap-2" (submit)="make($event)">
           <bit-form-field disableMargin class="tw-grow">
@@ -127,6 +128,17 @@ export class KeykeeperMspLinkCodesComponent {
 
   /** The MSP's clients that joined with a code, and where each stands. */
   protected readonly joined = computed(() => this.msp().clients.filter((c) => c.joinedWithCode));
+  /**
+   * Who pays for an organization that joins: the pool, unless the MSP has it
+   * pay directly, where plans are enforced, which the server says with
+   * `clientOwnerRequired`; elsewhere nobody is billed, and it's only counted
+   * in the seats (DESIGN.md, "Who pays for a client").
+   */
+  protected readonly billingWords = computed(() =>
+    this.msp().clientOwnerRequired === true
+      ? "keykeeperMspLinkCodesPool"
+      : "keykeeperMspLinkCodesSeats",
+  );
 
   constructor(
     private readonly mspApi: KeykeeperMspApiService,

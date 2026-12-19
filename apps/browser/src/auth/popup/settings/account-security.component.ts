@@ -559,16 +559,19 @@ export class AccountSecurityComponent implements OnInit, OnDestroy {
 
   async openAcctFingerprintDialog() {
     const activeUserId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
-    const publicKey = await firstValueFrom(this.keyService.userPublicKey$(activeUserId));
-    if (publicKey == null) {
+    // Keykeeper: the phrase of the account's quantum-safe key, 8 words, the
+    // one the web vault and the MSP console show (DESIGN.md, "Quantum-safe
+    // encryption"), made from the key this device makes from its own seed.
+    const hybridKey = await firstValueFrom(this.keyService.hybridKeyPair$(activeUserId));
+    if (hybridKey == null) {
       this.logService.error(
-        "[AccountSecurityComponent] No public key available for the user: " +
+        "[AccountSecurityComponent] No quantum-safe key available for the user: " +
           activeUserId +
           " fingerprint can't be displayed.",
       );
       return;
     }
-    const fingerprint = await this.legacyCompatKeyService.getFingerprint(activeUserId, publicKey);
+    const fingerprint = await hybridKey.fingerprintPhrase(activeUserId);
 
     const dialogRef = FingerprintDialogComponent.open(this.dialogService, {
       fingerprint,

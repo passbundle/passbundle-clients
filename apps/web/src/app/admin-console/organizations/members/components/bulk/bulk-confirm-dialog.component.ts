@@ -91,6 +91,11 @@ export class BulkConfirmDialogComponent extends BaseBulkConfirmComponent {
   protected readonly getCryptoKey = async (): Promise<SymmetricCryptoKey> =>
     await firstValueFrom(this.organizationKey$);
 
+  // Keykeeper: every wrap names this organization (base-bulk-confirm.component.ts).
+  protected override keykeeperOrganizationId(): string {
+    return this.organization.id;
+  }
+
   protected readonly getPublicKeys = async (): Promise<
     ListResponse<OrganizationUserBulkPublicKeyResponse | ProviderUserBulkPublicKeyResponse>
   > => {

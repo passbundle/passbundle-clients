@@ -1,3 +1,5 @@
+import { KeykeeperCodeOutcome } from "@bitwarden/common/auth/keykeeper/signup-code";
+
 import { PasswordInputResult } from "../../input-password/password-input-result";
 
 export abstract class RegistrationFinishService {
@@ -13,7 +15,9 @@ export abstract class RegistrationFinishService {
    * @param providerInviteToken The optional provider invite token.
    * @param providerUserId The optional provider user id which is required to validate the provider invite token.
    * @param salesAssistedToken The optional sales-assisted trial token. Only present in sales-assisted scenarios.
-   * @returns a promise which resolves upon a successful account creation.
+   * @param keykeeperCode Keykeeper: the optional invite or referral code given at sign-up.
+   * @returns a promise which resolves upon a successful account creation. Keykeeper: with what
+   * the server said about the code, where one was sent and the server said.
    */
   abstract finishRegistration(
     email: string,
@@ -25,5 +29,6 @@ export abstract class RegistrationFinishService {
     providerInviteToken?: string,
     providerUserId?: string,
     salesAssistedToken?: string,
-  ): Promise<void>;
+    keykeeperCode?: string,
+  ): Promise<KeykeeperCodeOutcome | undefined>;
 }

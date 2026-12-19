@@ -12,6 +12,8 @@ import { KEYKEEPER_PLAN_DISK, StateProvider, UserKeyDefinition } from "@bitwarde
 
 import { UserId } from "../../types/guid";
 
+import { KeykeeperPerk, KeykeeperPriceLock, perksFrom } from "./plan-perks";
+
 export type KeykeeperPlanName = "free" | "premium" | "families" | "business" | "msp";
 
 /** What a plan is at the moment the server answered. */
@@ -22,6 +24,13 @@ export type KeykeeperPlanNotEnforced = { enforced: false };
 
 export type KeykeeperPlanEnforced = {
   enforced: true;
+  /**
+   * A perk, such as Premium free for life, and a price lock, for whoever
+   * manages the plan (plan-perks.ts). Left out where there's none, and for
+   * everyone else.
+   */
+  perk?: KeykeeperPerk;
+  priceLock?: KeykeeperPriceLock;
   /** "free" for a person with no plan; null for an organization or an MSP with none. */
   plan: KeykeeperPlanName | null;
   /** Null when there's no plan. */
@@ -116,6 +125,7 @@ export function keykeeperPlanFrom(value: unknown): KeykeeperPlan {
   const v = value as Record<string, unknown>;
   return {
     enforced: true,
+    ...perksFrom(v),
     plan: oneOf(NAMES, v.plan),
     state: oneOf(STATES, v.state),
     freeUntil: dateOrNull(v.freeUntil),

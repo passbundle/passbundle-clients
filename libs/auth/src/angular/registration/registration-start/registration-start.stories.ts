@@ -6,6 +6,7 @@ import { RouterTestingModule } from "@angular/router/testing";
 import { Meta, StoryObj, applicationConfig, moduleMetadata } from "@storybook/angular";
 import { of, BehaviorSubject } from "rxjs";
 
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { ClientType } from "@bitwarden/common/enums";
@@ -165,6 +166,13 @@ const decorators = (options: {
           useValue: {
             isUserRegistrationDisabled$: of(false),
           } as Partial<DefaultServerSettingsService>,
+        },
+        // Keykeeper: the sign-up code's check answers as for a referral code.
+        {
+          provide: ApiService,
+          useValue: {
+            send: () => Promise.resolve({ kind: "referral", code: "ABCD2345" }),
+          } as Partial<ApiService>,
         },
       ],
     }),

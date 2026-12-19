@@ -30,6 +30,7 @@ import { ToastService } from "@bitwarden/components";
 import { SharedModule } from "../../shared";
 
 import { planInvoices, providerPageAddress } from "./plan-api";
+import { KeykeeperPlanPerkComponent } from "./plan-perk.component";
 
 /**
  * Keykeeper: one plan, on the Plan page (DESIGN.md, "Plans and billing",
@@ -44,7 +45,7 @@ import { planInvoices, providerPageAddress } from "./plan-api";
 @Component({
   selector: "app-keykeeper-plan-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SharedModule, KeykeeperPricingLinkComponent],
+  imports: [SharedModule, KeykeeperPricingLinkComponent, KeykeeperPlanPerkComponent],
   template: `
     @let w = words();
     <section
@@ -64,6 +65,8 @@ import { planInvoices, providerPageAddress } from "./plan-api";
           {{ w.coveredBy }}
         </p>
       }
+      <!-- Keykeeper: its perk and price lock, for whoever manages it (DESIGN.md, "Perks, referral codes and the price lock"). -->
+      <app-keykeeper-plan-perk [plan]="plan()" [whose]="whose()" />
       @if (w.gives.length > 0) {
         <h3 bitTypography="h5" class="tw-mt-6 tw-mb-2">{{ "keykeeperPlanIncludes" | i18n }}</h3>
         <ul class="tw-ps-5 tw-mb-0" data-testid="keykeeper-plan-gives">

@@ -11,6 +11,7 @@ import { HeaderModule } from "../../layouts/header/header.module";
 import { SharedModule } from "../../shared";
 
 import { KeykeeperPlanViewComponent } from "./plan-view.component";
+import { KeykeeperReferralCodeComponent } from "./referral-code.component";
 
 /**
  * Keykeeper: an organization's Plan page, in the admin console where
@@ -22,13 +23,18 @@ import { KeykeeperPlanViewComponent } from "./plan-view.component";
 @Component({
   selector: "app-keykeeper-organization-plan",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SharedModule, HeaderModule, KeykeeperPlanViewComponent],
+  imports: [SharedModule, HeaderModule, KeykeeperPlanViewComponent, KeykeeperReferralCodeComponent],
   template: `
     <app-header></app-header>
     <bit-container>
       @if (organization(); as org) {
         @if (org.keykeeperPlan.enforced ? org.keykeeperPlan : null; as plan) {
           <app-keykeeper-plan-view
+            [plan]="plan"
+            [whose]="{ kind: 'organization', id: org.id, name: org.name }"
+          />
+          <!-- Keykeeper: its referral code, for whoever manages its plan (DESIGN.md, "Referral codes"). -->
+          <app-keykeeper-referral-code
             [plan]="plan"
             [whose]="{ kind: 'organization', id: org.id, name: org.name }"
           />

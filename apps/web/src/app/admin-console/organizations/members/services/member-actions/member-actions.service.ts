@@ -40,8 +40,11 @@ import {
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { OrganizationId } from "@bitwarden/common/types/guid";
 import { DialogService } from "@bitwarden/components";
-// eslint-disable-next-line no-restricted-imports
-import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
+import {
+  hybridFingerprintPhrase,
+  hybridPublicKeyFromBase64,
+  KeykeeperNoHybridKeyError,
+} from "@bitwarden/key-management";
 import {
   OrganizationId as SdkOrganizationId,
   OrganizationUserBulkResponse as SdkOrganizationUserBulkResponse,
@@ -74,7 +77,6 @@ export class MemberActionsService {
   private organizationMetadataService = inject(OrganizationMetadataServiceAbstraction);
   private apiService = inject(ApiService);
   private dialogService = inject(DialogService);
-  private legacyCompatKeyService = inject(LegacyCompatKeyService);
   private logService = inject(LogService);
   private orgManagementPrefs = inject(OrganizationManagementPreferencesService);
   private userNamePipe = inject(UserNamePipe);
@@ -230,8 +232,12 @@ export class MemberActionsService {
   ): Promise<MemberActionResult> {
     this.startProcessing();
     try {
+      // Keykeeper: `publicKey` is their quantum-safe key (getPublicKeyForConfirm).
       await firstValueFrom(
-        this.organizationUserService.confirmUser(organization, user.id, publicKey),
+        this.organizationUserService.confirmUser(organization, user.id, {
+          userId: user.userId,
+          keykeeperKemPublicKey: Utils.fromBufferToB64(publicKey),
+        }),
       );
       return { success: true };
     } catch (error) {
@@ -450,14 +456,17 @@ export class MemberActionsService {
         this.orgManagementPrefs.autoConfirmFingerPrints.state$,
       );
 
+      // Keykeeper: the quantum-safe key the organization's key is wrapped to,
+      // and its 8-word phrase (DESIGN.md, "Quantum-safe encryption"); someone
+      // without one isn't confirmed.
       const publicKeyResponse = await this.apiService.getUserPublicKey(user.userId);
-      const publicKey = Utils.fromB64ToArray(publicKeyResponse.publicKey);
+      if (publicKeyResponse.keykeeperKemPublicKey == null) {
+        throw new KeykeeperNoHybridKeyError();
+      }
+      const publicKey = hybridPublicKeyFromBase64(publicKeyResponse.keykeeperKemPublicKey);
 
       if (autoConfirmFingerPrint == null || !autoConfirmFingerPrint) {
-        const fingerprint = await this.legacyCompatKeyService.getFingerprint(
-          user.userId,
-          publicKey,
-        );
+        const fingerprint = await hybridFingerprintPhrase(user.userId, publicKey);
         this.logService.info(`User's fingerprint: ${fingerprint.join("-")}`);
 
         const confirmed = UserConfirmComponent.open(this.dialogService, {

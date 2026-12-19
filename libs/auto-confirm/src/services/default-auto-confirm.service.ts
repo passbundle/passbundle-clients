@@ -25,7 +25,6 @@ import { Organization } from "@bitwarden/common/admin-console/models/domain/orga
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { OrganizationId } from "@bitwarden/common/types/guid";
 import { StateProvider } from "@bitwarden/state";
 import { UserId } from "@bitwarden/user-core";
@@ -138,12 +137,16 @@ export class DefaultAutomaticUserConfirmationService implements AutomaticUserCon
       return;
     }
 
+    // Keykeeper: wrapped to the member's quantum-safe key (DESIGN.md,
+    // "Quantum-safe encryption").
     const publicKeyResponse = await this.apiService.getUserPublicKey(confirmedUserId);
-    const publicKey = Utils.fromB64ToArray(publicKeyResponse.publicKey);
 
     await firstValueFrom(
       this.organizationUserService
-        .buildConfirmRequest(org, publicKey)
+        .buildConfirmRequest(org, {
+          userId: confirmedUserId,
+          keykeeperKemPublicKey: publicKeyResponse.keykeeperKemPublicKey,
+        })
         .pipe(
           switchMap((request) =>
             this.organizationUserApiService.postOrganizationUserAutoConfirm(
@@ -177,17 +180,22 @@ export class DefaultAutomaticUserConfirmationService implements AutomaticUserCon
         pendingUserIds,
         userId,
       );
-    const publicKeyMap = new Map(bulkPublicKeyResponse.data.map((entry) => [entry.id, entry.key]));
+    // Keykeeper: each member's account id and quantum-safe key.
+    const publicKeyMap = new Map(
+      bulkPublicKeyResponse.data.map((entry) => [
+        entry.id,
+        { userId: entry.userId, keykeeperKemPublicKey: entry.keykeeperKemPublicKey },
+      ]),
+    );
 
     const confirmEntriesOrNull = await Promise.all(
       pendingResponse.data.map(async (pendingUser) => {
-        const publicKeyB64 = publicKeyMap.get(pendingUser.id);
-        if (publicKeyB64 == null) {
+        const member = publicKeyMap.get(pendingUser.id);
+        if (member?.keykeeperKemPublicKey == null) {
           return null;
         }
-        const publicKey = Utils.fromB64ToArray(publicKeyB64);
         const confirmRequest = await firstValueFrom(
-          this.organizationUserService.buildConfirmRequest(org, publicKey),
+          this.organizationUserService.buildConfirmRequest(org, member),
         );
         if (confirmRequest.key == null) {
           return null;

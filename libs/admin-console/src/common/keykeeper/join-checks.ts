@@ -106,7 +106,15 @@ export class KeykeeperJoinChecks {
     if (await this.seals.checkInviteSeal(p.inviteSeal, joinKey, p.organizationId, p.email, now)) {
       return true;
     }
-    if (p.joinProof == null || p.enrollmentSecret == null || joining.domains.length === 0) {
+    // Keykeeper: a version 2 proof binds the quantum-safe key the
+    // organization's key is about to be wrapped to; without one, nothing vouches.
+    if (
+      p.joinProof == null ||
+      p.enrollmentSecret == null ||
+      joining.domains.length === 0 ||
+      p.keykeeperKemPublicKey == null ||
+      p.keykeeperKemPublicKey === ""
+    ) {
       return false;
     }
     const secret = await this.encryptService.decryptString(
@@ -118,7 +126,7 @@ export class KeykeeperJoinChecks {
       secret,
       p.organizationId,
       p.userId,
-      fromB64(p.publicKey),
+      fromB64(p.keykeeperKemPublicKey),
     );
   }
 

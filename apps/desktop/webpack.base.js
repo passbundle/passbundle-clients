@@ -10,6 +10,9 @@ const TerserPlugin = require("terser-webpack-plugin");
 const TsconfigPathsPlugin = require("tsconfig-paths-webpack-plugin");
 const { EnvironmentPlugin, DefinePlugin } = require("webpack");
 const configurator = require(path.resolve(__dirname, "config/config"));
+const { nobleResolvePlugin } = require(
+  path.resolve(__dirname, "../../libs/shared/keykeeper-noble-resolve"),
+);
 
 module.exports.getEnv = function getEnv() {
   const NODE_ENV = process.env.NODE_ENV == null ? "development" : process.env.NODE_ENV;
@@ -367,6 +370,10 @@ module.exports.buildConfig = function buildConfig(params) {
       plugins: [new TsconfigPathsPlugin({ configFile: params.renderer.tsConfig })],
     },
     plugins: [
+      // Keykeeper: noble's own requests for @noble/hashes and @noble/curves
+      // are resolved as Node resolves them, so noble gets the @noble/hashes 2
+      // it needs and not the top-level 1.x (libs/shared/keykeeper-noble-resolve.js).
+      nobleResolvePlugin(webpack),
       new AngularWebpackPlugin({
         tsconfig: params.renderer.tsConfig,
         entryModule: params.renderer.entryModule,

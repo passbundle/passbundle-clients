@@ -23,7 +23,7 @@ describe("KeykeeperMspLinkCodesComponent, what an MSP admin reads about bringing
 
   afterEach(() => TestBed.resetTestingModule());
 
-  it("says its owner confirms one of your admins after comparing phrases, and the rest of your staff get in without that", async () => {
+  async function render(plansEnforced: boolean | undefined) {
     mspApi = mock<KeykeeperMspApiService>();
     mspApi.linkCodes.mockResolvedValue([]);
     await TestBed.configureTestingModule({
@@ -43,15 +43,36 @@ describe("KeykeeperMspLinkCodesComponent, what an MSP admin reads about bringing
       role: "admin",
       clients: [],
       staff: [],
+      ...(plansEnforced === undefined ? {} : { clientOwnerRequired: plansEnforced }),
     } as unknown as MspDetails);
     fixture.detectChanges();
     await fixture.whenStable();
-
     const page = fixture.nativeElement as HTMLElement;
     const then = page.querySelector('[data-testid="msp-link-codes-then"]')!;
-    expect(then.textContent!.replace(/\s+/g, " ").trim()).toBe(
-      "Its owner then confirms one of your admins there, after comparing fingerprint phrases. That admin uses Confirm client on its row, and the rest of your staff get in as in any client, without its owner comparing each one. From the day it joins, it's billed to your pool and counted in your seats, like any client. You can have it pay directly instead, on its row under Clients.",
-    );
+    return { page, then: then.textContent!.replace(/\s+/g, " ").trim() };
+  }
+
+  const CONFIRMS =
+    "Its owner then confirms one of your admins there, after comparing fingerprint phrases. That admin uses Confirm client on its row, and the rest of your staff get in as in any client, without its owner comparing each one.";
+
+  it("says its owner confirms one of your admins after comparing phrases, and the rest of your staff get in without that", async () => {
+    const { page, then } = await render(true);
+    expect(then.startsWith(CONFIRMS)).toBe(true);
     expect(page.textContent).not.toContain("Your staff then wait for its owner to confirm them");
+  });
+
+  it("says, where plans are enforced, that the pool pays for it from the day it joins, unless it pays directly", async () => {
+    const { then } = await render(true);
+    expect(then).toBe(
+      `${CONFIRMS} From the day it joins, it's billed to your pool and counted in your seats, like any client. You can have it pay directly instead, on its row under Clients.`,
+    );
+  });
+
+  it("says nothing of billing where plans aren't enforced, or the server doesn't say", async () => {
+    for (const plansEnforced of [false, undefined]) {
+      const { then } = await render(plansEnforced);
+      expect(then).toBe(`${CONFIRMS} It's counted in your seats, like any client.`);
+      TestBed.resetTestingModule();
+    }
   });
 });

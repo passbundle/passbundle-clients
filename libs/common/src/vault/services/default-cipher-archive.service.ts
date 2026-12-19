@@ -1,4 +1,4 @@
-import { combineLatest, filter, firstValueFrom, map, Observable, shareReplay } from "rxjs";
+import { filter, firstValueFrom, map, Observable, of, shareReplay } from "rxjs";
 
 import { ApiService } from "../../abstractions/api.service";
 import { BillingAccountProfileStateService } from "../../billing/abstractions";
@@ -37,13 +37,12 @@ export class DefaultCipherArchiveService implements CipherArchiveService {
   }
 
   /**
-   * User can archive items if:
-   * User has premium from any source (personal or organization)
+   * Keykeeper: anyone can archive items, on every plan (DESIGN.md, "Plans and
+   * billing", decision 1). Upstream keeps Archive for Premium; the server
+   * checks no plan for it.
    */
   userCanArchive$(userId: UserId): Observable<boolean> {
-    return this.billingAccountProfileStateService
-      .hasPremiumFromAnySource$(userId)
-      .pipe(shareReplay({ refCount: true, bufferSize: 1 }));
+    return of(true);
   }
 
   /** Returns true when the user has premium from any means. */
@@ -53,12 +52,12 @@ export class DefaultCipherArchiveService implements CipherArchiveService {
       .pipe(shareReplay({ refCount: true, bufferSize: 1 }));
   }
 
-  /** Returns true when the user has previously archived ciphers but lost their premium membership. */
+  /**
+   * Keykeeper: never. Upstream says Archive ended with Premium; here Archive is
+   * free, so there's nothing to say when a plan ends.
+   */
   showSubscriptionEndedMessaging$(userId: UserId): Observable<boolean> {
-    return combineLatest([this.archivedCiphers$(userId), this.userHasPremium$(userId)]).pipe(
-      map(([archivedCiphers, hasPremium]) => archivedCiphers.length > 0 && !hasPremium),
-      shareReplay({ refCount: true, bufferSize: 1 }),
-    );
+    return of(false);
   }
 
   async archiveWithServer(ids: CipherId | CipherId[], userId: UserId): Promise<CipherData> {

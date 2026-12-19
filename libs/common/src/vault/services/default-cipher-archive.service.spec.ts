@@ -83,24 +83,24 @@ describe("DefaultCipherArchiveService", () => {
     });
   });
 
+  // Keykeeper: Archive is free on every plan (DESIGN.md, "Plans and billing",
+  // decision 1), so whether someone has Premium doesn't decide it.
   describe("userCanArchive$", () => {
-    it("should return true when user has premium", async () => {
+    it("is true with Premium", async () => {
       mockBillingAccountProfileStateService.hasPremiumFromAnySource$.mockReturnValue(of(true));
 
       const result = await firstValueFrom(service.userCanArchive$(userId));
 
       expect(result).toBe(true);
-      expect(mockBillingAccountProfileStateService.hasPremiumFromAnySource$).toHaveBeenCalledWith(
-        userId,
-      );
     });
 
-    it("should return false when user does not have premium", async () => {
+    it("is true without Premium", async () => {
       mockBillingAccountProfileStateService.hasPremiumFromAnySource$.mockReturnValue(of(false));
 
       const result = await firstValueFrom(service.userCanArchive$(userId));
 
-      expect(result).toBe(false);
+      expect(result).toBe(true);
+      expect(mockBillingAccountProfileStateService.hasPremiumFromAnySource$).not.toHaveBeenCalled();
     });
   });
 
@@ -125,34 +125,28 @@ describe("DefaultCipherArchiveService", () => {
     });
   });
 
+  // Keykeeper: Archive doesn't end with Premium, so there's never a message
+  // about it ending.
   describe("showSubscriptionEndedMessaging$", () => {
-    it("returns true when user has archived ciphers but no premium", async () => {
-      const mockCiphers: CipherListView[] = [
-        {
-          id: "1",
-          archivedDate: "2024-01-15T10:30:00.000Z",
-          type: "identity",
-        } as unknown as CipherListView,
-      ];
+    const archived: CipherListView[] = [
+      {
+        id: "1",
+        archivedDate: "2024-01-15T10:30:00.000Z",
+        type: "identity",
+      } as unknown as CipherListView,
+    ];
 
-      mockCipherService.cipherListViews$.mockReturnValue(of(mockCiphers));
+    it("is false with archived items and no Premium", async () => {
+      mockCipherService.cipherListViews$.mockReturnValue(of(archived));
       mockBillingAccountProfileStateService.hasPremiumFromAnySource$.mockReturnValue(of(false));
 
       const result = await firstValueFrom(service.showSubscriptionEndedMessaging$(userId));
 
-      expect(result).toBe(true);
+      expect(result).toBe(false);
     });
 
-    it("returns false when user has archived ciphers and has premium", async () => {
-      const mockCiphers: CipherListView[] = [
-        {
-          id: "1",
-          archivedDate: "2024-01-15T10:30:00.000Z",
-          type: "identity",
-        } as unknown as CipherListView,
-      ];
-
-      mockCipherService.cipherListViews$.mockReturnValue(of(mockCiphers));
+    it("is false with archived items and Premium", async () => {
+      mockCipherService.cipherListViews$.mockReturnValue(of(archived));
       mockBillingAccountProfileStateService.hasPremiumFromAnySource$.mockReturnValue(of(true));
 
       const result = await firstValueFrom(service.showSubscriptionEndedMessaging$(userId));
@@ -160,7 +154,7 @@ describe("DefaultCipherArchiveService", () => {
       expect(result).toBe(false);
     });
 
-    it("returns false when user has no archived ciphers and no premium", async () => {
+    it("is false with no archived items and no Premium", async () => {
       mockCipherService.cipherListViews$.mockReturnValue(of([]));
       mockBillingAccountProfileStateService.hasPremiumFromAnySource$.mockReturnValue(of(false));
 

@@ -132,6 +132,9 @@ import { KeykeeperPlanPerkComponent } from "./plan-perk.component";
                       @if (row.freeDays) {
                         <span class="tw-text-muted"> ({{ row.freeDays }})</span>
                       }
+                      @if (row.endedDays) {
+                        <span class="tw-text-muted"> ({{ row.endedDays }})</span>
+                      }
                     </td>
                     <td bitCell>{{ row.prorated }}</td>
                     <td bitCell>{{ row.price }}</td>

@@ -15,6 +15,12 @@ export class RegisterFinishRequest {
    */
   declare keykeeperCode?: string;
 
+  // Keykeeper: the account's quantum-safe key pair, which the server requires
+  // to make an account (DESIGN.md, "Quantum-safe encryption"): the public key,
+  // and the private form as a type 2 string under the user key.
+  keykeeperKemPublicKey?: string;
+  keykeeperKemPrivateKey?: string;
+
   constructor(
     public email: string,
     public masterPasswordHint: string,

@@ -1,11 +1,14 @@
 // Keykeeper: `passbundle update`'s checks (self-update.ts), its unpacking
 // (self-update-archive.ts), and what the command does and says
 // (self-update-command.ts), against a stand-in for GitHub. Never a real
-// release. The manifests' checks are the meta repo's test vectors
-// (docs/vectors/cli-update-v1.json; this folder's copy is checked against it
-// in tier 1).
+// release. What a manifest says is checked against the meta repo's test
+// vectors (docs/vectors/cli-update-v1.json), and its signature against
+// docs/vectors/signed-releases-v2.json, whose fixed test keys sign the stand-in
+// releases here (this folder's copies are checked against them in tier 1).
+// The v1 vectors' Ed25519 signatures are no longer read: `update` reads only
+// manifest.json.csig.
 
-import { createHash, createPrivateKey, sign } from "crypto";
+import { createHash, createPrivateKey, PrivateKeyInput, sign, SignKeyObjectInput } from "crypto";
 import { gzipSync } from "zlib";
 
 import * as JSZip from "jszip";
@@ -14,37 +17,63 @@ import { MessageResponse } from "../models/response/message.response";
 
 import { CliBrand } from "./brand";
 import * as vectors from "./cli-update-v1.vectors.json";
+import { COMPOSITE_LABEL, mPrime, SIGNATURE_CONTEXTS } from "./release-signature";
 import {
   checkManifest,
   Getter,
   platformName,
   printable,
   releaseVersion,
-  SIGNED_PREFIX,
+  SIGNATURE_FILE,
   signatureChecks,
   UpdateRefusal,
 } from "./self-update";
 import { MAX_PROGRAM, programFromArchive } from "./self-update-archive";
 import { runSelfUpdate, SelfUpdateDeps } from "./self-update-command";
+import * as v2 from "./signed-releases-v2.vectors.json";
 
 const REPO = "passbundle/Passbundle";
-const KEY = vectors.key.public;
-const privateKey = (seed: string) =>
-  createPrivateKey({
+type TestKey = keyof typeof v2.keys;
+const KEY = v2.keys.test.publicKey;
+/**
+ * A manifest.json.csig with one of the v2 vectors' fixed test keys, made
+ * with Node's own crypto (ML-DSA-87 from its seed, which @types/node doesn't
+ * list yet).
+ */
+const signManifest = (manifest: string, key: string = "test") => {
+  const k = v2.keys[key as TestKey];
+  const mlDsa = createPrivateKey({
+    key: Buffer.from(k.mldsaSeed, "hex"),
+    format: "raw-seed",
+    asymmetricKeyType: "ml-dsa-87",
+  } as unknown as PrivateKeyInput);
+  const ecdsa = createPrivateKey({
     key: Buffer.concat([
-      Buffer.from("302e020100300506032b657004220420", "hex"),
-      Buffer.from(seed, "hex"),
+      Buffer.from("303e0201010430", "hex"),
+      Buffer.from(k.ecdsaPrivate, "hex"),
+      Buffer.from("a00706052b81040022", "hex"),
     ]),
     format: "der",
-    type: "pkcs8",
+    type: "sec1",
   });
-const signManifest = (manifest: string, seed = vectors.key.seed) =>
-  sign(null, Buffer.from(SIGNED_PREFIX + manifest, "utf8"), privateKey(seed)).toString("base64");
+  const m = mPrime(SIGNATURE_CONTEXTS.cli, Buffer.from(manifest, "utf8"));
+  return Buffer.concat([
+    sign(null, m, {
+      key: mlDsa,
+      context: Buffer.from(COMPOSITE_LABEL),
+    } as unknown as SignKeyObjectInput),
+    sign("sha384", m, { key: ecdsa, dsaEncoding: "der" }),
+  ]).toString("base64");
+};
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 describe("the CLI release manifest test vectors", () => {
-  it.each(vectors.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
-    const read = () => checkManifest(Buffer.from(c.manifest, "utf8"), c.signature, [KEY], c.expect);
+  // The cases about Ed25519 signatures are the v2 vectors' now (below).
+  const cases = vectors.cases.filter((c) => (c as { refused?: string }).refused !== "signature");
+
+  it.each(cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
+    const read = () =>
+      checkManifest(Buffer.from(c.manifest, "utf8"), signManifest(c.manifest), [KEY], c.expect);
     if ("file" in c && c.file != null) {
       expect(read().file).toEqual(c.file);
     } else {
@@ -60,24 +89,50 @@ describe("the CLI release manifest test vectors", () => {
   });
 
   it("checks with any pinned key, and never with none", () => {
-    const c = vectors.cases[0];
-    const manifest = Buffer.from(c.manifest, "utf8");
-    expect(signatureChecks(manifest, c.signature, [vectors.otherKey.public, KEY])).toBe(true);
-    expect(signatureChecks(manifest, c.signature, [vectors.otherKey.public])).toBe(false);
-    expect(signatureChecks(manifest, c.signature, [])).toBe(false);
-    expect(signatureChecks(manifest, c.signature, ["not a key"])).toBe(false);
+    const s = v2.signed.find((v) => v.use === "cli");
+    const manifest = Buffer.from(s.manifest, "utf8");
+    const other = v2.keys.other.publicKey;
+    expect(signatureChecks(manifest, s.signature, [other, KEY])).toBe(true);
+    expect(signatureChecks(manifest, s.signature, [other])).toBe(false);
+    expect(signatureChecks(manifest, s.signature, [])).toBe(false);
+    expect(signatureChecks(manifest, s.signature, ["not a key"])).toBe(false);
   });
 
-  it("takes only a signature of exactly 64 bytes, in plain base64", () => {
-    const c = vectors.cases[0];
-    const manifest = Buffer.from(c.manifest, "utf8");
-    const raw = Buffer.from(c.signature, "base64");
-    expect(signatureChecks(manifest, `\n${c.signature}\n`, [KEY])).toBe(true);
+  it("takes only both halves, in plain base64", () => {
+    const s = v2.signed.find((v) => v.use === "cli");
+    const manifest = Buffer.from(s.manifest, "utf8");
+    const raw = Buffer.from(s.signature, "base64");
+    expect(signatureChecks(manifest, `\n${s.signature}\n`, [KEY])).toBe(true);
     expect(signatureChecks(manifest, raw.toString("base64url"), [KEY])).toBe(false);
     expect(
       signatureChecks(manifest, Buffer.concat([raw, Buffer.from([0])]).toString("base64"), [KEY]),
     ).toBe(false);
-    expect(signatureChecks(manifest, raw.subarray(0, 63).toString("base64"), [KEY])).toBe(false);
+    expect(signatureChecks(manifest, raw.subarray(0, 4627).toString("base64"), [KEY])).toBe(false);
+    expect(signatureChecks(manifest, raw.subarray(4627).toString("base64"), [KEY])).toBe(false);
+  });
+
+  it("takes every signed v2 vector for the tool's releases, and refuses every change to one", () => {
+    for (const s of v2.signed) {
+      expect(signatureChecks(Buffer.from(s.manifest, "utf8"), s.signature, [KEY])).toBe(
+        s.use === "cli",
+      );
+    }
+    const refused = v2.refused.filter((r) => r.use === "cli");
+    expect(refused.length).toBeGreaterThanOrEqual(17);
+    for (const r of refused) {
+      const key = v2.keys[r.key as TestKey].publicKey;
+      expect(signatureChecks(Buffer.from(r.manifest, "utf8"), r.signature, [key])).toBe(false);
+    }
+  });
+
+  it("is signed by these tests with the vectors' key as the release workflow signs", () => {
+    const s = v2.signed.find((v) => v.use === "cli");
+    expect(signatureChecks(Buffer.from(s.manifest, "utf8"), signManifest(s.manifest), [KEY])).toBe(
+      true,
+    );
+    expect(
+      signatureChecks(Buffer.from(s.manifest, "utf8"), signManifest(s.manifest, "other"), [KEY]),
+    ).toBe(false);
   });
 });
 
@@ -321,7 +376,8 @@ class GitHub {
     version: string,
     archives: Record<string, Buffer>,
     options: {
-      seed?: string | null;
+      /** Which of the v2 vectors' keys signs it; null for none. */
+      key?: string | null;
       manifest?: (m: Record<string, unknown>) => Record<string, unknown>;
       listed?: (asset: Record<string, unknown>) => Record<string, unknown>;
       prerelease?: boolean;
@@ -368,8 +424,8 @@ class GitHub {
       );
     }
     serve("manifest.json", Buffer.from(manifestText));
-    if (options.seed !== null) {
-      serve("manifest.json.sig", Buffer.from(signManifest(manifestText, options.seed)));
+    if (options.key !== null) {
+      serve(SIGNATURE_FILE, Buffer.from(signManifest(manifestText, options.key ?? "test")));
     }
     this.releases.unshift({
       tag_name: tag,
@@ -477,17 +533,17 @@ describe("passbundle update", () => {
   });
 
   it("refuses an unsigned release, and says so", async () => {
-    github.publish("0.1.7", { "linux-x64": linux }, { seed: null });
+    github.publish("0.1.7", { "linux-x64": linux }, { key: null });
     const response = await runSelfUpdate(false, deps);
     expect(response.success).toBe(false);
     expect(response.message).toBe(
-      "No release newer than 0.1.5 checked out, so nothing was installed: cli-v0.1.7 is unsigned (it has no manifest.json.sig).",
+      "No release newer than 0.1.5 checked out, so nothing was installed: cli-v0.1.7 is unsigned (it has no manifest.json.csig).",
     );
     expect(replaced).toEqual([]);
   });
 
   it("refuses a release signed with another key", async () => {
-    github.publish("0.1.7", { "linux-x64": linux }, { seed: vectors.otherKey.seed });
+    github.publish("0.1.7", { "linux-x64": linux }, { key: "other" });
     const response = await runSelfUpdate(false, deps);
     expect(response.message).toContain("isn't signed with PassBundle's CLI release key");
     expect(replaced).toEqual([]);
@@ -546,7 +602,7 @@ describe("passbundle update", () => {
 
   it("offers a real release behind a made-up newer one", async () => {
     github.publish("0.1.7", { "linux-x64": linux });
-    github.publish("0.1.9", { "linux-x64": tarGz(release()) }, { seed: vectors.otherKey.seed });
+    github.publish("0.1.9", { "linux-x64": tarGz(release()) }, { key: "other" });
     const response = await runSelfUpdate(false, deps);
     expect(title(response)).toBe("Updated the PassBundle CLI from 0.1.5 to 0.1.7.");
     expect(replaced.map((r) => r.version)).toEqual(["0.1.7"]);

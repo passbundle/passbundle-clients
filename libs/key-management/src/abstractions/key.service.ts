@@ -14,6 +14,8 @@ import {
 // eslint-disable-next-line no-restricted-imports
 import { EncryptedString, EncString } from "@bitwarden/legacy-crypto";
 
+import { HybridKeyPair } from "../keykeeper/hybrid/hybrid";
+
 export class UserPrivateKeyDecryptionFailedError extends Error {
   constructor() {
     super("Failed to decrypt the user's private key.");
@@ -199,6 +201,24 @@ export abstract class KeyService {
    * @throws If an invalid user id is passed in.
    */
   abstract userPublicKey$(userId: UserId): Observable<Uint8Array | null>;
+
+  /**
+   * Keykeeper: the account's quantum-safe key pair (DESIGN.md, "Quantum-safe
+   * encryption", "Keys"), its private form opened with the user key. Emits null
+   * while the account is locked, or has no such pair.
+   */
+  abstract hybridKeyPair$(userId: UserId): Observable<HybridKeyPair | null>;
+
+  /**
+   * Keykeeper: keeps the account's quantum-safe public key and its private form
+   * (a type 2 string under the user key) as the server sends them, with the
+   * token and the profile. Both null clears them.
+   */
+  abstract setHybridKey(
+    publicKey: string | null,
+    privateKey: string | null,
+    userId: UserId,
+  ): Promise<void>;
 
   /**
    * Validates that a userkey is correct for a given user

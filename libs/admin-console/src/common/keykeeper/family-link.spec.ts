@@ -101,6 +101,8 @@ async function linkJoiner(
     userId,
     email,
     publicKey: publicKey(1),
+    // Keykeeper: the quantum-safe key the proof binds (a stand-in: it's only hashed).
+    keykeeperKemPublicKey: publicKey(1),
     autoConfirm: true,
     familyLink: {
       sealed: await links.seal(linkSettings, familyKey),
@@ -192,7 +194,7 @@ describe("Who an app lets in on its own with a family's link", () => {
   it("nobody whose key isn't the one the proof was made for, or with no proof", async () => {
     const { links } = setUp();
     const swapped = await linkJoiner(links, "ana@family.example", settings(), {
-      publicKey: publicKey(2),
+      keykeeperKemPublicKey: publicKey(2),
     });
     const noProof = await linkJoiner(links, "ben@family.example", settings());
     noProof.familyLink = { ...noProof.familyLink!, joinProof: null };

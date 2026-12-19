@@ -26,4 +26,9 @@ export class RotateUserAccountKeysRequest {
 
   // User vault data encrypted by the userkey
   accountData: AccountDataRequest;
+
+  // Keykeeper: the account's quantum-safe private form (the same seed) as a type
+  // 2 string under the new user key, which the server requires of an account
+  // that has one (DESIGN.md, "Quantum-safe encryption", "Keys").
+  keykeeperKemPrivateKey?: string;
 }

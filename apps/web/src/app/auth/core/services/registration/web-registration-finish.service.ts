@@ -17,7 +17,7 @@ import { ConfigService } from "@bitwarden/common/platform/abstractions/config/co
 import { asUuid, SdkService } from "@bitwarden/common/platform/abstractions/sdk/sdk.service";
 import { UserKey } from "@bitwarden/common/types/key";
 // eslint-disable-next-line no-restricted-imports
-import { EncString, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
+import { EncString, EncryptService, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 import {
   OrganizationId as SdkOrganizationId,
   UserMasterPasswordRegistrationRequest,
@@ -34,6 +34,7 @@ export class WebRegistrationFinishService
     protected configService: ConfigService,
     protected sdkService: SdkService,
     private organizationInviteService: OrganizationInviteService,
+    protected encryptService: EncryptService,
   ) {
     super(
       legacyCompatKeyService,
@@ -41,6 +42,7 @@ export class WebRegistrationFinishService
       masterPasswordService,
       configService,
       sdkService,
+      encryptService,
     );
   }
 

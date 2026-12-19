@@ -36,6 +36,11 @@ export class SetPasswordRequest {
   kdfMemory?: number;
   kdfParallelism?: number;
   orgIdentifier: string;
+  // Keykeeper: a new account's quantum-safe key pair, made where its keys are
+  // first made (DESIGN.md, "Quantum-safe encryption"): the public key, and the
+  // private form as a type 2 string under the user key.
+  keykeeperKemPublicKey?: string;
+  keykeeperKemPrivateKey?: string;
 
   constructor(
     masterPasswordHash: string,

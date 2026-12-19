@@ -9,6 +9,7 @@ const { TsconfigPathsPlugin } = require("tsconfig-paths-webpack-plugin");
 const configurator = require("./config/config");
 const manifest = require("./webpack/manifest");
 const AngularCheckPlugin = require("./webpack/angular-check");
+const { nobleResolvePlugin } = require("../../libs/shared/keykeeper-noble-resolve");
 
 module.exports.getEnv = function getEnv(params) {
   const ENV = params.env || (process.env.ENV = process.env.NODE_ENV);
@@ -147,6 +148,10 @@ module.exports.buildConfig = function buildConfig(params) {
       FLAGS: envConfig.flags,
       DEV_FLAGS: ENV === "development" ? envConfig.devFlags : {},
     }),
+    // Keykeeper: noble's own requests for @noble/hashes and @noble/curves are
+    // resolved as Node resolves them, so noble gets the @noble/hashes 2 it needs
+    // and not the top-level 1.x (libs/shared/keykeeper-noble-resolve.js).
+    nobleResolvePlugin(webpack),
     // The Chrome build ships without core-js's polyfills: modern Chrome provides them
     // natively, and core-js's IE-era Object.create shim is what the Chrome Web Store flags
     // as "obfuscated code". The Chrome manifest pins minimum_chrome_version to 134 (see

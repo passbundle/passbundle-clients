@@ -2,8 +2,10 @@
 // (DESIGN.md). Each one is an HMAC-SHA256 over its parts joined with a zero
 // byte, under a key the server never has: the organization's join key (made
 // from the organization key) for seals, and the install command's join secret
-// for join proofs. The join key and join proofs are version 1 (the meta
-// repo's docs/vectors/joins-v1.json); invitation and staff seals are version
+// for join proofs. The join key is version 1 (the meta repo's
+// docs/vectors/joins-v1.json); join proofs are version 2, which bind the
+// person's quantum-safe public key and are written `v2.` and the MAC in
+// base64url (docs/vectors/join-proofs-v2.json); invitation and staff seals are version
 // 2, which end and carry a nonce, and the client seal is new in the same
 // change (docs/vectors/joins-v2.json); joining seals are version 3, which say
 // where the setting comes from and when it was sealed
@@ -46,6 +48,13 @@ const copy = (bytes: Uint8Array) => new Uint8Array(bytes) as Uint8Array<ArrayBuf
 
 /** A join secret's form in the install command: 32 bytes, base64url. */
 export const JOIN_SECRET = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * A join proof, version 2: `v2.` and the MAC in base64url without padding. A
+ * proof in any other form (version 1's bare 44 characters included) is a proof
+ * that doesn't match.
+ */
+export const JOIN_PROOF = /^v2\.([A-Za-z0-9_-]{43})$/;
 
 /** How long an invitation's or a staff member's seal vouches for them. */
 export const SEAL_LIFETIME_SECONDS = 14 * 86_400;
@@ -157,30 +166,49 @@ export class KeykeeperJoinSeals {
     return toB64Url(new Uint8Array(await this.sha256(organizationPublicKey)));
   }
 
-  /** That a join knew the install command's secret, bound to the person's public key. */
+  /**
+   * That a join knew the install command's (or a family link's) secret, bound
+   * to the person's quantum-safe public key (all 1,668 bytes, as this device
+   * makes it from their own seed): version 2, `v2.` and the MAC in base64url.
+   */
   async joinProof(
     secret: string,
     organizationId: string,
     userId: string,
-    userPublicKey: Uint8Array,
+    hybridPublicKey: Uint8Array,
   ): Promise<string> {
-    return this.sign(
+    const mac = await this.mac(
       this.secretBytes(secret),
-      await this.proofParts(organizationId, userId, userPublicKey),
+      await this.proofParts(organizationId, userId, hybridPublicKey),
     );
+    return `v2.${toB64Url(mac)}`;
   }
 
+  /**
+   * Whether a join proof checks out against the quantum-safe public key this
+   * app is about to wrap the organization's key to (constant time). Only
+   * version 2's form is read; anything else doesn't match.
+   */
   async checkJoinProof(
     proof: string | null | undefined,
     secret: string,
     organizationId: string,
     userId: string,
-    userPublicKey: Uint8Array,
+    hybridPublicKey: Uint8Array,
   ): Promise<boolean> {
-    return this.verify(
-      this.secretBytes(secret),
-      await this.proofParts(organizationId, userId, userPublicKey),
-      proof,
+    const form = proof == null ? null : JOIN_PROOF.exec(proof);
+    if (form == null) {
+      return false;
+    }
+    const mac = fromB64(form[1]);
+    if (mac == null || mac.length !== 32 || toB64Url(mac) !== form[1]) {
+      return false;
+    }
+    return this.subtle.verify(
+      "HMAC",
+      await this.hmacKey(this.secretBytes(secret), "verify"),
+      mac,
+      await this.proofParts(organizationId, userId, hybridPublicKey),
     );
   }
 
@@ -325,12 +353,12 @@ export class KeykeeperJoinSeals {
     );
   }
 
-  private async proofParts(organizationId: string, userId: string, userPublicKey: Uint8Array) {
+  private async proofParts(organizationId: string, userId: string, hybridPublicKey: Uint8Array) {
     return joinParts([
-      "passbundle join v1",
+      "passbundle join v2",
       organizationId,
       userId,
-      new Uint8Array(await this.sha256(userPublicKey)),
+      new Uint8Array(await this.sha256(hybridPublicKey)),
     ]);
   }
 

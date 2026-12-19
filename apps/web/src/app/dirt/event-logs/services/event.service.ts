@@ -717,6 +717,15 @@ export class EventService {
       case EventType.Keykeeper_BrowserAutofillOffAndImport:
         msg = humanReadableMsg = this.i18nService.t("keykeeperBrowserAutofillOffAndImportEvent");
         break;
+      case EventType.Keykeeper_PasskeyAskAgainOff:
+        msg = humanReadableMsg = this.i18nService.t("keykeeperPasskeyAskAgainOffEvent");
+        break;
+      case EventType.Keykeeper_PasskeyAskAgainEverySite:
+        msg = humanReadableMsg = this.i18nService.t("keykeeperPasskeyAskAgainEverySiteEvent");
+        break;
+      case EventType.Keykeeper_PasskeyAskAgainChosenSites:
+        msg = humanReadableMsg = this.i18nService.t("keykeeperPasskeyAskAgainChosenSitesEvent");
+        break;
       case EventType.Keykeeper_MemberHealthOn:
         msg = humanReadableMsg = this.i18nService.t("keykeeperMemberHealthOn");
         break;

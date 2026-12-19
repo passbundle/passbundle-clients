@@ -30,7 +30,12 @@ import { asUuid } from "@bitwarden/common/platform/abstractions/sdk/sdk.service"
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { UserId } from "@bitwarden/common/types/guid";
 import { MasterKey, UserKey } from "@bitwarden/common/types/key";
-import { KdfConfigService, KeyService } from "@bitwarden/key-management";
+import {
+  KdfConfigService,
+  KeyService,
+  KeykeeperAccountHybridKeys,
+  newAccountHybridKeys,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   EncryptService,
@@ -112,6 +117,7 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
 
     let keyPair: [string, EncString] | null = null;
     let keysRequest: KeysRequest | null = null;
+    let hybridKeys: KeykeeperAccountHybridKeys | null = null;
 
     if (userType === SetInitialPasswordUserType.JIT_PROVISIONED_MP_ORG_USER) {
       /**
@@ -157,6 +163,15 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
       }
 
       keysRequest = new KeysRequest(keyPair[0], keyPair[1].encryptedString);
+
+      // Keykeeper: and the account's quantum-safe key pair, which the
+      // organization's key will be wrapped to (DESIGN.md, "Quantum-safe
+      // encryption"), its private form sealed under the user key.
+      hybridKeys = await newAccountHybridKeys(
+        async (form) =>
+          (await this.encryptService.encryptBytes(form, masterKeyEncryptedUserKey[0]))
+            .encryptedString as string,
+      );
     }
 
     // ============================================================
@@ -187,6 +202,10 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
       keysRequest,
       kdfConfig,
     );
+    if (hybridKeys != null) {
+      request.keykeeperKemPublicKey = hybridKeys.keykeeperKemPublicKey;
+      request.keykeeperKemPrivateKey = hybridKeys.keykeeperKemPrivateKey;
+    }
 
     await this.masterPasswordApiService.setPassword(request);
 

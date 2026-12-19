@@ -278,6 +278,18 @@ describe("MSP activity sentences", () => {
       "ana@northwind.test left the browsers' card and address autofill as they are in Acme Dental",
     ],
     [
+      { event: "client_passkey_ask_again_set", detail: "off" },
+      "ana@northwind.test stopped asking Acme Dental's people again before a passkey sign-in",
+    ],
+    [
+      { event: "client_passkey_ask_again_set", detail: "everySite" },
+      "ana@northwind.test had Acme Dental's people asked again before a passkey sign-in on every site",
+    ],
+    [
+      { event: "client_passkey_ask_again_set", detail: "chosenSites" },
+      "ana@northwind.test had Acme Dental's people asked again before a passkey sign-in on chosen sites",
+    ],
+    [
       { event: "client_member_health_set", detail: "off" },
       "ana@northwind.test turned off Members' own passwords in Acme Dental",
     ],
@@ -348,6 +360,15 @@ describe("MSP activity sentences", () => {
     );
     expect(describeEvent(event({ event: "own_company_cleared" }))).toBe(
       "ana@northwind.test stopped marking Acme Dental as the MSP's own company",
+    );
+  });
+
+  it("says who pays for a client", () => {
+    expect(describeEvent(event({ event: "client_billed_to_pool" }))).toBe(
+      "ana@northwind.test set Acme Dental to be billed to the MSP's pool",
+    );
+    expect(describeEvent(event({ event: "client_pays_directly" }))).toBe(
+      "ana@northwind.test set Acme Dental to pay for PassBundle directly",
     );
   });
 
@@ -460,6 +481,14 @@ describe("What the MSP did, as the client's own people read it", () => {
     [
       { event: "own_company_cleared" },
       "ana@northwind.test stopped marking your organization as Northwind IT's own company",
+    ],
+    [
+      { event: "client_billed_to_pool" },
+      "ana@northwind.test set your organization to be billed to Northwind IT's pool, so Northwind IT pays for it",
+    ],
+    [
+      { event: "client_pays_directly" },
+      "ana@northwind.test set your organization to pay for PassBundle directly, so its owners pay for it on its Plan page",
     ],
   ])("%j", (fields, sentence) => {
     expect(describeClientEvent(clientEvent(fields), "Northwind IT")).toBe(sentence);

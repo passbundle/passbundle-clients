@@ -1,6 +1,10 @@
 // eslint-disable-next-line no-restricted-imports
 import { EncString } from "@bitwarden/legacy-crypto";
 
+import {
+  OwnPasskeyAskAgain,
+  ownPasskeyAskAgainFrom,
+} from "../../admin-console/keykeeper/passkey-ask-again";
 import { ProfileOrganizationResponse } from "../../admin-console/models/response/profile-organization.response";
 import { ProfileProviderOrganizationResponse } from "../../admin-console/models/response/profile-provider-organization.response";
 import { ProfileProviderResponse } from "../../admin-console/models/response/profile-provider.response";
@@ -26,12 +30,18 @@ export class ProfileResponse extends BaseResponse {
   privateKey: string;
   // Cleanup: This should be non-optional after the server has been released for a while https://bitwarden.atlassian.net/browse/PM-21768
   accountKeys: PrivateKeysResponseModel | null = null;
+  // Keykeeper: the account's quantum-safe key pair, its private form a type 2
+  // string under the user key (DESIGN.md, "Quantum-safe encryption").
+  keykeeperKemPublicKey: string | null = null;
+  keykeeperKemPrivateKey: string | null = null;
   securityStamp: string;
   forcePasswordReset: boolean;
   usesKeyConnector: boolean;
   verifyDevices: boolean;
   /** Keykeeper: the person's own plan, for the Plan page and the plan banners. */
   keykeeperPlan: KeykeeperPlan;
+  /** Keykeeper: whether they ask again before a passkey sign-in, their chosen sites encrypted. */
+  keykeeperPasskeyAskAgain: OwnPasskeyAskAgain;
   /**
    * Sync data for confirmed organizations only
    */
@@ -66,12 +76,19 @@ export class ProfileResponse extends BaseResponse {
     this.avatarColor = this.getResponseProperty("AvatarColor");
     this.creationDate = this.getResponseProperty("CreationDate");
     this.privateKey = this.getResponseProperty("PrivateKey");
+    this.keykeeperKemPublicKey = this.getResponseProperty("KeykeeperKemPublicKey") ?? null;
+    this.keykeeperKemPrivateKey = this.getResponseProperty("KeykeeperKemPrivateKey") ?? null;
     this.securityStamp = this.getResponseProperty("SecurityStamp");
     this.forcePasswordReset = this.getResponseProperty("ForcePasswordReset") ?? false;
     this.usesKeyConnector = this.getResponseProperty("UsesKeyConnector") ?? false;
     this.verifyDevices = this.getResponseProperty("VerifyDevices") ?? true;
     // Keykeeper: a server that doesn't say doesn't enforce plans (DESIGN.md, "Plans and billing").
     this.keykeeperPlan = keykeeperPlanFrom(this.getResponseProperty("KeykeeperPlan"));
+    // Keykeeper: a server that doesn't say doesn't ask again (DESIGN.md, "Asking again before a
+    // passkey sign-in (D38)").
+    this.keykeeperPasskeyAskAgain = ownPasskeyAskAgainFrom(
+      this.getResponseProperty("KeykeeperPasskeyAskAgain"),
+    );
 
     const organizations = this.getResponseProperty("Organizations");
     if (organizations != null) {

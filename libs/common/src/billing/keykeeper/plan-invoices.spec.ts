@@ -12,6 +12,7 @@ const november: KeykeeperPlanInvoice = {
   month: "2026-11",
   seatDays: 311,
   freeDays: 0,
+  endedDays: 0,
   daysInMonth: 30,
   prorated: 10.37,
   priceCents: 150,
@@ -37,6 +38,8 @@ function plan(fields: Partial<KeykeeperPlanEnforced>): KeykeeperPlanEnforced {
     coveredBy: null,
     canManage: true,
     canPay: true,
+    ownersOnlyFrom: null,
+    sharedItemsOpen: true,
     ...fields,
   };
 }
@@ -65,6 +68,8 @@ describe("a plan's invoices", () => {
       { ownFreeSeatDays: 1.5 },
       { ownFreeSeats: "10.00" },
       { ownFreeSeats: -1 },
+      { endedDays: -1 },
+      { endedDays: 2.5 },
     ] as Record<string, unknown>[]) {
       expect(planInvoicesFrom({ invoices: [{ ...november, ...bad }] })).toEqual([]);
     }
@@ -97,6 +102,7 @@ describe("a plan's invoices", () => {
         month: "November 2026",
         seatDays: "311",
         freeDays: null,
+        endedDays: null,
         prorated: "10.37",
         price: "$1.50",
         amount: "$15.56",
@@ -107,6 +113,7 @@ describe("a plan's invoices", () => {
         month: "October 2026",
         seatDays: "120",
         freeDays: "9 of 31 days free",
+        endedDays: null,
         prorated: "3.87",
         price: "$1.50",
         amount: "$5.81",
@@ -136,6 +143,22 @@ describe("a plan's invoices", () => {
     const older: Partial<KeykeeperPlanInvoice> = { ...november };
     delete older.ownFreeSeatDays;
     delete older.ownFreeSeats;
+    expect(planInvoicesFrom({ invoices: [older] })).toEqual([november]);
+  });
+
+  it("say how many days weren't billed because the plan had ended, and none from an older server", () => {
+    const ended = { ...november, seatDays: 171, freeDays: 4, endedDays: 10, prorated: 5.7 };
+    expect(planInvoicesFrom({ invoices: [ended] })).toEqual([ended]);
+    expect(invoiceRows([ended], translate, "en-US")[0]).toMatchObject({
+      seatDays: "171",
+      freeDays: "4 of 30 days free",
+      endedDays: "10 days the plan had ended, not billed",
+    });
+    expect(invoiceRows([{ ...november, endedDays: 1 }], translate, "en-US")[0].endedDays).toBe(
+      "1 day the plan had ended, not billed",
+    );
+    const older: Partial<KeykeeperPlanInvoice> = { ...november };
+    delete older.endedDays;
     expect(planInvoicesFrom({ invoices: [older] })).toEqual([november]);
   });
 

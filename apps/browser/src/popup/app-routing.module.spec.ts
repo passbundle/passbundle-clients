@@ -39,3 +39,14 @@ describe("browser import routes", () => {
     expect(legacyRoutes[0].canActivate).toContain(importUpgradeRedirectGuard);
   });
 });
+
+// Keykeeper: no master password hint (DESIGN.md, "No master password hint (D64)").
+describe("browser password hint route", () => {
+  it("goes to sign-in", () => {
+    TestBed.configureTestingModule({ imports: [AppRoutingModule] });
+    const hint = findRoute(TestBed.inject(Router).config, "hint");
+    expect(hint).toHaveLength(1);
+    expect(hint[0].redirectTo).toBe("/login");
+    expect(hint[0].component).toBeUndefined();
+  });
+});

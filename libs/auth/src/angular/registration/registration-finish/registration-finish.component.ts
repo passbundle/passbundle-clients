@@ -159,13 +159,6 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
 
   masterPasswordPolicyOptions: MasterPasswordPolicyOptions | null = null;
 
-  /**
-   * Keykeeper: a personal sign-up, not one from an organization's or a
-   * provider's invitation: it gets the whole guide above the fields (DESIGN.md,
-   * "Master password rules (D47.3)"), and the rest get its first three
-   * sentences.
-   */
-  protected keykeeperPersonalSignUp = true;
   // Keykeeper: where a master password the breach check couldn't reach is
   // marked, to be asked about again at the next unlock.
   private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
@@ -204,7 +197,6 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     // email-verification vs. no-verification paths.
     const invitePresent = await this.initOrgInviteFlowIfPresent();
     const fromEmailLink = this.arrivedViaEmailVerificationLink(qParams);
-    this.keykeeperPersonalSignUp = !invitePresent && this.providerInviteToken == null;
 
     if (!invitePresent && fromEmailLink) {
       await this.initEmailVerificationFlow();

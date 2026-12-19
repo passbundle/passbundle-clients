@@ -187,13 +187,6 @@ export class InputPasswordComponent implements OnInit {
   @Input() secondaryButtonText?: Translation;
   protected secondaryButtonTextStr: string = "";
 
-  // Keykeeper: the guide above the fields (DESIGN.md, "Master password rules
-  // (D47.3)"): "signUp", all of it, on a personal sign-up; "elsewhere", its
-  // first three sentences; "none". Unset, it's "elsewhere", and "none" in the
-  // flows where someone sets another person's master password.
-  // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
-  // eslint-disable-next-line @angular-eslint/prefer-signals
-  @Input() keykeeperGuide?: "signUp" | "elsewhere" | "none";
   // Keykeeper: whose master password it is, for the rules, in the flows that
   // pass no `email` (a takeover, an admin's account recovery): their email and
   // name, where the dialog has them.
@@ -248,19 +241,14 @@ export class InputPasswordComponent implements OnInit {
     return this.i18nService.t("characterMinimum", Math.max(this.minPasswordLength, policyMinimum));
   }
 
-  /** Keykeeper: the guide's words above the fields, or null for none. */
+  /**
+   * Keykeeper: the guide's words above the fields (DESIGN.md, "Master password
+   * rules (D47.3)"), or null where someone sets another person's master password.
+   */
   protected get keykeeperGuideKey(): string | null {
-    const guide =
-      this.keykeeperGuide ??
-      (this.flow === InputPasswordFlow.ChangePasswordDelegation ? "none" : "elsewhere");
-    switch (guide) {
-      case "signUp":
-        return "keykeeperMasterPasswordGuideSignUp";
-      case "elsewhere":
-        return "keykeeperMasterPasswordGuide";
-      default:
-        return null;
-    }
+    return this.flow === InputPasswordFlow.ChangePasswordDelegation
+      ? null
+      : "keykeeperMasterPasswordGuide";
   }
 
   constructor(
@@ -354,6 +342,8 @@ export class InputPasswordComponent implements OnInit {
 
   private addFormFieldsIfNecessary() {
     if (this.flow !== InputPasswordFlow.ChangePasswordDelegation) {
+      // Keykeeper: the template has no field for the hint (DESIGN.md, "No
+      // master password hint (D64)"), so this stays empty.
       this.formGroup.addControl(
         "newPasswordHint",
         this.formBuilder.nonNullable.control("", [

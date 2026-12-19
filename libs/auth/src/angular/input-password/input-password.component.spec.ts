@@ -254,21 +254,19 @@ describe("InputPasswordComponent, with the master password rules", () => {
   });
 
   describe("the guide", () => {
-    it("is all of it on a personal sign-up", () => {
-      make(InputPasswordFlow.SetInitialPasswordAccountRegistration, (c) => {
-        c.email = EMAIL;
-        c.keykeeperGuide = "signUp";
-      });
-      expect(i18n.t(component["keykeeperGuideKey"]!)).toBe(
-        "Your master password is the one password we can't reset. Make it a sentence only you would write: at least 15 characters, used nowhere else, and not a quote or a song lyric. Spaces are fine. Next you'll choose what happens if you forget it.",
-      );
-    });
-
-    it("is its first three sentences elsewhere", () => {
-      make(InputPasswordFlow.ChangePassword, signedIn);
-      expect(i18n.t(component["keykeeperGuideKey"]!)).toBe(
-        "Your master password is the one password we can't reset. Make it a sentence only you would write: at least 15 characters, used nowhere else, and not a quote or a song lyric. Spaces are fine.",
-      );
+    it("is the same text at sign-up, for a first master password, and changing it", () => {
+      for (const flow of [
+        InputPasswordFlow.SetInitialPasswordAccountRegistration,
+        InputPasswordFlow.SetInitialPasswordAuthedUser,
+        InputPasswordFlow.ChangePassword,
+        InputPasswordFlow.ChangePasswordWithOptionalUserKeyRotation,
+      ]) {
+        TestBed.resetTestingModule();
+        make(flow, signedIn);
+        expect(i18n.t(component["keykeeperGuideKey"]!)).toBe(
+          "Long beats complicated. Write a sentence or phrase only you would think of, at least 15 characters. Spaces are fine. We can't reset it, so make it one you'll remember.",
+        );
+      }
     });
 
     it("isn't there when someone sets another person's master password", () => {

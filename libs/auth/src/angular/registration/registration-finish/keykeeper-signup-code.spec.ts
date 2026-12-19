@@ -30,6 +30,7 @@ import { AnonLayoutWrapperDataService, ToastService } from "@bitwarden/component
 import {
   DEFAULT_KDF_CONFIG,
   EncString,
+  EncryptService,
   LegacyCompatKeyService,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
@@ -84,6 +85,11 @@ describe("an invite or referral code at sign-up's last step", () => {
         ),
       );
       configService.getFeatureFlag.mockResolvedValue(false);
+      // Seals the account's quantum-safe private form, which every sign-up sends.
+      const encryptService = mock<EncryptService>();
+      encryptService.encryptBytes.mockResolvedValue({
+        encryptedString: "2.hybrid|private|form",
+      } as EncString);
 
       service = new DefaultRegistrationFinishService(
         legacyCompatKeyService,
@@ -91,6 +97,7 @@ describe("an invite or referral code at sign-up's last step", () => {
         masterPasswordService,
         configService,
         mock<SdkService>(),
+        encryptService,
       );
     });
 

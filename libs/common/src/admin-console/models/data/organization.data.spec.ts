@@ -108,6 +108,59 @@ describe("a membership that came from an MSP", () => {
   });
 });
 
+// Keykeeper: the organization's email domains and work sites, for the classifier on the device
+// (DESIGN.md, "Work and personal").
+describe("an organization's email domains and work sites", () => {
+  function fromProfile(answer: Record<string, unknown>) {
+    const data = new OrganizationData(new ProfileOrganizationResponse({ id: "org", ...answer }), {
+      isMember: true,
+      isProviderUser: false,
+    });
+    return new Organization(OrganizationData.fromJSON(JSON.parse(JSON.stringify(data))));
+  }
+
+  it("are kept as the server sends them", () => {
+    const org = fromProfile({
+      keykeeperEmailDomains: ["harbor-dental.example"],
+      keykeeperWorkSites: ["intuit.com", "dentalsupply.example"],
+    });
+    expect(org.keykeeperEmailDomains).toEqual(["harbor-dental.example"]);
+    expect(org.keykeeperWorkSites).toEqual(["intuit.com", "dentalsupply.example"]);
+  });
+
+  it("are none on a server that doesn't say, and nothing but text counts", () => {
+    expect(fromProfile({}).keykeeperEmailDomains).toEqual([]);
+    expect(fromProfile({}).keykeeperWorkSites).toEqual([]);
+    expect(fromProfile({ keykeeperWorkSites: "intuit.com" }).keykeeperWorkSites).toEqual([]);
+    expect(
+      fromProfile({ keykeeperWorkSites: ["intuit.com", 7, null, " "] }).keykeeperWorkSites,
+    ).toEqual(["intuit.com"]);
+  });
+});
+
+// Keykeeper: the MSP that manages the organization, for the sentence on what a work account's
+// contents are (DESIGN.md, "Saying plainly what's the company's").
+describe("an organization's MSP, by name", () => {
+  function fromProfile(answer: Record<string, unknown>) {
+    const data = new OrganizationData(new ProfileOrganizationResponse({ id: "org", ...answer }), {
+      isMember: true,
+      isProviderUser: false,
+    });
+    return new Organization(OrganizationData.fromJSON(JSON.parse(JSON.stringify(data))));
+  }
+
+  it("is kept as the server sends it", () => {
+    expect(fromProfile({ keykeeperMspName: "Northwind IT" }).keykeeperMspName).toBe("Northwind IT");
+  });
+
+  it("is none on a server that doesn't say, or for anything but a name", () => {
+    expect(fromProfile({}).keykeeperMspName).toBeNull();
+    expect(fromProfile({ keykeeperMspName: null }).keykeeperMspName).toBeNull();
+    expect(fromProfile({ keykeeperMspName: " " }).keykeeperMspName).toBeNull();
+    expect(fromProfile({ keykeeperMspName: 3 }).keykeeperMspName).toBeNull();
+  });
+});
+
 // Keykeeper: the organization's plan, for the Plan page and the plan banners (DESIGN.md, "Plans and billing").
 describe("an organization's plan", () => {
   function fromProfile(answer: Record<string, unknown>) {

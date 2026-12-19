@@ -28,6 +28,10 @@ import {
 
 import { CollectionService } from "@bitwarden/admin-console/common";
 import {
+  KeykeeperOwnFolderLineComponent,
+  KeykeeperWorkAccountNoticeComponent,
+} from "@bitwarden/angular/admin-console/keykeeper/work-account-notice.component";
+import {
   attachingOffSentence,
   KeykeeperPlanNoticeDialogComponent,
   KeykeeperPricingLinkComponent,
@@ -187,6 +191,8 @@ type EmptyStateMap = Record<EmptyStateType, EmptyStateItem>;
   selector: "app-vault",
   templateUrl: "vault.component.html",
   imports: [
+    KeykeeperOwnFolderLineComponent,
+    KeykeeperWorkAccountNoticeComponent,
     KeykeeperTwoStepNeededComponent,
     KeykeeperLegacyContactSuggestionComponent,
     KeykeeperTwoStepNudgeComponent,

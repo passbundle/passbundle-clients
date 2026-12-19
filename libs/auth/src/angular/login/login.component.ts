@@ -17,6 +17,7 @@ import { ActivatedRoute, Params, Router, RouterModule } from "@angular/router";
 import { firstValueFrom, Subject, take, takeUntil, skip, combineLatest, startWith } from "rxjs";
 
 import { KeykeeperVaultLocationComponent } from "@bitwarden/angular/auth/keykeeper/vault-location.component";
+import { KeykeeperWorkAccountInviteComponent } from "@bitwarden/angular/auth/keykeeper/work-account-invite.component";
 import { selfHostedAddressHost } from "@bitwarden/angular/auth/self-hosted-env-config-dialog";
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { LockIcon, VaultIcon, WaveIcon } from "@bitwarden/assets/svg";
@@ -87,6 +88,7 @@ export enum LoginUiState {
     ButtonModule,
     CheckboxModule,
     KeykeeperVaultLocationComponent,
+    KeykeeperWorkAccountInviteComponent,
     CommonModule,
     FormFieldModule,
     IconButtonModule,

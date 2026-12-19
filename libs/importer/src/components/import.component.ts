@@ -119,6 +119,16 @@ import { ImporterProviders } from "./importer-providers";
 import { ImportKeeperComponent, defaultKeeperImportMethod } from "./keeper";
 import { folderPlacer } from "./keykeeper/folder-places";
 import { chooseMspCustomer, mspImportSteps } from "./keykeeper/msp-import";
+import { KeykeeperSortedImport } from "./keykeeper/sorted-import";
+import {
+  decide,
+  outcomeLines,
+  pickItems,
+  splitImport,
+  unlockText,
+  weakAndReused,
+} from "./keykeeper/work-personal-import";
+import { reviewUnsure } from "./keykeeper/work-personal-review-dialog.component";
 import { ImportLastPassComponent } from "./lastpass";
 import { ImportOnePasswordComponent } from "./onepassword";
 
@@ -369,6 +379,15 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
   protected get importBlockedByPolicy(): boolean {
     return this._importBlockedByPolicy;
   }
+
+  /**
+   * Keykeeper: an import into the person's own folder in a work account sorts
+   * each login first (DESIGN.md, "Work and personal", "Imports sort before
+   * saving"), where this app can tell its accounts apart.
+   */
+  private readonly keykeeperSorter = inject(KeykeeperSortedImport, { optional: true });
+  /** Keykeeper: their personal account is signed in here but locked. */
+  protected keykeeperUnlockNotice: string | null = null;
 
   protected get showLastPassToggle(): boolean {
     return (
@@ -665,6 +684,111 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
         // Users can still change this to a different collection if desired
         this.formGroup.controls.targetSelector.setValue(defaultCollection);
       });
+
+    // Keykeeper: before Import, whether a personal account signed in here
+    // has to be unlocked to take the personal logins too.
+    void this.keykeeperNoticeUnlock();
+  }
+
+  private async keykeeperNoticeUnlock() {
+    if (this.isFromAC || this.keykeeperSorter == null) {
+      return;
+    }
+    try {
+      const target = await this.keykeeperSorter.target();
+      const account = target?.personalAccount;
+      this.keykeeperUnlockNotice =
+        account != null && !account.unlocked ? unlockText(account.email) : null;
+    } catch (e) {
+      this.logService.error(e);
+    }
+  }
+
+  /**
+   * Keykeeper: an import into the person's own folder, in a work account the
+   * policy binds, sorts each login before anything is saved: work ones stay
+   * in their own folder, personal ones go to their personal account when
+   * it's unlocked here (otherwise they're counted and stay in the file), and
+   * the unsure ones go on a short review first. Anything that isn't a login
+   * has nothing to sort by and goes where the import was going. False when
+   * this import doesn't sort (another destination, or this app can't).
+   */
+  private async keykeeperImportSorted(importer: Importer, contents: string): Promise<boolean> {
+    const destination = this.formGroup.controls.targetSelector.value;
+    if (
+      this.isFromAC ||
+      this.keykeeperSorter == null ||
+      !(destination instanceof CollectionView) ||
+      destination.type !== CollectionTypes.DefaultUserCollection ||
+      destination.defaultUserCollectionEmail != null
+    ) {
+      return false;
+    }
+    const sorter = this.keykeeperSorter;
+    const target = await sorter.target();
+    if (target == null || target.ownFolder?.id !== destination.id) {
+      return false;
+    }
+    try {
+      let parsed: ImportResult;
+      try {
+        parsed = await importer.parse(contents);
+      } catch (error) {
+        throw error instanceof SyntaxError
+          ? new Error(this.i18nService.t("importFormatError"))
+          : error;
+      }
+      if (!parsed.success) {
+        throw new Error(
+          Utils.isNullOrWhitespace(parsed.errorMessage)
+            ? this.i18nService.t("importFormatError")
+            : parsed.errorMessage,
+        );
+      }
+      const split = splitImport(parsed.ciphers, target.work, target.personal);
+      const choices = await reviewUnsure(this.dialogService, {
+        rows: split.review,
+        personalOffered: target.personal != null,
+      });
+      if (choices == null) {
+        return true;
+      }
+      const decided = decide(split, choices);
+      const toPersonal = target.personal != null;
+      const work = pickItems(parsed, decided.work);
+      const personal = toPersonal ? pickItems(parsed, decided.personal).ciphers : [];
+      await sorter.save(target, work, personal);
+      const health = weakAndReused([work.ciphers, personal], sorter.scorer());
+      const lines = outcomeLines({
+        organizationName: target.organization.name,
+        source: { file: true },
+        work: work.ciphers.length,
+        differs: 0,
+        personal: personal.length,
+        personalEmail: target.personalAccount?.email ?? null,
+        notImported: toPersonal ? 0 : decided.personal.length,
+        skipped: decided.skipped,
+        alreadyThere: 0,
+        empty: 0,
+        weak: health.weak,
+        reused: health.reused,
+      });
+      await this.dialogService.openSimpleDialog({
+        title: "Imported",
+        content: lines.join(" "),
+        type: "success",
+        acceptButtonText: "Done",
+        cancelButtonText: null,
+      });
+      await this.syncService.fullSync(true);
+      this.onSuccessfulImport.emit(this._organizationId);
+    } catch (e) {
+      this.dialogService.open<unknown, Error>(ImportErrorDialogComponent, {
+        data: e,
+      });
+      this.logService.error(e);
+    }
+    return true;
   }
 
   submit = async () => {
@@ -754,6 +878,12 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
         this.organization?.name ?? "this organization",
       ))
     ) {
+      return;
+    }
+
+    // Keykeeper: into the person's own folder in a work account, each login
+    // is sorted first (DESIGN.md, "Work and personal").
+    if (await this.keykeeperImportSorted(importer, importContents)) {
       return;
     }
 

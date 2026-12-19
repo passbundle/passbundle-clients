@@ -331,6 +331,17 @@ export type MspTemplates = {
 export type TemplateCopy = { organizationId: string; cipherId: string; sourceRevision: string };
 
 /** A membership waiting for its org key in an organization the caller can confirm in. */
+/**
+ * A confirmed member the organization's "Remove individual vault" binds who has
+ * no folder of their own there yet (DESIGN.md, "Work and personal", "When no
+ * confirm made it").
+ */
+export type OwnFolderMissing = {
+  organizationId: string;
+  memberId: string;
+  email: string;
+};
+
 export type PendingMember = {
   organizationId: string;
   memberId: string;

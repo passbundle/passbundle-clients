@@ -6,6 +6,7 @@ import {
   OrgView,
   CollectionView,
 } from "../../../autofill/content/components/common-types";
+import type { KeykeeperSaveExtras } from "../../keykeeper/work-personal-types";
 
 const NotificationTypes = {
   /** represents scenarios handling saving new ciphers after form submit */
@@ -46,6 +47,8 @@ type NotificationBarIframeInitData = {
   launchTimestamp?: number;
   organizations?: OrgView[];
   removeIndividualVault?: boolean;
+  /** Keykeeper: Save into the person's own folder, and the offer to save in their other account. */
+  keykeeper?: KeykeeperSaveExtras;
   theme?: Theme;
   /** The notification discriminant. Determines which component renders. */
   type?: NotificationType;
@@ -73,6 +76,8 @@ type NotificationBarWindowMessage = {
     cipherId?: string;
     task?: NotificationTaskInfo;
     itemName?: string;
+    /** Keykeeper: the login went into the person's other account, Work or Personal. */
+    keykeeperSavedIn?: "work" | "personal";
   };
   error?: string;
   initData?: NotificationBarIframeInitData;

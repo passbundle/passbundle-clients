@@ -203,6 +203,10 @@ type EnrollmentInfo = {
   accountRecovery: boolean;
   /** Its admins see how many of members' own passwords are weak, reused, or exposed. */
   memberHealth?: boolean;
+  /** It has "Remove individual vault" on: a work account's contents are the company's. */
+  workAccount?: boolean;
+  /** The MSP that manages it, by name, or null. */
+  mspName?: string | null;
 };
 
 export type EnrollmentOutcome =
@@ -400,6 +404,8 @@ export class KeykeeperEnrollment {
           organizationName: info.organizationName,
           accountRecovery: info.accountRecovery,
           memberHealth: info.memberHealth === true,
+          workAccount: info.workAccount === true,
+          mspName: typeof info.mspName === "string" && info.mspName.trim() ? info.mspName : null,
           fingerprint: info.publicKey
             ? await this.legacyCompatKeyService.getFingerprint(
                 info.organizationId,

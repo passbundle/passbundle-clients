@@ -157,6 +157,12 @@ export class DefaultOrganizationUserService implements OrganizationUserService {
     );
   }
 
+  keykeeperOwnFolderName(organization: Organization): Observable<string> {
+    return this.getEncryptedDefaultCollectionName$(organization).pipe(
+      map((collectionName) => collectionName.encryptedString as string),
+    );
+  }
+
   private getEncryptedDefaultCollectionName$(organization: Organization) {
     return this.orgKey$(organization).pipe(
       switchMap((orgKey) =>

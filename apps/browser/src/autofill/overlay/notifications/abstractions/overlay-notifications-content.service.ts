@@ -1,9 +1,13 @@
 import { Theme } from "@bitwarden/common/platform/enums";
 
+import type { KeykeeperSaveExtras } from "../../../keykeeper/work-personal-types";
+
 export type NotificationTypeData = {
   isVaultLocked?: boolean;
   theme?: Theme;
   removeIndividualVault?: boolean;
+  /** Keykeeper: see work-personal-types.ts. */
+  keykeeper?: KeykeeperSaveExtras;
   importType?: string;
   launchTimestamp?: number;
   showAnimations?: boolean;

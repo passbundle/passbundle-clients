@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  inject,
   input,
   OnInit,
   output,
@@ -19,6 +20,7 @@ import {
   AsyncActionsModule,
   ButtonModule,
   CalloutModule,
+  DialogService,
   TypographyModule,
 } from "@bitwarden/components";
 
@@ -36,6 +38,17 @@ import {
   PreparedImport,
   prepareImport,
 } from "./browser-import";
+import { KeykeeperSortedImport, SortTarget } from "./sorted-import";
+import {
+  decide,
+  notReadyText,
+  outcomeLines,
+  pickItems,
+  splitImport,
+  unlockText,
+  weakAndReused,
+} from "./work-personal-import";
+import { reviewUnsure } from "./work-personal-review-dialog.component";
 
 /**
  * Keykeeper: guided import from a browser's own password manager, the same in
@@ -44,7 +57,11 @@ import {
  * browser into their own vault, leaves out what's already there, sets aside
  * logins whose password differs, and then says to delete the export. See
  * browser-import.ts and DESIGN.md, "Browser import". Where an organization's
- * policy keeps items out of Personal, it says so first, and what to do.
+ * policy keeps items out of Personal, it sorts each login first: work ones
+ * into the person's own folder, personal ones into their personal account
+ * when it's unlocked here, and unsure ones on a short review (DESIGN.md,
+ * "Work and personal", "Imports sort before saving"). Where this app can't
+ * sort, it says so first, and what to do.
  */
 @Component({
   selector: "tools-keykeeper-browser-import",
@@ -58,6 +75,20 @@ import {
           Personal. Ask an admin for a shared folder you can add to, then import into it with Import
           and export in the web vault.
         </bit-callout>
+      } @else if (notReady(); as message) {
+        <bit-callout type="info" data-testid="browser-import-not-ready">{{ message }}</bit-callout>
+      } @else if (sortedLines(); as lines) {
+        <h2 bitTypography="h4">Imported from {{ guide().name }}</h2>
+        @for (line of lines; track $index) {
+          <p bitTypography="body1" data-testid="browser-import-sorted-line">{{ line }}</p>
+        }
+        <bit-callout type="warning" title="Delete the export now">
+          It has every password in plain text. {{ deleteText() }}
+        </bit-callout>
+        <p bitTypography="body2" data-testid="browser-import-turn-off">
+          So {{ guide().name }} stops offering to save passwords: {{ guide().turnOff }}
+        </p>
+        <button bitButton buttonType="primary" type="button" (click)="done.emit()">Done</button>
       } @else if (summary(); as s) {
         <h2 bitTypography="h4">Imported from {{ guide().name }}</h2>
         <p bitTypography="body1" data-testid="browser-import-summary">{{ summaryText(s) }}</p>
@@ -124,6 +155,9 @@ import {
           data-testid="browser-import-file"
           (change)="pick($event)"
         />
+        @if (unlockNotice(); as notice) {
+          <bit-callout type="info" data-testid="browser-import-unlock">{{ notice }}</bit-callout>
+        }
         @if (error(); as message) {
           <bit-callout type="danger" data-testid="browser-import-error">{{ message }}</bit-callout>
         }
@@ -173,8 +207,22 @@ export class KeykeeperBrowserImportComponent implements OnInit {
   protected readonly file = signal<File | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly summary = signal<PreparedImport | null>(null);
-  /** An organization's policy keeps items out of Personal, where this imports. */
+  /**
+   * An organization's policy keeps items out of Personal, where this imports,
+   * and this app can't sort the import (DESIGN.md, "Work and personal").
+   */
   protected readonly personalBlocked = signal(false);
+  /** Where a sorted import goes, when the policy binds the person and this app sorts. */
+  private readonly sortTarget = signal<SortTarget | null>(null);
+  /** The person's own folder isn't made yet: nothing is read until it is. */
+  protected readonly notReady = signal<string | null>(null);
+  /** Their personal account is signed in here but locked. */
+  protected readonly unlockNotice = signal<string | null>(null);
+  /** A sorted import's last screen. */
+  protected readonly sortedLines = signal<string[] | null>(null);
+
+  private readonly sorter = inject(KeykeeperSortedImport, { optional: true });
+  private readonly dialogService = inject(DialogService, { optional: true });
 
   constructor(
     private readonly importService: ImportServiceAbstraction,
@@ -189,11 +237,21 @@ export class KeykeeperBrowserImportComponent implements OnInit {
       this.browser.set(start);
     }
     const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
-    this.personalBlocked.set(
-      await firstValueFrom(
-        this.policyService.policyAppliesToUser$(PolicyType.OrganizationDataOwnership, userId),
-      ),
+    const binds = await firstValueFrom(
+      this.policyService.policyAppliesToUser$(PolicyType.OrganizationDataOwnership, userId),
     );
+    const target = binds ? await this.sorter?.target() : null;
+    if (target == null) {
+      this.personalBlocked.set(binds);
+      return;
+    }
+    this.sortTarget.set(target);
+    if (target.ownFolder == null) {
+      this.notReady.set(notReadyText(target.organization.name));
+    }
+    if (target.personalAccount != null && !target.personalAccount.unlocked) {
+      this.unlockNotice.set(unlockText(target.personalAccount.email));
+    }
   }
 
   protected nameOf(id: BrowserId): string {
@@ -254,6 +312,11 @@ export class KeykeeperBrowserImportComponent implements OnInit {
       );
       return;
     }
+    const target = this.sortTarget();
+    if (target != null) {
+      await this.importSorted(target, parsed);
+      return;
+    }
     const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
     const prepared = prepareImport(
       parsed,
@@ -271,4 +334,82 @@ export class KeykeeperBrowserImportComponent implements OnInit {
     }
     this.summary.set(prepared);
   };
+
+  /**
+   * Into a work account the policy binds: sorts each login, asks about the
+   * unsure ones, then saves the work ones into the person's own folder and
+   * the personal ones into their personal account, each compared with the
+   * account it goes to (DESIGN.md, "Work and personal").
+   */
+  private async importSorted(target: SortTarget, parsed: ImportResult) {
+    const sorter = this.sorter;
+    if (sorter == null || target.ownFolder == null) {
+      return;
+    }
+    const withPassword: number[] = [];
+    let empty = 0;
+    parsed.ciphers.forEach((cipher, index) => {
+      if ((cipher.login?.password ?? "") === "") {
+        empty++;
+      } else {
+        withPassword.push(index);
+      }
+    });
+    const candidates = pickItems(parsed, withPassword);
+    const split = splitImport(candidates.ciphers, target.work, target.personal);
+    let choices: ("work" | "personal" | "skip")[] = [];
+    if (split.review.length > 0) {
+      if (this.dialogService == null) {
+        return;
+      }
+      const answer = await reviewUnsure(this.dialogService, {
+        rows: split.review,
+        personalOffered: target.personal != null,
+      });
+      if (answer == null) {
+        return;
+      }
+      choices = answer;
+    }
+    const decided = decide(split, choices);
+    const work = prepareImport(
+      pickItems(candidates, decided.work),
+      await sorter.workItems(target),
+      null,
+    );
+    const toPersonal = target.personal != null;
+    const personal = toPersonal
+      ? prepareImport(
+          pickItems(candidates, decided.personal),
+          await sorter.personalItems(target),
+          null,
+        )
+      : null;
+    try {
+      await sorter.save(target, work.result, personal?.result.ciphers ?? []);
+    } catch (e) {
+      this.error.set(plainErrorMessage(e));
+      return;
+    }
+    const health = weakAndReused(
+      [work.result.ciphers, personal?.result.ciphers ?? []],
+      sorter.scorer(),
+    );
+    this.sortedLines.set(
+      outcomeLines({
+        organizationName: target.organization.name,
+        source: { browser: this.guide().name },
+        work: work.added + work.toCheck,
+        differs: work.toCheck,
+        personal: personal == null ? 0 : personal.added + personal.toCheck,
+        personalEmail: target.personalAccount?.email ?? null,
+        notImported: toPersonal ? 0 : decided.personal.length,
+        skipped: decided.skipped,
+        alreadyThere: work.alreadyThere + (personal?.alreadyThere ?? 0),
+        empty,
+        weak: health.weak,
+        reused: health.reused,
+      }),
+    );
+  }
 }

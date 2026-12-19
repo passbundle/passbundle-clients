@@ -46,6 +46,13 @@ export abstract class OrganizationUserService {
 
   abstract restoreUser(organization: Organization, userId: string): Observable<void>;
 
+  /**
+   * Keykeeper: the name of a member's own folder (upstream's "My Items"), encrypted with the
+   * organization's key, as a confirm sends it, for a folder the confirm didn't make (DESIGN.md,
+   * "Work and personal", "When no confirm made it").
+   */
+  abstract keykeeperOwnFolderName(organization: Organization): Observable<string>;
+
   abstract bulkRestoreUsers(
     organization: Organization,
     userIds: string[],

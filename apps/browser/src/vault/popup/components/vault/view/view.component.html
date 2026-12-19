@@ -83,6 +83,8 @@
           {{ "keykeeperVersionHistory" | i18n }}
         </button>
       }
+      <!-- Keykeeper: for 7 days after an import, a login it sorted moves to the other account -->
+      <vault-keykeeper-sort-fix slot="history" [cipher]="cipher" />
       <app-share-button
         [cipher]="cipher"
         class="tw-mt-4"

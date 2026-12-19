@@ -86,6 +86,7 @@ import {
   AutofillConfirmationDialogComponent,
   AutofillConfirmationDialogResult,
 } from "../autofill-confirmation-dialog/autofill-confirmation-dialog.component";
+import { KeykeeperSortFixComponent } from "../keykeeper-sort-fix/keykeeper-sort-fix.component";
 
 /**
  * The types of actions that can be triggered when loading the view vault item popout via the
@@ -125,6 +126,7 @@ type LoadAction =
     TypographyModule,
     ShareButtonComponent,
     KeykeeperPasswordChangeCardComponent,
+    KeykeeperSortFixComponent,
   ],
   providers: [
     { provide: ViewPasswordHistoryService, useClass: BrowserViewPasswordHistoryService },

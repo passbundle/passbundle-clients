@@ -65,6 +65,10 @@ export enum EventType {
   // web vault send them (DESIGN.md, "Assisted password change", "Activity").
   Keykeeper_CipherPasswordChanged = 1192,
   Keykeeper_CipherPasswordPutBack = 1193,
+  // Keykeeper: its person moved an item an import sorted into Work to their personal account,
+  // within 7 days of the import (DESIGN.md, "Work and personal", "Fixing a sort"). The server
+  // logs it.
+  Keykeeper_CipherMovedToPersonal = 1194,
 
   Collection_Created = 1300,
   Collection_Updated = 1301,

@@ -50,6 +50,8 @@ export class CipherData {
   data?: string;
   /** Raw JSON-string partial-data envelope for PAM-gated rows; see {@link CipherResponse.partialData}. */
   partialData?: string;
+  /** Keykeeper: see {@link CipherResponse.keykeeperSortedAt}. */
+  keykeeperSortedAt?: string;
 
   constructor(response?: CipherResponse, collectionIds?: string[]) {
     if (response == null) {
@@ -77,6 +79,7 @@ export class CipherData {
     this.key = response.key;
     this.data = response.data;
     this.partialData = response.partialData;
+    this.keykeeperSortedAt = response.keykeeperSortedAt;
 
     switch (this.type) {
       case CipherType.Login:

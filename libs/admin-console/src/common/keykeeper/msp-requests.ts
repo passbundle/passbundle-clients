@@ -16,6 +16,7 @@ import {
   NewScriptToken,
   OrganizationJoining,
   OrgJoining,
+  OwnFolderMissing,
   PendingMember,
   ScriptReadView,
   ScriptTokenView,
@@ -166,6 +167,76 @@ export class KeykeeperMspRequests {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Members without a folder of their own, in the organizations where the
+   * person is an owner or admin. Null from a server that doesn't have the
+   * route, which then isn't asked again.
+   */
+  async ownFoldersMissing(): Promise<OwnFolderMissing[] | null> {
+    try {
+      const answer = await this.apiService.send(
+        "GET",
+        "/keykeeper/own-folders/missing",
+        null,
+        true,
+        true,
+      );
+      return Array.isArray(answer?.data) ? answer.data : [];
+    } catch (e) {
+      const status = (e as { statusCode?: number })?.statusCode;
+      if (status === 404 || status === 405) {
+        return null;
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Makes a member's own folder, named with the organization's key. Answers
+   * the folder's id, and whether this call made it (another app may have).
+   */
+  async makeOwnFolder(
+    organizationId: string,
+    memberId: string,
+    name: string,
+  ): Promise<{ id: string; created: boolean }> {
+    const answer = await this.apiService.send(
+      "POST",
+      `/keykeeper/organizations/${organizationId}/users/${memberId}/own-folder`,
+      { name },
+      true,
+      true,
+    );
+    return { id: answer?.id, created: answer?.created === true };
+  }
+
+  /**
+   * The organization's work sites (DESIGN.md, "Work and personal", "Work
+   * sites"). Owners and admins only; anyone else gets "not found".
+   */
+  async getOrgWorkSites(orgId: string): Promise<string[]> {
+    const answer = await this.apiService.send(
+      "GET",
+      `/keykeeper/organizations/${orgId}/work-sites`,
+      null,
+      true,
+      true,
+    );
+    return Array.isArray(answer?.sites) ? answer.sites : [];
+  }
+
+  /** Keeps the organization's work sites, as the server answers them back. */
+  async setOrgWorkSites(orgId: string, sites: string[]): Promise<string[]> {
+    const answer = await this.apiService.send(
+      "PUT",
+      `/keykeeper/organizations/${orgId}/work-sites`,
+      { sites },
+      true,
+      true,
+    );
+    return Array.isArray(answer?.sites) ? answer.sites : [];
   }
 
   /** "Not now", to either nudge: the server hides both for 90 days, on every device. */

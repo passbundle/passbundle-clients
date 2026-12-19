@@ -3117,5 +3117,76 @@
   },
   "keykeeperConfirmOrgPasskeyAskAgain": {
     "message": "Confirm it's you to change when this organization's people are asked again before signing in with a passkey."
+  },
+  "keykeeperNudgeWork": {
+    "message": "This looks like a work login. Save it in Work instead?"
+  },
+  "keykeeperNudgePersonal": {
+    "message": "This looks like a personal login. Save it in Personal instead?"
+  },
+  "keykeeperSaveInWork": {
+    "message": "Save in Work"
+  },
+  "keykeeperSaveInPersonal": {
+    "message": "Save in Personal"
+  },
+  "keykeeperNudgeNo": {
+    "message": "No"
+  },
+  "keykeeperSavedInWork": {
+    "message": "Saved in Work"
+  },
+  "keykeeperSavedInPersonal": {
+    "message": "Saved in Personal"
+  },
+  "keykeeperMovedToPersonalItemId": {
+    "message": "Moved item $ID$ to its person's personal account. It's in the organization's trash, where an owner or admin can restore it.",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "Google"
+      }
+    }
+  },
+  "keykeeperMoveToPersonal": {
+    "message": "Move to Personal"
+  },
+  "keykeeperMoveToWork": {
+    "message": "Move to Work"
+  },
+  "keykeeperMoveToPersonalConfirm": {
+    "message": "Move $NAME$ to your personal account? It goes to $ORGANIZATION$'s trash, where its owners and admins can restore it, and $ORGANIZATION$'s event log shows that one of your items moved to your personal account.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Netflix"
+      },
+      "organization": {
+        "content": "$2",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperMoveToWorkConfirm": {
+    "message": "Move $NAME$ to Work? $ORGANIZATION$'s owners and admins will be able to see it.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "QuickBooks"
+      },
+      "organization": {
+        "content": "$2",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperMove": {
+    "message": "Move"
+  },
+  "keykeeperMovedToPersonal": {
+    "message": "Moved to Personal."
+  },
+  "keykeeperMovedToWork": {
+    "message": "Moved to Work."
   }
 }

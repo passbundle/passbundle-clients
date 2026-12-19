@@ -244,6 +244,23 @@ describe("Keykeeper enrollment through the install command", () => {
     expect(t.asked).toEqual([expect.objectContaining({ memberHealth: true })]);
   });
 
+  // DESIGN.md, "Work and personal", "Saying plainly what's the company's".
+  it("says in its question when a work account's contents are the company's, naming its MSP", async () => {
+    const t = setUp();
+    t.respond({ ...t.info(false), workAccount: true, mspName: "Northwind IT" });
+    expect(await t.enrollment.run(userId)).toBe("joined");
+    expect(t.asked).toEqual([
+      expect.objectContaining({ workAccount: true, mspName: "Northwind IT" }),
+    ]);
+  });
+
+  it("says nothing of it for an organization without Remove individual vault, or a server that doesn't say", async () => {
+    const t = setUp();
+    t.respond({ ...t.info(false), workAccount: false, mspName: " " });
+    expect(await t.enrollment.run(userId)).toBe("joined");
+    expect(t.asked).toEqual([expect.objectContaining({ workAccount: false, mspName: null })]);
+  });
+
   it("joins once the person signs in to the right server, after saying they weren't", async () => {
     const elsewhere = setUp({ accountServer: "https://vault.other.test" });
     await elsewhere.enrollment.run(userId);
@@ -265,6 +282,8 @@ describe("Keykeeper enrollment through the install command", () => {
         organizationName: "Acme Dental",
         accountRecovery: true,
         memberHealth: false,
+        workAccount: false,
+        mspName: null,
         fingerprint: ["alpha", "bravo", "charlie"],
         adminElsewhere: [],
       },

@@ -4,6 +4,8 @@
 <app-keykeeper-two-step-needed />
 <!-- Keykeeper: a nudge about two-step login, for someone whom no rule covers with none or with email codes alone -->
 <app-keykeeper-two-step-nudge />
+<!-- Keykeeper: once after unlocking, that a work account's contents are the company's -->
+<app-keykeeper-work-account-notice />
 <!-- Keykeeper: a legacy contact, suggested to a family's owners until they add one or say no thanks -->
 <app-keykeeper-legacy-contact-suggestion />
 <!-- Keykeeper: roles the server joined this person to without asking -->
@@ -30,6 +32,8 @@
      (app-keykeeper-vault-menu), so the list has the page's width. -->
 <div>
   <div>
+    <!-- Keykeeper: on the person's own folder, that a work account's contents are the company's -->
+    <app-keykeeper-own-folder-line [folder]="selectedCollection?.node" />
     @if (activeFilter.isDeleted) {
       <bit-callout type="warning">
         {{ trashCleanupWarning }}

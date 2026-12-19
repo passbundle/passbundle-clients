@@ -8,6 +8,7 @@ import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
@@ -24,6 +25,7 @@ import {
 } from "@bitwarden/common/tools/providers";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { FolderService } from "@bitwarden/common/vault/abstractions/folder/folder.service.abstraction";
+import { KeykeeperWorkPersonalAccounts } from "@bitwarden/common/vault/keykeeper/work-personal-accounts";
 import { RestrictedItemTypesService } from "@bitwarden/common/vault/services/restricted-item-types.service";
 import { KeyService } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
@@ -37,6 +39,8 @@ import {
   ImportService,
   ImportServiceAbstraction,
 } from "../services";
+
+import { KeykeeperSortedImport } from "./keykeeper/sorted-import";
 
 // FIXME: unify with `SYSTEM_SERVICE_PROVIDER` when migrating it from the generator component module
 //        to a general module.
@@ -94,6 +98,37 @@ export const ImporterProviders: SafeProvider[] = [
       SdkService,
       SyncService,
       OrganizationService,
+    ],
+  }),
+  // Keykeeper: an import into a work account sorts each login first (DESIGN.md,
+  // "Work and personal"). It finds the device's accounts through
+  // KeykeeperWorkPersonalAccounts where the app provides one, and otherwise
+  // doesn't sort. The web vault and the extension both do, here.
+  safeProvider({
+    provide: KeykeeperWorkPersonalAccounts,
+    useClass: KeykeeperWorkPersonalAccounts,
+    deps: [
+      AccountService,
+      AuthService,
+      PolicyService,
+      OrganizationService,
+      CipherService,
+      CollectionService,
+      ApiService,
+    ],
+  }),
+  safeProvider({
+    provide: KeykeeperSortedImport,
+    useClass: KeykeeperSortedImport,
+    deps: [
+      AccountService,
+      PolicyService,
+      OrganizationService,
+      CollectionService,
+      CipherService,
+      ImportServiceAbstraction,
+      SyncService,
+      ApiService,
     ],
   }),
 ];

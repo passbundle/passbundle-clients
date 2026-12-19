@@ -340,7 +340,7 @@ describe("KeykeeperInstallCommandComponent, pinning the extension to the toolbar
     const label = box().closest("label")!.textContent!.replace(/\s+/g, " ").trim();
     expect(label).toBe("Pin PassBundle to the browser's toolbar");
     expect(text("msp-install-pin-help")).toBe(
-      "Chrome and Edge show its icon next to the address bar, so people can see whether it's locked, and they can't hide it. Unticked, the command takes away a pin an earlier one set.",
+      "Chrome and Edge show its icon next to the address bar, so people can see whether it's locked, and they can't hide it, except in an Edge profile signed in with a personal Microsoft account. Unticked, the command takes away a pin an earlier one set.",
     );
     expect(command()).not.toMatch(/pin/i);
     await choose("Linux");
@@ -418,5 +418,120 @@ describe("KeykeeperInstallCommandComponent, pinning the extension to the toolbar
     await click(box("org-install"));
 
     expect(command("org-install")).toMatch(/ -NoPin$/);
+  });
+});
+
+describe("KeykeeperInstallCommandComponent, what people will notice", () => {
+  let fixture: ComponentFixture<KeykeeperInstallCommandComponent>;
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function render(prefix = "msp-install", browserAutofill?: string) {
+    await TestBed.configureTestingModule({
+      imports: [KeykeeperInstallCommandComponent],
+      providers: [
+        { provide: I18nService, useValue: keykeeperI18n },
+        { provide: PlatformUtilsService, useValue: mock<PlatformUtilsService>() },
+        { provide: ToastService, useValue: mock<ToastService>() },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(KeykeeperInstallCommandComponent);
+    fixture.componentRef.setInput("token", TOKEN);
+    fixture.componentRef.setInput("parts", parts);
+    fixture.componentRef.setInput("serverUrl", "https://vault.example.test/");
+    fixture.componentRef.setInput("whose", "Acme Dental's");
+    fixture.componentRef.setInput("joins", "Acme Dental");
+    fixture.componentRef.setInput("testIdPrefix", prefix);
+    fixture.componentRef.setInput("browserAutofill", browserAutofill);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  const page = () => fixture.nativeElement as HTMLElement;
+  const text = (testId: string) =>
+    page().querySelector(`[data-testid="${testId}"]`)?.textContent?.replace(/\s+/g, " ").trim();
+  async function choose(platform: string) {
+    const choice = Array.from(page().querySelectorAll<HTMLElement>("bit-toggle")).find(
+      (t) => t.textContent?.trim() === platform,
+    )!;
+    choice.querySelector<HTMLInputElement>("input")!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  it("says the same on each kind of computer about personal profiles, saved passwords, and the extension, above the command", async () => {
+    await render();
+
+    for (const platform of ["Windows", "Mac", "Linux"]) {
+      await choose(platform);
+      const notice = text("msp-install-notice")!;
+      expect(notice).toMatch(/^What people will notice /);
+      for (const said of [
+        "This reaches every browser profile on the computer, personal ones too.",
+        "people's own Google, Microsoft, and Mozilla accounts, and their other computers, don't change.",
+        "Chrome, Edge, and Firefox stop offering to save passwords, and people can't turn that back on.",
+        // Edge doesn't apply this policy to such a profile (Microsoft's policy page).
+        "The exception is an Edge profile signed in with a personal Microsoft account: Edge keeps offering there.",
+        "Passwords already saved aren't deleted, and Chrome and Edge still fill them.",
+        "Firefox stops filling them and hides its saved-passwords page, so bring those in with the PassBundle app",
+        "it goes into every Chrome and Edge profile, and people can't remove it or turn it off.",
+      ]) {
+        expect(notice).toContain(said);
+      }
+      expect(notice).toMatch(/Tell people before you run it\.$/);
+      const shown = page().querySelector('[data-testid="msp-install-command"]')!;
+      const block = page().querySelector('[data-testid="msp-install-notice"]')!;
+      expect(block.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // The rollout guide isn't live yet, so nothing links to it.
+      expect(block.querySelector("a")).toBeNull();
+    }
+  });
+
+  it("says how to undo it with each computer's own script", async () => {
+    await render();
+    const after =
+      "The browsers offer to save passwords again, the extension and the app go, and what people saved in PassBundle stays in their accounts.";
+
+    expect(text("msp-install-undo")).toBe(
+      `To undo all of it, run .\\Install-PassBundle.ps1 -Remove as an administrator. ${after}`,
+    );
+    await choose("Mac");
+    expect(text("msp-install-undo")).toBe(
+      `To undo all of it, remove the profile from your MDM, and run ./install-passbundle.sh --remove as root. ${after}`,
+    );
+    await choose("Linux");
+    expect(text("msp-install-undo")).toBe(
+      `To undo all of it, run ./install-passbundle.sh --remove as root. ${after}`,
+    );
+  });
+
+  it("names the Firefox that the Linux script leaves alone, on Linux only", async () => {
+    await render();
+
+    expect(text("msp-install-notice")).not.toContain("Flatpak");
+    await choose("Mac");
+    expect(text("msp-install-notice")).not.toContain("Flatpak");
+    await choose("Linux");
+    expect(text("msp-install-notice")).toContain(
+      "Firefox from Flatpak, or one installed with policies of its own, isn't changed either.",
+    );
+  });
+
+  it("says which profiles the card and address setting reaches, only while it's off", async () => {
+    await render("msp-install", "unchanged");
+    expect(text("msp-install-autofill-off")).toBeUndefined();
+
+    fixture.componentRef.setInput("browserAutofill", "off");
+    fixture.detectChanges();
+    expect(text("msp-install-autofill-off")).toContain(
+      "in every profile on the computer, except an Edge profile signed in with a personal Microsoft account.",
+    );
+  });
+
+  it("is on a company's own Joining and security page too", async () => {
+    await render("org-install");
+
+    expect(text("org-install-notice")).toContain("personal ones too");
+    expect(text("org-install-undo")).toContain("-Remove");
   });
 });

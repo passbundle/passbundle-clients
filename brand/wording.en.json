@@ -751,7 +751,7 @@
       "message": "You can only assign shared folders you manage."
     },
     "restrictedItemTypePolicyDescV2": {
-      "message": "Do not allow members to create and store credit card items. When this policy is turned on, existing cards will be automatically hidden."
+      "message": "Do not allow members to create and store credit card items. While it's on, the cards they already have, their own included, are hidden, not deleted."
     },
     "reviewLoginRequest": {
       "message": "Review sign-in request"
@@ -1144,6 +1144,12 @@
     },
     "twoStepLoginEnterpriseDescStart": {
       "message": "To require members to set up two-step login, turn on the "
+    },
+    "singleOrgPolicyDescV2": {
+      "message": "Members can belong to this organization only. Turning it on revokes members who belong to another one too, a family's included; a separate personal account doesn't count. Owners and admins are exempt. Turning it off brings nobody back: restore them on the Members page."
+    },
+    "twoStepLoginPolicyDescV2": {
+      "message": "Require members to set up two-step login. Turning it on revokes members without it; once they've set it up, restore them on the Members page. Owners and admins are exempt."
     },
     "twoStepLoginPolicy": {
       "message": "Require two-step login policy"

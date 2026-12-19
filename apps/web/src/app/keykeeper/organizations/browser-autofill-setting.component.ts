@@ -81,7 +81,9 @@ export const SAVED_MESSAGES: Record<OrgBrowserAutofill["mode"], string> = {
           <p bitTypography="body2" data-testid="browser-autofill-setting-computers">
             On computers the install command set up, turning it off covers every profile in Chrome,
             Edge, and Firefox, personal ones too, since browsers take that policy per computer. The
-            install command changes with this setting: run the new one on computers set up before.
+            exception is an Edge profile signed in with a personal Microsoft account, where Edge
+            doesn't apply it. The install command changes with this setting: run the new one on
+            computers set up before, to turn it off there or to undo it.
           </p>
           @if (!s.requiredByMsp) {
             <button bitButton bitFormButton buttonType="primary" type="submit">Save</button>

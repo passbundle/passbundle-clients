@@ -40,9 +40,10 @@ import { KeykeeperMspWorkService } from "../msp/msp-work.service";
           <p bitTypography="body1">
             Connect Microsoft Entra ID, and people you add to this organization's app in Microsoft
             365 are invited here as members; people you turn off, unassign, or delete there lose
-            access here. Entra's groups can come along too, with their members: you choose which
-            shared folders each group opens, here. Provisioning never changes owners, admins, or
-            custom roles, and never sees what's in anyone's vault.
+            access here, and keep their own account with the items in its Personal folder. Entra's
+            groups can come along too, with their members: you choose which shared folders each
+            group opens, here. Provisioning never changes owners, admins, or custom roles, and never
+            sees what's in anyone's vault.
           </p>
 
           <h2 bitTypography="h3" class="tw-mt-8">Tenant URL</h2>

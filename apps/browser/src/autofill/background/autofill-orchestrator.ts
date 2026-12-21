@@ -485,6 +485,9 @@ export class DefaultAutofillOrchestrator implements AutofillOrchestrator {
         allowTotpAutofill: fromCommand,
         // Keykeeper: see above.
         onPageLoad: !fromCommand,
+        // Keykeeper: the shortcut, with the cursor in a one-time code box,
+        // fills only the login's code there (keykeeper/code-field-fill.ts).
+        ...(fromCommand ? { keykeeperStartedFrom: "keyboard" as const } : {}),
       },
     };
   }

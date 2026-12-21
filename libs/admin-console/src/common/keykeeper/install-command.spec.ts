@@ -333,3 +333,75 @@ describe("allowing vaults that are only on the device", () => {
     expect(phoneSettings(server, null, { allowLocalVaults: true })).toBeNull();
   });
 });
+
+describe("pinning the extension to the toolbar", () => {
+  const scripts = {
+    windows: "Install-PassBundle.ps1",
+    unix: "install-passbundle.sh",
+    macProfile: "PassBundle.mobileconfig",
+  };
+  const parts = { secret: token.replace("a", "s"), fingerprint: token.replace("a", "f") };
+  const server = "https://vault.example.com";
+
+  it("left unpinned, adds the Windows and Linux scripts' flag at the end, and nothing for the Mac", () => {
+    const unpinned = { pin: false };
+    expect(installCommand(scripts.windows, server, token, parts, unpinned)).toBe(
+      `.\\Install-PassBundle.ps1 -ServerUrl 'https://vault.example.com' -EnrollmentToken '${token}' -JoinSecret '${parts.secret}' -OrgKey '${parts.fingerprint}' -NoPin`,
+    );
+    expect(installSteps("linux", scripts, server, token, parts, unpinned)).toEqual({
+      command: `./install-passbundle.sh --server-url 'https://vault.example.com' --enrollment-token '${token}' --join-secret '${parts.secret}' --org-key '${parts.fingerprint}' --no-pin`,
+    });
+    // The Mac profile isn't pinned unless asked to.
+    expect(installSteps("macos", scripts, server, token, parts, unpinned)).toEqual(
+      installSteps("macos", scripts, server, token, parts),
+    );
+    // A command made before join secrets takes it too.
+    expect(installCommand(scripts.windows, server, token, null, unpinned)).toBe(
+      `.\\Install-PassBundle.ps1 -ServerUrl 'https://vault.example.com' -EnrollmentToken '${token}' -NoPin`,
+    );
+  });
+
+  it("pinned, adds --pin to the Mac's profile command only, and nothing for Windows and Linux", () => {
+    const pinned = { pin: true };
+    expect(installSteps("macos", scripts, server, token, parts, pinned)).toEqual({
+      command: `./make-profile.sh --server-url 'https://vault.example.com' --enrollment-token '${token}' --join-secret '${parts.secret}' --org-key '${parts.fingerprint}' --pin > PassBundle.mobileconfig`,
+      // The Mac's app command still carries nothing: the profile has it.
+      app: "./install-passbundle.sh",
+    });
+    for (const platform of ["windows", "linux"] as const) {
+      expect(installSteps(platform, scripts, server, token, parts, pinned)).toEqual(
+        installSteps(platform, scripts, server, token, parts),
+      );
+    }
+  });
+
+  it("goes after the browsers' autofill options and before allowing offline vaults", () => {
+    const unpinned = { browserAutofillOff: true, pin: false, allowLocalVaults: true };
+    const pinned = { ...unpinned, pin: true };
+    expect(installCommand(scripts.windows, server, token, parts, unpinned)).toMatch(
+      / -DisableCardAutofill -DisableAddressAutofill -NoPin -AllowLocalVaults$/,
+    );
+    expect(installSteps("linux", scripts, server, token, parts, unpinned)?.command).toMatch(
+      / --disable-card-autofill --disable-address-autofill --no-pin --allow-local-vaults$/,
+    );
+    expect(installSteps("macos", scripts, server, token, parts, pinned)?.command).toMatch(
+      / --disable-card-autofill --disable-address-autofill --pin --allow-local-vaults > PassBundle\.mobileconfig$/,
+    );
+  });
+
+  it("is nowhere in a command that keeps each script's own way: pinned on Windows and Linux, not on a Mac", () => {
+    for (const options of [undefined, {}, { allowLocalVaults: true }]) {
+      for (const platform of INSTALL_PLATFORMS) {
+        const steps = installSteps(platform, scripts, server, token, parts, options);
+        expect(steps?.command).not.toMatch(/pin/i);
+        expect(steps?.app ?? "").not.toMatch(/pin/i);
+      }
+    }
+  });
+
+  it("changes nothing in the phone settings", () => {
+    for (const pin of [true, false]) {
+      expect(phoneSettings(server, parts, { pin })).toEqual(phoneSettings(server, parts));
+    }
+  });
+});

@@ -1,4 +1,5 @@
 import { isAddressFieldByName } from "../keykeeper/address-fields";
+import { isMaskedCodeField } from "../keykeeper/code-field-fill";
 import { hasTellingWord, labelText } from "../keykeeper/label-match";
 import { isPinBesidePassword, withoutPinsBesidePasswords } from "../keykeeper/pin-fields";
 import AutofillField from "../models/autofill-field";
@@ -171,6 +172,13 @@ export class InlineMenuFieldQualificationService implements InlineMenuFieldQuali
    * @param pageDetails - The details of the page that the field is on.
    */
   isFieldForLoginForm(field: AutofillField, pageDetails: AutofillPageDetails): boolean {
+    // Keykeeper: a one-time code box masked like a password gets the logins'
+    // codes in its menu, as a text one does below, even beside a password,
+    // where a short one looks like a PIN (keykeeper/code-field-fill.ts).
+    if (this.premiumEnabled && isMaskedCodeField(field)) {
+      return true;
+    }
+
     // Keykeeper: a PIN beside a password isn't a second password, and isn't
     // one to fill a login into (keykeeper/pin-fields.ts).
     if (isPinBesidePassword(field, pageDetails)) {
@@ -1286,6 +1294,12 @@ export class InlineMenuFieldQualificationService implements InlineMenuFieldQuali
     }
 
     if (this.fieldContainsAutocompleteValues(field, this.totpFieldAutocompleteValue)) {
+      return true;
+    }
+
+    // Keykeeper: and a box masked like a password that the page calls a
+    // one-time code (keykeeper/code-field-fill.ts).
+    if (isMaskedCodeField(field)) {
       return true;
     }
 

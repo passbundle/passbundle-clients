@@ -107,9 +107,10 @@ function handleOpenBrowserExtensionToUrlMessage({ url }: { url?: ExtensionPageUr
  * about results, to the background, and posts the background's answer back
  * to the page with the request's id (DESIGN.md, "Assisted password change",
  * "From the web vault, a list at a time"). It decides nothing: the background
- * reads the request itself and answers only the web vault of the account it
- * has unlocked, by this page's address as the browser reports it, and a
- * hand-off never starts a change.
+ * reads the request itself and answers only the account's own web vault, by
+ * this page's address as the browser reports it, and a hand-off never starts a
+ * change. This script runs in every page, so when the background has no answer
+ * for this one, nothing is posted back.
  */
 function relayPasswordChange(
   command: string,
@@ -122,9 +123,12 @@ function relayPasswordChange(
   }
   const request = { requestId, cipherId: data.cipherId, list: data.list, ids: data.ids };
   chrome.runtime.sendMessage({ command, request }, (response?: { result?: unknown }) => {
-    // Nothing answered (the extension is reloading, say): the web vault says so.
     void chrome.runtime.lastError;
-    window.postMessage({ command: answerCommand, requestId, answer: response?.result ?? null });
+    const answer = response?.result;
+    if (answer == null) {
+      return;
+    }
+    window.postMessage({ command: answerCommand, requestId, answer }, window.location.origin);
   });
 }
 

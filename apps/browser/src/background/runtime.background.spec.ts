@@ -33,6 +33,11 @@ import {
 } from "../autofill/background/abstractions/notification.background";
 import { AutofillMessageCommand } from "../autofill/enums/autofill-message.enums";
 import { AutofillOutcome } from "../autofill/enums/autofill-outcome.enum";
+import {
+  PASSWORD_CHANGE_HAND_OFF,
+  PASSWORD_CHANGE_RESULTS,
+} from "../autofill/keykeeper/password-change/password-change-messages";
+import { KeykeeperPasswordChange } from "../autofill/keykeeper/password-change/password-change.background";
 import { AutofillLifecycleService } from "../autofill/services/abstractions/autofill-lifecycle.service";
 import { AutofillService, PageDetail } from "../autofill/services/abstractions/autofill.service";
 import { createChromeTabMock } from "../autofill/spec/autofill-mocks";
@@ -855,5 +860,32 @@ describe("RuntimeBackground pageTransitionDetected", () => {
     await runtimeBackground.processMessageWithSender(message, sender);
 
     expect(autofillLifecycleService.reportPageTransition).toHaveBeenCalledWith(tab, 7, subFrameUrl);
+  });
+});
+
+// Keykeeper: the page script runs in every page, and posts back whatever isn't null.
+describe("RuntimeBackground password change from the web vault", () => {
+  it("passes on that there's no answer for a page, before the password change service is up too", async () => {
+    const main = mock<MainBackground>();
+    const runtimeBackground = createRuntimeBackground({ main });
+    const sender = { tab: createChromeTabMock({ id: 1 }), frameId: 0 } as any;
+    const commands = [PASSWORD_CHANGE_HAND_OFF, PASSWORD_CHANGE_RESULTS];
+
+    main.keykeeperPasswordChange = {
+      handOff: jest.fn(async (): Promise<null> => null),
+      resultsFor: jest.fn(async (): Promise<null> => null),
+    } as unknown as KeykeeperPasswordChange;
+    for (const command of commands) {
+      expect(
+        await runtimeBackground.processMessageWithSender({ command, request: {} }, sender),
+      ).toBeNull();
+    }
+
+    main.keykeeperPasswordChange = undefined as any;
+    for (const command of commands) {
+      expect(
+        await runtimeBackground.processMessageWithSender({ command, request: {} }, sender),
+      ).toBeNull();
+    }
   });
 });

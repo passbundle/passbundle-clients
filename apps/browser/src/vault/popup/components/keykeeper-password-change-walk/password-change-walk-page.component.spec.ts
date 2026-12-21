@@ -7,7 +7,7 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
-import { CipherType } from "@bitwarden/common/vault/enums";
+import { CipherRepromptType, CipherType } from "@bitwarden/common/vault/enums";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { LoginUriView } from "@bitwarden/common/vault/models/view/login-uri.view";
 import { LoginView } from "@bitwarden/common/vault/models/view/login.view";
@@ -24,7 +24,10 @@ import {
 import { BrowserApi } from "../../../../platform/browser/browser-api";
 import BrowserPopupUtils from "../../../../platform/browser/browser-popup-utils";
 
-import { KeykeeperPasswordChangeWalkPageComponent } from "./password-change-walk-page.component";
+import {
+  KeykeeperPasswordChangeWalkPageComponent,
+  WALK_REFRESH_MS,
+} from "./password-change-walk-page.component";
 
 function login(id: string, name: string, host: string): CipherView {
   const item = new CipherView();
@@ -52,6 +55,7 @@ describe("KeykeeperPasswordChangeWalkPageComponent", () => {
   let reprompt: MockProxy<PasswordRepromptService>;
   let toastService: MockProxy<ToastService>;
   let router: MockProxy<Router>;
+  let cipherService: MockProxy<CipherService>;
 
   /** What the page shows, as its template reads it. */
   const view = () => ({
@@ -83,7 +87,7 @@ describe("KeykeeperPasswordChangeWalkPageComponent", () => {
     reprompt.passwordRepromptCheck.mockResolvedValue(true);
     toastService = mock<ToastService>();
     router = mock<Router>();
-    const cipherService = mock<CipherService>();
+    cipherService = mock<CipherService>();
     cipherService.getAllDecrypted.mockResolvedValue([first, second]);
 
     TestBed.configureTestingModule({
@@ -146,6 +150,41 @@ describe("KeykeeperPasswordChangeWalkPageComponent", () => {
       walk: true,
     });
     expect(BrowserApi.closePopup).toHaveBeenCalled();
+  });
+
+  it("asks by the login as it is now, which may ask for the master password since the page opened", async () => {
+    const now = login("c1", "Front desk PC", "frontdesk.example.test");
+    now.reprompt = CipherRepromptType.Password;
+    cipherService.getAllDecrypted.mockResolvedValue([now, second]);
+
+    await page["start"]();
+
+    expect(reprompt.passwordRepromptCheck).toHaveBeenCalledWith(now);
+  });
+
+  it("names the logins of a list handed over while it was open, newer than the page", async () => {
+    const third = login("c3", "Wi-Fi portal", "wifi.example.test");
+    cipherService.getAllDecrypted.mockResolvedValue([first, second, third]);
+    walk = { ...walk!, rows: [{ cipherId: "c3", result: null }], next: "c3" };
+
+    await page.refresh();
+
+    expect(view().next?.name).toBe("Wi-Fi portal");
+    expect(view().rows.map((row) => row.name)).toEqual(["Wi-Fi portal"]);
+  });
+
+  it("asks no more once it's gone, even when it goes while it loads", async () => {
+    jest.useFakeTimers();
+    try {
+      const opening = page.ngOnInit();
+      page.ngOnDestroy();
+      await opening;
+      send.mockClear();
+      await jest.advanceTimersByTimeAsync(WALK_REFRESH_MS * 3);
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("starts nothing when the master password prompt is cancelled", async () => {

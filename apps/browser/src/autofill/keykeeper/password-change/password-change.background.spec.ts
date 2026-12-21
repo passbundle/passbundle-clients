@@ -29,7 +29,12 @@ import {
   PAGE_WATCH,
   PageReading,
 } from "./password-change-messages";
-import { FIND_FORM_MS, KeykeeperPasswordChange, RESULT_MS } from "./password-change.background";
+import {
+  FIND_FORM_MS,
+  KeptLists,
+  KeykeeperPasswordChange,
+  RESULT_MS,
+} from "./password-change.background";
 
 const userId = "user-1" as UserId;
 const cipherId = "1b9b2c1e-0000-4000-8000-000000000001";
@@ -111,6 +116,9 @@ describe("Keykeeper assisted password change: the background", () => {
   let others: CipherView[];
   let openWalkPage: jest.Mock;
   let showWalkInToolbar: jest.Mock;
+  /** The browser's memory for the lists, which outlives a background, by account. */
+  let kept: Map<UserId, string>;
+  let getAllDecrypted: jest.Mock;
   let service: KeykeeperPasswordChange;
 
   const listener = (event: { addListener: unknown }) =>
@@ -220,9 +228,16 @@ describe("Keykeeper assisted password change: the background", () => {
       return { ...tab };
     });
 
-    service = new KeykeeperPasswordChange({
+    kept = new Map();
+    getAllDecrypted = jest.fn(async () => [item, ...others]);
+    service = background();
+  });
+
+  /** A background starting, as the browser starts one again after stopping an idle one. */
+  function background(): KeykeeperPasswordChange {
+    const started = new KeykeeperPasswordChange({
       cipherService: {
-        getAllDecrypted: jest.fn(async () => [item, ...others]),
+        getAllDecrypted,
         updateWithServer: save,
       } as unknown as CipherService,
       accountService: { activeAccount$ } as unknown as AccountService,
@@ -246,12 +261,19 @@ describe("Keykeeper assisted password change: the background", () => {
       collectEvent,
       recipeFor: () => null,
       webVaultOrigin: async () => webVault,
+      lists: {
+        load: async (user) => JSON.parse(kept.get(user) ?? "null") as KeptLists | null,
+        save: async (user, lists) => {
+          kept.set(user, JSON.stringify(lists));
+        },
+      },
       openWalkPage,
       showWalkInToolbar,
       logError: jest.fn(),
     });
-    service.init();
-  });
+    started.init();
+    return started;
+  }
 
   afterEach(() => {
     jest.useRealTimers();
@@ -734,19 +756,38 @@ describe("Keykeeper assisted password change: the background", () => {
       others = [otherItem(cipherB, "Second login"), otherItem(cipherC, "Third login")];
     });
 
-    it("takes a hand-off only from the top frame of the unlocked account's web vault, and starts nothing", async () => {
-      expect(
-        await handOff(undefined, fromVault({ url: "https://vault.elsewhere.test/#/vault" })),
-      ).toEqual({ handedOver: false, reason: "otherAccount" });
-      expect(await handOff(undefined, fromVault({ frameId: 2 }))).toEqual({
-        handedOver: false,
-        reason: "notAllowed",
-      });
-      // Never from an extension page, nor one whose address the page made up.
-      expect(await handOff(undefined, popup)).toEqual({ handedOver: false, reason: "notAllowed" });
-      expect(
-        await handOff(undefined, fromVault({ url: chrome.runtime.getURL("popup/index.html") })),
-      ).toEqual({ handedOver: false, reason: "notAllowed" });
+    it("answers nothing to any page but the account's own web vault, locked, unlocked, or signed out", async () => {
+      const elsewhere = [
+        fromVault({ url: "https://shop.example.test/" }),
+        // Another port, another scheme, a frame, an extension page, or no page at all.
+        fromVault({ url: `${webVault}:8443/#/vault` }),
+        fromVault({ url: `${webVault.replace("https:", "http:")}/#/vault` }),
+        fromVault({ frameId: 2 }),
+        fromVault({ url: chrome.runtime.getURL("popup/index.html") }),
+        popup,
+      ];
+      const ask = { requestId: "req-1", ids: [cipherId] };
+      const states: [AuthenticationStatus, UserId | null][] = [
+        [AuthenticationStatus.Unlocked, userId],
+        [AuthenticationStatus.Locked, userId],
+        [AuthenticationStatus.LoggedOut, null],
+      ];
+      for (const [status, account] of states) {
+        activeAccount$.next(account == null ? null : { id: account });
+        status$.next(status);
+        for (const sender of elsewhere) {
+          expect(await handOff(undefined, sender)).toBeNull();
+          // Nor for a request that isn't clean.
+          expect(await service.handOff({ requestId: "<x>" }, sender)).toBeNull();
+          expect(await service.resultsFor(ask, sender)).toBeNull();
+        }
+      }
+      // Signed out, it's nobody's web vault.
+      expect(await handOff()).toBeNull();
+      expect(openWalkPage).not.toHaveBeenCalled();
+    });
+
+    it("takes a hand-off from the unlocked account's web vault, and starts nothing", async () => {
       expect(
         await service.handOff(
           { requestId: "<x>", cipherId, list: "offboarding", ids: [cipherId] },
@@ -762,7 +803,7 @@ describe("Keykeeper assisted password change: the background", () => {
       // Nothing started: no tab, no save.
       expect(BrowserApi.createNewTab).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
-      expect(service.walkState(popup)).toEqual({
+      expect(await service.walkState(popup)).toEqual({
         list: "offboarding",
         rows: [
           { cipherId, result: null },
@@ -773,7 +814,7 @@ describe("Keykeeper assisted password change: the background", () => {
         running: null,
       });
       // Only the extension's own pages read the list.
-      expect(service.walkState(fromVault())).toBeNull();
+      expect(await service.walkState(fromVault())).toBeNull();
     });
 
     it("refuses while locked, for another account's login, one rule 6 refuses, and while a change runs", async () => {
@@ -800,9 +841,12 @@ describe("Keykeeper assisted password change: the background", () => {
       expect(
         await handOff([cipherC, "1b9b2c1e-0000-4000-8000-0000000000ff", cipherId, cipherB]),
       ).toEqual({ handedOver: true });
-      expect(service.walkState(popup)?.rows.map((r) => r.cipherId)).toEqual([cipherC, cipherId]);
+      expect((await service.walkState(popup))?.rows.map((r) => r.cipherId)).toEqual([
+        cipherC,
+        cipherId,
+      ]);
       // The login picked in the web vault comes first, wherever it is on the list.
-      expect(service.walkState(popup)?.next).toBe(cipherId);
+      expect((await service.walkState(popup))?.next).toBe(cipherId);
     });
 
     it("starts only the login the list offers, from the list page, and the note then points to the next one without a name", async () => {
@@ -811,7 +855,10 @@ describe("Keykeeper assisted password change: the background", () => {
       expect(await startNext(cipherId)).toEqual({ started: true });
       // While it runs, the list waits: no next one can start.
       expect(await startNext(cipherB)).toEqual({ started: false, reason: "running" });
-      expect(service.walkState(popup)?.running).toMatchObject({ cipherId, handedOver: false });
+      expect((await service.walkState(popup))?.running).toMatchObject({
+        cipherId,
+        handedOver: false,
+      });
 
       await load(formPage);
       await wait(1_000);
@@ -821,7 +868,7 @@ describe("Keykeeper assisted password change: the background", () => {
       for (const note of notes) {
         expect(JSON.stringify(note)).not.toMatch(/Second login|Third login/);
       }
-      expect(service.walkState(popup)).toMatchObject({
+      expect(await service.walkState(popup)).toMatchObject({
         rows: [
           { cipherId, result: "changed" },
           { cipherId: cipherB, result: null },
@@ -850,7 +897,10 @@ describe("Keykeeper assisted password change: the background", () => {
         note: "handoverCaptcha",
         next: nextLine(2),
       });
-      expect(service.walkState(popup)?.running).toMatchObject({ cipherId, handedOver: true });
+      expect((await service.walkState(popup))?.running).toMatchObject({
+        cipherId,
+        handedOver: true,
+      });
 
       read.mockReturnValue(formReading());
       fill.mockReturnValue({
@@ -865,7 +915,7 @@ describe("Keykeeper assisted password change: the background", () => {
       // The first one asks "Did the new password work?", with both passwords kept.
       expect(marker()?.state).toBe("unsure");
       expect(item.passwordHistory[0].password).toBe(OLD);
-      expect(service.walkState(popup)?.rows[0]).toEqual({ cipherId, result: "unsure" });
+      expect((await service.walkState(popup))?.rows[0]).toEqual({ cipherId, result: "unsure" });
 
       await load(formPage);
       await wait(1_000);
@@ -874,7 +924,7 @@ describe("Keykeeper assisted password change: the background", () => {
       expect(BrowserApi.createNewTab).toHaveBeenCalledTimes(2);
     });
 
-    it("a change started anywhere else doesn't go on from a hand-over", async () => {
+    it("goes on from a hand-over of a change started anywhere else too, as the list page offers", async () => {
       read.mockReturnValue(formReading({ captcha: true }));
       fill.mockReturnValue({
         url: formPage,
@@ -888,11 +938,52 @@ describe("Keykeeper assisted password change: the background", () => {
       await load(formPage);
       await wait(1_000);
       expect(service.status(cipherId)?.note).toBe("handoverCaptcha");
-      // A list handed over meanwhile is taken, but its first login waits for the change running.
+      // A list handed over meanwhile is taken, and its page offers to go on.
       expect(await handOff([cipherB, cipherC], fromVault(), cipherB)).toEqual({ handedOver: true });
-      expect(await startNext(cipherB)).toEqual({ started: false, reason: "running" });
-      expect(service.isRunning(7)).toBe(true);
-      expect(marker()?.state).toBe("pending");
+      expect((await service.walkState(popup))?.running).toMatchObject({
+        cipherId,
+        handedOver: true,
+      });
+      // Not from an item's own Change password: that one waits.
+      expect(await start({ cipherId: cipherB, repromptPassed: false })).toEqual({
+        started: false,
+        reason: "running",
+      });
+      expect(await startNext(cipherB)).toEqual({ started: true });
+      // The first one asks "Did the new password work?".
+      expect(marker()?.state).toBe("unsure");
+      expect(service.status(cipherB)).toMatchObject({ running: true });
+    });
+
+    it("keeps and opens nothing when it's locked, or the account switched, while a hand-off is read", async () => {
+      const interruptions = [
+        () => status$.next(AuthenticationStatus.Locked),
+        () => activeAccount$.next({ id: "user-2" as UserId }),
+      ];
+      for (const interrupt of interruptions) {
+        status$.next(AuthenticationStatus.Unlocked);
+        activeAccount$.next({ id: userId });
+        getAllDecrypted.mockImplementationOnce(async () => {
+          interrupt();
+          return [item, ...others];
+        });
+        expect(await handOff()).toEqual({ handedOver: false, reason: "locked" });
+        expect(await service.walkState(popup)).toBeNull();
+      }
+      expect(openWalkPage).not.toHaveBeenCalled();
+      expect(showWalkInToolbar).not.toHaveBeenCalledWith(true);
+      await wait(0);
+      expect([...kept.values()].filter((lists) => lists !== "null")).toEqual([]);
+    });
+
+    it("starts nothing when it's locked while the change's tab opens", async () => {
+      (BrowserApi.createNewTab as jest.Mock).mockImplementationOnce(async (url: string) => {
+        status$.next(AuthenticationStatus.Locked);
+        return { id: 7, url, active: true, status: "loading" } as chrome.tabs.Tab;
+      });
+      expect(await start()).toEqual({ started: false, reason: "locked" });
+      expect(service.isRunning(7)).toBe(false);
+      expect(service.status(cipherId)).toBeNull();
     });
 
     it("skips the login it offers, and the end of the list points the toolbar back at the items", async () => {
@@ -901,7 +992,7 @@ describe("Keykeeper assisted password change: the background", () => {
       expect(await service.skip({ cipherId }, fromVault())).toBe(false);
 
       expect(await service.skip({ cipherId }, popup)).toBe(true);
-      expect(service.walkState(popup)).toMatchObject({
+      expect(await service.walkState(popup)).toMatchObject({
         rows: [
           { cipherId, result: "skipped" },
           { cipherId: cipherB, result: null },
@@ -911,7 +1002,7 @@ describe("Keykeeper assisted password change: the background", () => {
       expect(showWalkInToolbar).toHaveBeenLastCalledWith(true);
 
       expect(await service.skip({ cipherId: cipherB }, popup)).toBe(true);
-      expect(service.walkState(popup)?.next).toBeNull();
+      expect((await service.walkState(popup))?.next).toBeNull();
       expect(showWalkInToolbar).toHaveBeenLastCalledWith(false);
     });
 
@@ -930,9 +1021,9 @@ describe("Keykeeper assisted password change: the background", () => {
     it("forgets the list when the list page is done with it", async () => {
       await handOff();
       expect(await service.endWalk(fromVault())).toBe(false);
-      expect(service.walkState(popup)).not.toBeNull();
+      expect(await service.walkState(popup)).not.toBeNull();
       expect(await service.endWalk(popup)).toBe(true);
-      expect(service.walkState(popup)).toBeNull();
+      expect(await service.walkState(popup)).toBeNull();
       expect(showWalkInToolbar).toHaveBeenLastCalledWith(false);
       expect(await startNext(cipherId)).toEqual({ started: false, reason: "notAllowed" });
     });
@@ -964,7 +1055,7 @@ describe("Keykeeper assisted password change: the background", () => {
       await wait(1_000);
 
       status$.next(AuthenticationStatus.Locked);
-      expect(service.walkState(popup)).toBeNull();
+      expect(await service.walkState(popup)).toBeNull();
       expect(showWalkInToolbar).toHaveBeenLastCalledWith(false);
       status$.next(AuthenticationStatus.Unlocked);
       expect(
@@ -973,7 +1064,80 @@ describe("Keykeeper assisted password change: the background", () => {
 
       await handOff();
       activeAccount$.next({ id: "user-2" as UserId });
-      expect(service.walkState(popup)).toBeNull();
+      expect(await service.walkState(popup)).toBeNull();
+    });
+
+    it("goes on with the list after the browser stopped the background, at the same place", async () => {
+      await handOff();
+      await startNext(cipherId);
+      await load(formPage);
+      await wait(1_000);
+      expect(service.status(cipherId)?.result).toBe("changed");
+
+      showWalkInToolbar.mockClear();
+      service = background();
+      expect(await service.walkState(popup)).toEqual({
+        list: "offboarding",
+        rows: [
+          { cipherId, result: "changed" },
+          { cipherId: cipherB, result: null },
+          { cipherId: cipherC, result: null },
+        ],
+        next: cipherB,
+        running: null,
+      });
+      expect(showWalkInToolbar.mock.calls).toEqual([[true]]);
+      expect(
+        await service.resultsFor({ requestId: "req-4", ids: [cipherId] }, fromVault()),
+      ).toEqual({ results: { [cipherId]: "changed" } });
+      expect(await startNext(cipherB)).toEqual({ started: true });
+    });
+
+    it("keeps ids and states only, and a change that was under way asks", async () => {
+      await handOff([cipherId, cipherB]);
+      await startNext(cipherId);
+      await wait(0);
+      const memory = [...kept.values()].join();
+      expect(JSON.parse(kept.get(userId)!)).toEqual({
+        walk: {
+          userId,
+          list: "offboarding",
+          ids: [cipherId, cipherB],
+          picked: null,
+          from: 1,
+        },
+        results: { [cipherId]: "running" },
+      });
+      expect(memory).not.toMatch(/Accounts|Second login|alice|old-password|example\.test/);
+
+      service = background();
+      expect((await service.walkState(popup))?.rows[0]).toEqual({ cipherId, result: "unsure" });
+    });
+
+    it("finds no list after locking, Done, or for another account, and the toolbar opens the items", async () => {
+      const nothingKept = async () => {
+        await wait(0);
+        showWalkInToolbar.mockClear();
+        service = background();
+        expect(await service.walkState(popup)).toBeNull();
+        expect(showWalkInToolbar.mock.calls).toEqual([[false]]);
+      };
+      await handOff();
+      status$.next(AuthenticationStatus.Locked);
+      status$.next(AuthenticationStatus.Unlocked);
+      await nothingKept();
+
+      await handOff();
+      await service.endWalk(popup);
+      await nothingKept();
+
+      await handOff();
+      await wait(0);
+      const left = kept.get(userId)!;
+      activeAccount$.next({ id: "user-2" as UserId });
+      await wait(0);
+      kept.set(userId, left);
+      await nothingKept();
     });
   });
 });

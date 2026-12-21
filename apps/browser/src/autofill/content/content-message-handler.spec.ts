@@ -152,11 +152,11 @@ describe("ContentMessageHandler", () => {
         },
         expect.any(Function),
       );
-      expect(posted).toHaveBeenCalledWith({
-        command: HAND_OFF_ANSWER,
-        requestId: "req-1",
-        answer: { handedOver: true },
-      });
+      // Posted to this page's own origin only.
+      expect(posted).toHaveBeenCalledWith(
+        { command: HAND_OFF_ANSWER, requestId: "req-1", answer: { handedOver: true } },
+        window.location.origin,
+      );
     });
 
     it("carries a question about results the same way", () => {
@@ -170,26 +170,25 @@ describe("ContentMessageHandler", () => {
         },
         expect.any(Function),
       );
-      expect(posted).toHaveBeenCalledWith({
-        command: RESULTS_ANSWER,
-        requestId: "req-2",
-        answer: { results: { c1: "changed" } },
-      });
+      expect(posted).toHaveBeenCalledWith(
+        { command: RESULTS_ANSWER, requestId: "req-2", answer: { results: { c1: "changed" } } },
+        window.location.origin,
+      );
     });
 
-    it("answers with nothing when the background doesn't answer", () => {
-      answerWith(undefined);
-      postWindowMessage(
-        { command: HAND_OFF, requestId: "req-3", cipherId: "c1", list: "weak", ids: ["c1"] },
-        vault,
-        window,
-      );
+    it("posts nothing at all when the background has no answer for the page", () => {
+      for (const response of [undefined, {}, { result: null }]) {
+        answerWith(response);
+        postWindowMessage(
+          { command: HAND_OFF, requestId: "req-3", cipherId: "c1", list: "weak", ids: ["c1"] },
+          vault,
+          window,
+        );
+        postWindowMessage({ command: RESULTS, requestId: "req-4", ids: ["c1"] }, vault, window);
+      }
 
-      expect(posted).toHaveBeenCalledWith({
-        command: HAND_OFF_ANSWER,
-        requestId: "req-3",
-        answer: null,
-      });
+      expect(sendMessageSpy).toHaveBeenCalledTimes(6);
+      expect(posted).not.toHaveBeenCalled();
     });
 
     it("drops a request without a clean request id", () => {

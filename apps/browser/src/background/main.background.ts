@@ -401,7 +401,10 @@ import {
   PASSWORD_CHANGE_SCRIPT,
   PASSWORD_CHANGE_WALK_PAGE,
 } from "../autofill/keykeeper/password-change/password-change-messages";
-import { KeykeeperPasswordChange } from "../autofill/keykeeper/password-change/password-change.background";
+import {
+  KeykeeperPasswordChange,
+  PASSWORD_CHANGE_LISTS,
+} from "../autofill/keykeeper/password-change/password-change.background";
 import { KeykeeperSiteFixes } from "../autofill/keykeeper/site-fixes";
 import { KeykeeperSiteNeverFill } from "../autofill/keykeeper/site-never-fill";
 import { KeykeeperSiteRules } from "../autofill/keykeeper/site-rules";
@@ -2103,6 +2106,14 @@ export default class MainBackground {
         } catch {
           return null;
         }
+      },
+      // The list outlives the background, which the browser stops when it's idle.
+      lists: {
+        load: (userId) =>
+          firstValueFrom(this.stateProvider.getUser(userId, PASSWORD_CHANGE_LISTS).state$),
+        save: async (userId, lists) => {
+          await this.stateProvider.getUser(userId, PASSWORD_CHANGE_LISTS).update(() => lists);
+        },
       },
       // The list page in a window of its own, beside the web vault's, as the
       // master password prompt opens; one at a time.

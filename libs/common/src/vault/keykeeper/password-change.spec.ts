@@ -158,9 +158,7 @@ describe("Keykeeper assisted password change: who may start one", () => {
     // Everything else about it still counts.
     expect(mayChangeListedPassword(listed, { edit: true, viewPassword: true })).toBe(false);
     listed.viewPassword = false;
-    expect(mayChangeListedPassword(listed, { edit: true, viewPassword: true }, allows)).toBe(
-      false,
-    );
+    expect(mayChangeListedPassword(listed, { edit: true, viewPassword: true }, allows)).toBe(false);
   });
 
   it("never takes the list's word that the person may edit over their own vault's", () => {

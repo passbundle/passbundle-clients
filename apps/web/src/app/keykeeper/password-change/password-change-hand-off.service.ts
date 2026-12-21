@@ -138,7 +138,9 @@ export class KeykeeperPasswordChangeHandOffService {
 
   /**
    * Posts a message for the extension's page script, and waits for the
-   * answer with the same random request id: null when none comes in time.
+   * answer with the same random request id, posted in this page and nowhere
+   * else (not a frame, or a window that opened it): null when none comes in
+   * time.
    */
   private ask(command: string, answerCommand: string, body: object, waitMs: number) {
     const requestId = Utils.newGuid();
@@ -149,6 +151,9 @@ export class KeykeeperPasswordChangeHandOffService {
         resolve(answer);
       };
       const onMessage = (event: MessageEvent) => {
+        if (event.source !== window || event.origin !== window.location.origin) {
+          return;
+        }
         const data = event.data as { command?: unknown; requestId?: unknown; answer?: unknown };
         if (data?.command === answerCommand && data.requestId === requestId) {
           finish(data.answer ?? null);

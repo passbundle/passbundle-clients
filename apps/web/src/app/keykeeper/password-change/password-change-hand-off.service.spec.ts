@@ -24,6 +24,9 @@ describe("KeykeeperPasswordChangeHandOffService", () => {
   let posted: Posted[];
   /** The extension's page script, as the web vault sees it: what it posts back, if anything. */
   let extension: (message: Posted) => object | undefined;
+  /** Where the answer comes from, when it isn't this page. */
+  let from: MessageEventInit;
+  const origin = window.location.origin;
 
   const answerTo = (message: Posted, answer: unknown) => ({
     command: message.command === HAND_OFF ? HAND_OFF_ANSWER : RESULTS_ANSWER,
@@ -34,12 +37,15 @@ describe("KeykeeperPasswordChangeHandOffService", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     posted = [];
+    from = {};
     extension = (message) => answerTo(message, { handedOver: true });
     jest.spyOn(window, "postMessage").mockImplementation((message: Posted) => {
       posted.push(message);
       const reply = extension(message);
       if (reply !== undefined) {
-        window.dispatchEvent(new MessageEvent("message", { data: reply }));
+        window.dispatchEvent(
+          new MessageEvent("message", { data: reply, source: window, origin, ...from }),
+        );
       }
     });
     toastService = mock<ToastService>();
@@ -120,6 +126,24 @@ describe("KeykeeperPasswordChangeHandOffService", () => {
     expect(toastService.showToast).toHaveBeenLastCalledWith(
       expect.objectContaining({ message: "keykeeperChangeOnSiteNoAnswer" }),
     );
+  });
+
+  it("takes an answer posted in this page only, not from another window or origin", async () => {
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    for (const elsewhere of [
+      { source: frame.contentWindow },
+      { source: null },
+      { origin: "https://shop.example.test" },
+    ]) {
+      from = elsewhere;
+      const handedOver = service.handOff("c1", "weak", ["c1"]);
+      await jest.advanceTimersByTimeAsync(HAND_OFF_WAIT_MS);
+      expect(await handedOver).toBe(false);
+    }
+    frame.remove();
+
+    from = {};
+    expect(await service.handOff("c1", "weak", ["c1"])).toBe(true);
   });
 
   it("asks how the logins on screen went only after a hand-off, every few seconds, while they're shown", async () => {

@@ -324,21 +324,17 @@ export default class RuntimeBackground {
       }
       // Keykeeper: the web vault hands a login over, or asks how its logins
       // went, through the page script; the background checks the page's
-      // address itself, and a hand-off starts nothing.
+      // address itself, and a hand-off starts nothing. Null for any page but
+      // the account's own web vault: the page script then posts nothing back.
       case PASSWORD_CHANGE_HAND_OFF: {
-        return (
-          (await this.main.keykeeperPasswordChange?.handOff(msg.request, sender)) ?? {
-            handedOver: false,
-            reason: "notAllowed",
-          }
-        );
+        return (await this.main.keykeeperPasswordChange?.handOff(msg.request, sender)) ?? null;
       }
       case PASSWORD_CHANGE_RESULTS: {
         return (await this.main.keykeeperPasswordChange?.resultsFor(msg.request, sender)) ?? null;
       }
       // Keykeeper: the list page, only from the extension's own pages, which it checks itself.
       case PASSWORD_CHANGE_WALK: {
-        return this.main.keykeeperPasswordChange?.walkState(sender) ?? null;
+        return (await this.main.keykeeperPasswordChange?.walkState(sender)) ?? null;
       }
       case PASSWORD_CHANGE_WALK_SKIP: {
         return (await this.main.keykeeperPasswordChange?.skip(msg, sender)) ?? false;

@@ -210,7 +210,8 @@ export class KeykeeperPasswordChangeWalkPageComponent implements OnInit, OnDestr
   protected readonly loaded = signal(false);
   /** The person's items, by id: the background sends ids only. */
   private readonly items = signal<ReadonlyMap<string, CipherView>>(new Map());
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly timer = signal<ReturnType<typeof setInterval> | null>(null);
+  private readonly destroyed = signal(false);
 
   /** The login the list offers now, with its name and site. */
   protected readonly offered = computed(() => {
@@ -240,18 +241,30 @@ export class KeykeeperPasswordChangeWalkPageComponent implements OnInit, OnDestr
 
   async ngOnInit() {
     await this.load();
-    this.timer = setInterval(() => void this.refresh(), WALK_REFRESH_MS);
+    if (this.destroyed()) {
+      return;
+    }
+    this.timer.set(setInterval(() => void this.refresh(), WALK_REFRESH_MS));
   }
 
   ngOnDestroy() {
-    if (this.timer != null) {
-      clearInterval(this.timer);
-      this.timer = null;
+    this.destroyed.set(true);
+    const timer = this.timer();
+    if (timer != null) {
+      clearInterval(timer);
+      this.timer.set(null);
     }
   }
 
   /** Reads the person's items, then the list. */
   async load() {
+    await this.readItems();
+    await this.refresh();
+    this.loaded.set(true);
+  }
+
+  /** The person's items as they are now. */
+  private async readItems() {
     try {
       const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
       const ciphers = await this.cipherService.getAllDecrypted(userId);
@@ -259,8 +272,6 @@ export class KeykeeperPasswordChangeWalkPageComponent implements OnInit, OnDestr
     } catch (error) {
       this.logService.error(error);
     }
-    await this.refresh();
-    this.loaded.set(true);
   }
 
   /** Asks the background how the list is going. */
@@ -268,7 +279,12 @@ export class KeykeeperPasswordChangeWalkPageComponent implements OnInit, OnDestr
     const answer = await BrowserApi.sendMessageWithResponse<{ result?: WalkState | null }>(
       PASSWORD_CHANGE_WALK,
     );
-    this.state.set(answer?.result ?? null);
+    const state = answer?.result ?? null;
+    if (state?.rows.some((row) => !this.items().has(row.cipherId))) {
+      // Another list handed over while this page was open, with logins newer than it.
+      await this.readItems();
+    }
+    this.state.set(state);
   }
 
   protected listWords(list: HandOffList): string {
@@ -281,6 +297,8 @@ export class KeykeeperPasswordChangeWalkPageComponent implements OnInit, OnDestr
 
   /** Change password: the master password first if the item asks, then the background starts it. */
   protected readonly start = async () => {
+    // The login as it is now: it may ask for the master password since the page opened.
+    await this.readItems();
     const next = this.offered();
     const item = next == null ? undefined : this.items().get(next.id);
     if (item == null || this.waiting()) {

@@ -6876,4 +6876,254 @@ describe("AutofillService", () => {
       expect(await fillFrom(cipher)).toEqual({ customer: "alice" });
     });
   });
+
+  // Keykeeper: a login picked on a one-time code box fills its code there
+  // and nothing else, from the menu inside the box, the keyboard shortcut,
+  // and the right-click menu (keykeeper/code-field-fill.ts, and
+  // autofill.spec.ts's code box tests in the meta repo).
+  describe("Keykeeper: a login picked on a one-time code box", () => {
+    const site = "https://login.example.test";
+    let tab: chrome.tabs.Tab;
+    const field = (opid: string, elementNumber: number, custom: Partial<AutofillField> = {}) =>
+      createAutofillFieldMock({
+        opid,
+        elementNumber,
+        htmlID: opid,
+        htmlName: opid,
+        htmlClass: "",
+        title: "",
+        "label-left": "",
+        "label-right": "",
+        "label-top": "",
+        "label-tag": "",
+        "label-aria": "",
+        placeholder: "",
+        autoCompleteType: "",
+        selectInfo: null,
+        maxLength: 999,
+        form: "__form__0",
+        value: "",
+        ...custom,
+      });
+    const username = () =>
+      field("username", 0, { "label-tag": "Username", autoCompleteType: "username" });
+    const password = () =>
+      field("password", 1, {
+        type: "password",
+        "label-tag": "Password",
+        autoCompleteType: "current-password",
+      });
+    const tagged = () =>
+      field("code", 2, {
+        "label-tag": "Verification code",
+        autoCompleteType: "one-time-code",
+        maxLength: 6,
+      });
+    const bare = () =>
+      field("f1", 2, { type: "password", "label-tag": "Enter the 6-digit code we sent you" });
+    const frame = (
+      frameId: number,
+      fields: AutofillField[],
+      custom: Partial<AutofillPageDetails> = {},
+    ) => ({
+      frameId,
+      tab,
+      details: createAutofillPageDetailsMock({
+        url: `${site}/sign-in`,
+        forms: { __form__0: createAutofillFormMock({ opid: "__form__0" }) },
+        fields,
+        ...custom,
+      }),
+    });
+    const login = (key?: string) => {
+      const cipher = new CipherView();
+      cipher.id = "login";
+      cipher.type = CipherType.Login;
+      cipher.viewPassword = true;
+      cipher.login = new LoginView();
+      cipher.login.username = "alice";
+      cipher.login.password = "correct-password";
+      if (key) {
+        cipher.login.totp = key;
+      }
+      cipher.fields = [];
+      return cipher;
+    };
+    const fill = (options: Partial<AutoFillOptions>) =>
+      autofillService.doAutoFill({
+        tab,
+        cipher: login("JBSWY3DPEHPK3PXP"),
+        pageDetails: [],
+        fillNewPassword: true,
+        allowTotpAutofill: true,
+        ...options,
+      });
+    /** What each frame's fill put where, frame by frame. */
+    const filled = () =>
+      Object.fromEntries(
+        (BrowserApi.tabSendMessage as jest.Mock).mock.calls
+          .filter(([, message]) => message?.command === "fillForm")
+          .map(([, message, options]) => [
+            options.frameId,
+            Object.fromEntries(
+              (message.fillScript.script as [string, string, string][])
+                .filter(([action]) => action === "fill_by_opid")
+                .map(([, opid, value]) => [opid, value]),
+            ),
+          ]),
+      );
+
+    beforeEach(() => {
+      tab = createChromeTabMock({ url: `${site}/sign-in` });
+      jest.spyOn(BrowserApi, "tabSendMessage").mockResolvedValue(undefined);
+      (BrowserApi.tabSendMessage as jest.Mock).mockClear();
+      jest.spyOn(autofillService, "getDefaultUriMatchStrategy").mockResolvedValue(0);
+      jest.spyOn(autofillService, "getShouldAutoCopyTotp").mockResolvedValue(false);
+      jest
+        .spyOn(billingAccountProfileStateService, "hasPremiumFromAnySource$")
+        .mockImplementation(() => of(true));
+      totpService.getCode$.mockReturnValue(of({ code: "123456", period: 30 }));
+    });
+
+    it("from the menu in a code box beside the password, fills only the code", async () => {
+      const result = await fill({
+        pageDetails: [frame(0, [username(), password(), tagged()])],
+        focusedFieldForm: "__form__0",
+        focusedFieldOpid: "code",
+        keykeeperStartFrameId: 0,
+      });
+
+      expect(result.outcome).toBe(AutofillOutcome.Filled);
+      expect(filled()).toEqual({ 0: { code: "123456" } });
+    });
+
+    it("fills nothing at all for a login without an authenticator key", async () => {
+      const result = await fill({
+        cipher: login(),
+        pageDetails: [frame(0, [username(), password(), tagged()])],
+        focusedFieldOpid: "code",
+        keykeeperStartFrameId: 0,
+      });
+
+      expect(result.outcome).toBe(AutofillOutcome.Absent);
+      expect(filled()).toEqual({});
+    });
+
+    it("never puts the password into a masked code box, from its menu or the username's", async () => {
+      await fill({
+        pageDetails: [frame(0, [username(), bare()])],
+        focusedFieldOpid: "f1",
+        keykeeperStartFrameId: 0,
+      });
+      expect(filled()).toEqual({ 0: { f1: "123456" } });
+
+      (BrowserApi.tabSendMessage as jest.Mock).mockClear();
+      await fill({
+        cipher: login(),
+        pageDetails: [frame(0, [username(), bare()])],
+        focusedFieldOpid: "username",
+        keykeeperStartFrameId: 0,
+      });
+      expect(filled()).toEqual({ 0: { username: "alice" } });
+    });
+
+    it("fills only the code with the keyboard shortcut, with the cursor in the code box", async () => {
+      await fill({
+        pageDetails: [
+          frame(0, [username(), password(), tagged()], { keykeeperFocusedOpid: "code" }),
+        ],
+        keykeeperStartedFrom: "keyboard",
+      });
+      expect(filled()).toEqual({ 0: { code: "123456" } });
+
+      // With the cursor anywhere else, the whole login, as upstream fills it.
+      (BrowserApi.tabSendMessage as jest.Mock).mockClear();
+      await fill({
+        pageDetails: [
+          frame(0, [username(), password(), tagged()], { keykeeperFocusedOpid: "username" }),
+        ],
+        keykeeperStartedFrom: "keyboard",
+      });
+      expect(filled()).toEqual({
+        0: { username: "alice", password: "correct-password", code: "123456" },
+      });
+    });
+
+    it("fills only the code from the right-click menu opened on the code box", async () => {
+      await fill({
+        pageDetails: [
+          frame(0, [username(), password(), tagged()], { keykeeperRightClickedOpid: "code" }),
+        ],
+        keykeeperStartFrameId: 0,
+        keykeeperStartedFrom: "rightClick",
+      });
+      expect(filled()).toEqual({ 0: { code: "123456" } });
+
+      (BrowserApi.tabSendMessage as jest.Mock).mockClear();
+      await fill({
+        cipher: login(),
+        pageDetails: [
+          frame(0, [username(), password(), tagged()], { keykeeperRightClickedOpid: "code" }),
+        ],
+        keykeeperStartFrameId: 0,
+        keykeeperStartedFrom: "rightClick",
+      });
+      expect(filled()).toEqual({});
+    });
+
+    it("fills no other frame, though a field there has the same id", async () => {
+      await fill({
+        pageDetails: [
+          frame(0, [username(), password(), tagged()]),
+          frame(3, [
+            field("code", 0, { "label-tag": "Username", autoCompleteType: "username" }),
+            field("password", 1, { type: "password", "label-tag": "Password" }),
+          ]),
+        ],
+        focusedFieldOpid: "code",
+        keykeeperStartFrameId: 0,
+      });
+      expect(filled()).toEqual({ 0: { code: "123456" } });
+    });
+
+    it("leaves a code box the person said never to fill", async () => {
+      const cipher = login("JBSWY3DPEHPK3PXP");
+      upsertFillRule(cipher, {
+        v: 1,
+        host: "login.example.test",
+        field: { id: "code" },
+        fill: { from: "never" },
+      });
+      await fill({
+        cipher,
+        pageDetails: [frame(0, [username(), password(), tagged()])],
+        focusedFieldOpid: "code",
+        keykeeperStartFrameId: 0,
+      });
+      expect(filled()).toEqual({});
+    });
+
+    it("never counts a masked code box as a password field", () => {
+      // No autocomplete hint on the password, which would leave the code box out anyway.
+      const plainPassword = field("password", 1, { type: "password", "label-tag": "Password" });
+      const page = createAutofillPageDetailsMock({ fields: [username(), plainPassword, bare()] });
+      expect(
+        AutofillService.loadPasswordFields(page, false, false, false, false).map((f) => f.opid),
+      ).toEqual(["password"]);
+      const verification = field("verification", 2, {
+        type: "password",
+        "label-tag": "Verification",
+        maxLength: 6,
+      });
+      expect(
+        AutofillService.loadPasswordFields(
+          createAutofillPageDetailsMock({ fields: [username(), verification] }),
+          false,
+          false,
+          false,
+          false,
+        ),
+      ).toEqual([]);
+    });
+  });
 });

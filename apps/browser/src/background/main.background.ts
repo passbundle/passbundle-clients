@@ -1779,11 +1779,15 @@ export default class MainBackground {
 
         // The user chose this cipher from the context menu, so a fill that placed nothing is
         // mitigated by copying its code. See `autofill.design.md`, "Outcomes".
-        // Keykeeper: a card may fill the frame the menu was opened in (keykeeper/card-frames.ts).
+        // Keykeeper: a card may fill the frame the menu was opened in (keykeeper/card-frames.ts),
+        // and a login opened on a one-time code box fills only its code
+        // there (keykeeper/code-field-fill.ts).
         const result = await this.autofillOrchestrator.autofillTabWithCipher(
           tab,
           cipher,
-          frameId != null ? { keykeeperStartFrameId: frameId } : undefined,
+          frameId != null
+            ? { keykeeperStartFrameId: frameId, keykeeperStartedFrom: "rightClick" }
+            : undefined,
         );
         if (shouldAutoCopyTotp(result)) {
           this.platformUtilsService.copyToClipboard(result.totp);

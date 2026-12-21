@@ -7,23 +7,12 @@ import { EncryptedOrganizationKeyData } from "../data/encrypted-organization-key
 export abstract class BaseEncryptedOrganizationKey {
   abstract get encryptedOrganizationKey(): EncString;
 
+  // Keykeeper: upstream's other kind, an organization's key encrypted with a
+  // provider's, isn't one PassBundle has or opens (DESIGN.md, "Quantum-safe
+  // encryption"): the provider's key would come as an RSA wrap, so it would be
+  // a way around the quantum-safe one.
   static fromData(data: EncryptedOrganizationKeyData) {
-    switch (data.type) {
-      case "organization":
-        return new EncryptedOrganizationKey(data.key);
-
-      case "provider":
-        return new ProviderEncryptedOrganizationKey(data.key, data.providerId);
-
-      default:
-        return null;
-    }
-  }
-
-  static isProviderEncrypted(
-    key: EncryptedOrganizationKey | ProviderEncryptedOrganizationKey,
-  ): key is ProviderEncryptedOrganizationKey {
-    return key.toData().type === "provider";
+    return data.type === "organization" ? new EncryptedOrganizationKey(data.key) : null;
   }
 }
 
@@ -74,36 +63,6 @@ export class EncryptedOrganizationKey implements BaseEncryptedOrganizationKey {
     return {
       type: "organization",
       key: this.key,
-    };
-  }
-}
-
-export class ProviderEncryptedOrganizationKey implements BaseEncryptedOrganizationKey {
-  constructor(
-    private key: string,
-    private providerId: string,
-  ) {}
-
-  async decrypt(encryptService: EncryptService, providerKeys: Record<string, SymmetricCryptoKey>) {
-    const decValue = await encryptService.unwrapSymmetricKey(
-      new EncString(this.key),
-      providerKeys[this.providerId],
-    );
-    if (decValue == null) {
-      throw new Error("Failed to decrypt organization key");
-    }
-    return decValue as OrgKey;
-  }
-
-  get encryptedOrganizationKey() {
-    return new EncString(this.key);
-  }
-
-  toData(): EncryptedOrganizationKeyData {
-    return {
-      type: "provider",
-      key: this.key,
-      providerId: this.providerId,
     };
   }
 }

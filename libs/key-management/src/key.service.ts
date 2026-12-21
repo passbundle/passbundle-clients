@@ -6,7 +6,6 @@ import {
   distinctUntilChanged,
   filter,
   firstValueFrom,
-  forkJoin,
   map,
   of,
   shareReplay,
@@ -27,7 +26,6 @@ import { USER_KEY } from "@bitwarden/common/key-management/state-definitions";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { StateService } from "@bitwarden/common/platform/abstractions/state.service";
-import { convertValues } from "@bitwarden/common/platform/misc/convert-values";
 import { USER_ENCRYPTED_ORGANIZATION_KEYS } from "@bitwarden/common/platform/services/key-state/org-keys.state";
 import { USER_ENCRYPTED_PROVIDER_KEYS } from "@bitwarden/common/platform/services/key-state/provider-keys.state";
 import { USER_EVER_HAD_USER_KEY } from "@bitwarden/common/platform/services/key-state/user-key.state";
@@ -126,11 +124,20 @@ export class DefaultKeyService implements KeyServiceAbstraction {
     await this.stateService.setUserKeyAutoUnlock(null, { userId: userId });
   }
 
+  // Keykeeper: an organization's key is kept only as the account's own wrap.
+  // Upstream's provider organizations (`providerOrgs`, whose keys open with a
+  // provider's key, an RSA wrap) are never kept, so a server that sends one
+  // can't put it in place of the quantum-safe key. PassBundle's server has none.
   async setOrgKeys(
     orgs: ProfileOrganizationResponse[],
     providerOrgs: ProfileProviderOrganizationResponse[],
     userId: UserId,
   ): Promise<void> {
+    if (providerOrgs.length > 0) {
+      this.logService.error(
+        "Keykeeper: the server sent organization keys by way of a provider, which are never used.",
+      );
+    }
     await this.stateProvider.getUser(userId, USER_ENCRYPTED_ORGANIZATION_KEYS).update(() => {
       const encOrgKeyData: { [orgId: string]: EncryptedOrganizationKeyData } = {};
 
@@ -141,13 +148,6 @@ export class DefaultKeyService implements KeyServiceAbstraction {
         };
       }
 
-      for (const org of providerOrgs) {
-        encOrgKeyData[org.id] = {
-          type: "provider",
-          providerId: org.providerId,
-          key: org.key,
-        };
-      }
       return encOrgKeyData;
     });
   }
@@ -166,28 +166,14 @@ export class DefaultKeyService implements KeyServiceAbstraction {
     await this.stateProvider.setUserState(USER_ENCRYPTED_ORGANIZATION_KEYS, null, userId);
   }
 
+  // Keykeeper: PassBundle has no providers, and a provider's key comes as an
+  // RSA wrap: none is kept or opened, and one kept before is dropped.
   async setProviderKeys(providers: ProfileProviderResponse[], userId: UserId): Promise<void> {
-    await this.stateProvider.getUser(userId, USER_ENCRYPTED_PROVIDER_KEYS).update(() => {
-      const encProviderKeys: { [providerId: ProviderId]: EncryptedString } = {};
-
-      providers.forEach((provider) => {
-        encProviderKeys[provider.id as ProviderId] = provider.key as EncryptedString;
-      });
-
-      return encProviderKeys;
-    });
+    await this.clearProviderKeys(userId);
   }
 
   providerKeys$(userId: UserId): Observable<Record<ProviderId, ProviderKey> | null> {
-    return this.userPrivateKey$(userId).pipe(
-      switchMap((userPrivateKey) => {
-        if (userPrivateKey == null) {
-          return of(null);
-        }
-
-        return this.providerKeysHelper$(userId, userPrivateKey);
-      }),
-    );
+    return of(null);
   }
 
   private async clearProviderKeys(userId: UserId): Promise<void> {
@@ -365,46 +351,6 @@ export class DefaultKeyService implements KeyServiceAbstraction {
       .state$.pipe(distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)));
   }
 
-  private encryptedProviderKeysState$(userId: UserId) {
-    return this.stateProvider
-      .getUser(userId, USER_ENCRYPTED_PROVIDER_KEYS)
-      .state$.pipe(distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)));
-  }
-
-  /**
-   * A helper for decrypting provider keys that requires a user id and that users decrypted private key
-   * this is helpful for when you may have already grabbed the user private key and don't want to redo
-   * that work to get the provider keys.
-   */
-  private providerKeysHelper$(
-    userId: UserId,
-    userPrivateKey: UserPrivateKey,
-  ): Observable<Record<ProviderId, ProviderKey> | null> {
-    return this.encryptedProviderKeysState$(userId).pipe(
-      // Convert each value in the record to it's own decryption observable
-      convertValues(async (_, value) => {
-        const decapsulatedKey = await this.encryptService.decapsulateKeyUnsigned(
-          new EncString(value),
-          userPrivateKey,
-        );
-        return decapsulatedKey as ProviderKey;
-      }),
-      // switchMap since there are no side effects
-      switchMap((encryptedProviderKeys) => {
-        if (encryptedProviderKeys == null) {
-          return of(null);
-        }
-
-        // Can't give an empty record to forkJoin
-        if (Object.keys(encryptedProviderKeys).length === 0) {
-          return of({});
-        }
-
-        return forkJoin(encryptedProviderKeys);
-      }),
-    );
-  }
-
   orgKeys$(userId: UserId): Observable<Record<OrganizationId, OrgKey> | null> {
     return this.cipherDecryptionKeys$(userId).pipe(map((keys) => keys?.orgKeys ?? null));
   }
@@ -419,11 +365,10 @@ export class DefaultKeyService implements KeyServiceAbstraction {
 
         return combineLatest([
           this.encryptedOrgKeysState$(userId),
-          this.providerKeysHelper$(userId, userPrivateKey),
           // Keykeeper: organization keys open with the account's quantum-safe key.
           this.hybridKeyPair$(userId),
         ]).pipe(
-          switchMap(async ([encryptedOrgKeys, providerKeys, hybridKey]) => {
+          switchMap(async ([encryptedOrgKeys, hybridKey]) => {
             const measurement = this.logService.startMeasurement(
               PerfTrackGroup.Unlock,
               "Crypto",
@@ -442,33 +387,18 @@ export class DefaultKeyService implements KeyServiceAbstraction {
                 continue;
               }
 
-              let orgKey: EncString;
-
-              // Because the SDK only supports user encrypted org keys, we need to re-encrypt
-              // any provider encrypted org keys with the user's public key. This should be removed
-              // once the SDK has support for provider keys.
-              if (BaseEncryptedOrganizationKey.isProviderEncrypted(encrypted)) {
-                if (providerKeys == null) {
-                  continue;
-                }
-                orgKey = await this.encryptService.encapsulateKeyUnsigned(
-                  await encrypted.decrypt(this.encryptService, providerKeys!),
-                  userPubKey!,
-                );
-              } else {
-                // Keykeeper: the bridge to the SDK (DESIGN.md, "The web vault,
-                // the extension, and the tool"), which opens organization keys
-                // only as RSA wraps. Each `pq1.` key is opened with the
-                // account's quantum-safe key and wrapped to the account's own
-                // RSA public key here, in memory only: it goes to
-                // initialize_org_crypto and is never stored or sent. Anything
-                // else, the old RSA wrap included, isn't passed on.
-                const opened = await this.openOrganizationKey(encrypted, hybridKey, orgId, userId);
-                if (opened == null) {
-                  continue;
-                }
-                orgKey = await this.encryptService.encapsulateKeyUnsigned(opened, userPubKey!);
+              // Keykeeper: the bridge to the SDK (DESIGN.md, "The web vault,
+              // the extension, and the tool"), which opens organization keys
+              // only as RSA wraps. Each `pq1.` key is opened with the
+              // account's quantum-safe key and wrapped to the account's own
+              // RSA public key here, in memory only: it goes to
+              // initialize_org_crypto and is never stored or sent. Anything
+              // else, the old RSA wrap included, isn't passed on.
+              const opened = await this.openOrganizationKey(encrypted, hybridKey, orgId, userId);
+              if (opened == null) {
+                continue;
               }
+              const orgKey = await this.encryptService.encapsulateKeyUnsigned(opened, userPubKey!);
 
               result[orgId] = orgKey;
             }
@@ -588,11 +518,10 @@ export class DefaultKeyService implements KeyServiceAbstraction {
 
         return combineLatest([
           this.encryptedOrgKeysState$(userId),
-          this.providerKeysHelper$(userId, userPrivateKey),
           // Keykeeper: organization keys open with the account's quantum-safe key.
           this.hybridKeyPairWith$(userId, userKeys.userKey),
         ]).pipe(
-          switchMap(async ([encryptedOrgKeys, providerKeys, hybridKey]) => {
+          switchMap(async ([encryptedOrgKeys, hybridKey]) => {
             const result: Record<OrganizationId, OrgKey> = {};
             encryptedOrgKeys = encryptedOrgKeys ?? {};
             for (const orgId of Object.keys(encryptedOrgKeys) as OrganizationId[]) {
@@ -604,25 +533,15 @@ export class DefaultKeyService implements KeyServiceAbstraction {
                 continue;
               }
 
-              let decrypted: OrgKey;
-
-              if (BaseEncryptedOrganizationKey.isProviderEncrypted(encrypted)) {
-                if (providerKeys == null) {
-                  continue;
-                }
-                decrypted = await encrypted.decrypt(this.encryptService, providerKeys!);
-              } else {
-                // Keykeeper: a `pq1.` wrap, opened with the account's
-                // quantum-safe key; anything else, the old RSA wrap included,
-                // isn't opened, and the organization's items stay closed.
-                const opened = await this.openOrganizationKey(encrypted, hybridKey, orgId, userId);
-                if (opened == null) {
-                  continue;
-                }
-                decrypted = opened;
+              // Keykeeper: a `pq1.` wrap, opened with the account's
+              // quantum-safe key; anything else, the old RSA wrap included,
+              // isn't opened, and the organization's items stay closed.
+              const opened = await this.openOrganizationKey(encrypted, hybridKey, orgId, userId);
+              if (opened == null) {
+                continue;
               }
 
-              result[orgId] = decrypted;
+              result[orgId] = opened;
             }
 
             return result;

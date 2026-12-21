@@ -415,16 +415,19 @@ export class VaultFilterComponent implements OnInit, OnDestroy {
   }
 
   protected async addArchiveFilter(userId: UserId): Promise<VaultFilterSection> {
-    const [hasArchivedCiphers, userHasPremium] = await firstValueFrom(
+    // Keykeeper: whether they can archive, not whether they have Premium:
+    // Archive is free on every plan (DESIGN.md, "Plans and billing",
+    // decision 1), so the filter has no Premium badge and asks for nothing.
+    const [hasArchivedCiphers, userCanArchive] = await firstValueFrom(
       combineLatest([
         this.cipherArchiveService
           .archivedCiphers$(userId)
           .pipe(map((archivedCiphers) => archivedCiphers.length > 0)),
-        this.cipherArchiveService.userHasPremium$(userId),
+        this.cipherArchiveService.userCanArchive$(userId),
       ]),
     );
 
-    const promptForPremiumOnFilter = !userHasPremium && !hasArchivedCiphers;
+    const promptForPremiumOnFilter = !userCanArchive && !hasArchivedCiphers;
 
     const archiveFilterSection: VaultFilterSection = {
       data$: this.vaultFilterService.buildTypeTree(
@@ -448,12 +451,14 @@ export class VaultFilterComponent implements OnInit, OnDestroy {
         isSelectable: true,
       },
       action: this.applyTypeFilter as (filterNode: TreeNode<VaultFilterType>) => Promise<void>,
-      premiumOptions: {
-        showBadgeForNonPremium: true,
-        blockFilterAction: promptForPremiumOnFilter
-          ? async () => await this.premiumUpgradePromptService.promptForPremium()
-          : undefined,
-      },
+      premiumOptions: userCanArchive
+        ? undefined
+        : {
+            showBadgeForNonPremium: true,
+            blockFilterAction: promptForPremiumOnFilter
+              ? async () => await this.premiumUpgradePromptService.promptForPremium()
+              : undefined,
+          },
     };
     return archiveFilterSection;
   }

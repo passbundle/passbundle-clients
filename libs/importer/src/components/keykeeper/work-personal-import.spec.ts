@@ -91,14 +91,15 @@ describe("Sorting an import into work and personal", () => {
     expect(split.review.map((r) => r.index)).toEqual([6, 9, 10]);
   });
 
-  it("sends what isn't a login where the import was going", () => {
+  it("asks about what isn't a login, which has nothing to sort by", () => {
     const split = splitImport(
       [note("Office Wi-Fi"), login("https://www.chase.com/", "ana.lopez@gmail.com")],
       work,
       personal,
     );
 
-    expect(split.work).toEqual([0]);
+    expect(split.work).toEqual([]);
+    expect(split.review).toEqual([{ index: 0, site: "Office Wi-Fi", username: "", start: "skip" }]);
     expect(split.personal).toEqual([1]);
   });
 

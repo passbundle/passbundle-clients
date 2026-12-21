@@ -146,6 +146,52 @@ describe("a work account and a personal account side by side (DESIGN.md, Work an
     });
   });
 
+  it("doesn't take a login in the person's own folder as the organization's word on its site", async () => {
+    organizationService.organizations$.mockReturnValue(of([]));
+    const mine = login("ana.lopez@gmail.com", "https://mail.google.com/", ORG);
+    mine.collectionIds = [OWN];
+    const both = login("front@harbor-dental.example", "https://scheduler.example.test/", ORG);
+    both.collectionIds = [OWN, "team"];
+    cipherService.getAllDecrypted.mockResolvedValue([mine, both]);
+    const side = await sut.workSide(WORK);
+    expect(side.sharedWebsites).toEqual(["https://scheduler.example.test/"]);
+  });
+
+  it("lets an item out only where its folder lets the person see its password, share it, and delete it", async () => {
+    const grid = {
+      seePasswords: true,
+      create: true,
+      edit: true,
+      delete: true,
+      export: false,
+      share: true,
+      print: true,
+      viewHistory: true,
+      manage: false,
+    };
+    const inFolder = (change: Partial<typeof grid>) =>
+      collections.encryptedCollections$.mockReturnValue(
+        of([
+          Object.assign(folder(CollectionTypes.DefaultUserCollection, undefined), {
+            keykeeper: { ...grid, ...change },
+          }),
+        ]),
+      );
+    const item = login("ana", "https://portal.harbor-dental.example/", ORG);
+    item.collectionIds = [OWN];
+    inFolder({});
+    await expect(sut.mayTakeOut(WORK, item)).resolves.toBe(true);
+    for (const change of [{ seePasswords: false }, { share: false }, { delete: false }]) {
+      inFolder(change);
+      await expect(sut.mayTakeOut(WORK, item)).resolves.toBe(false);
+    }
+    inFolder({});
+    item.viewPassword = false;
+    await expect(sut.mayTakeOut(WORK, item)).resolves.toBe(false);
+    // The person's own.
+    await expect(sut.mayTakeOut(HOME, login("ana", "https://x.example/"))).resolves.toBe(true);
+  });
+
   it("gives only a locked account's email, never opening its items", async () => {
     await expect(sut.personalSide(HOME)).resolves.toEqual({
       email: "ana.lopez@gmail.com",

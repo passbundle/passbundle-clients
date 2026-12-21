@@ -245,13 +245,18 @@ export class KeykeeperBrowserImportComponent implements OnInit {
       this.personalBlocked.set(binds);
       return;
     }
+    this.showTarget(target);
+  }
+
+  /** Where the import goes, with what's in its way. */
+  private showTarget(target: SortTarget | null) {
     this.sortTarget.set(target);
-    if (target.ownFolder == null) {
-      this.notReady.set(notReadyText(target.organization.name));
-    }
-    if (target.personalAccount != null && !target.personalAccount.unlocked) {
-      this.unlockNotice.set(unlockText(target.personalAccount.email));
-    }
+    this.personalBlocked.set(target == null);
+    this.notReady.set(
+      target != null && target.ownFolder == null ? notReadyText(target.organization.name) : null,
+    );
+    const account = target?.personalAccount;
+    this.unlockNotice.set(account != null && !account.unlocked ? unlockText(account.email) : null);
   }
 
   protected nameOf(id: BrowserId): string {
@@ -312,9 +317,14 @@ export class KeykeeperBrowserImportComponent implements OnInit {
       );
       return;
     }
-    const target = this.sortTarget();
-    if (target != null) {
-      await this.importSorted(target, parsed);
+    if (this.sortTarget() != null) {
+      // As it is now: the personal account may have been unlocked, or the
+      // folder made, since this opened.
+      const target = await this.sorter?.target();
+      this.showTarget(target ?? null);
+      if (target != null) {
+        await this.importSorted(target, parsed);
+      }
       return;
     }
     const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));

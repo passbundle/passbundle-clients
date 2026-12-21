@@ -12,6 +12,7 @@ import { ApiService } from "../../abstractions/api.service";
 import { OrganizationService } from "../../admin-console/abstractions/organization/organization.service.abstraction";
 import { PolicyService } from "../../admin-console/abstractions/policy/policy.service.abstraction";
 import { PolicyType } from "../../admin-console/enums";
+import { itemGrid } from "../../admin-console/keykeeper/folder-permissions";
 import { Collection, CollectionTypes } from "../../admin-console/models/collections/collection";
 import { AccountService } from "../../auth/abstractions/account.service";
 import { AuthService } from "../../auth/abstractions/auth.service";
@@ -86,19 +87,26 @@ export class KeykeeperWorkPersonalAccounts {
    * What this account tells the classifier as the work account: its
    * organizations' email domains and work sites, its email, and, while it's
    * unlocked, its logins' usernames and the websites of the logins in its
-   * organizations' folders.
+   * organizations' shared folders. The person's own folder isn't the
+   * organization's word on a site: what an import sorted there, wrongly
+   * perhaps, would make every login for that site Work.
    */
   async workSide(userId: UserId): Promise<WorkSide> {
-    const [organizations, email, logins] = await Promise.all([
+    const [organizations, email, logins, collections] = await Promise.all([
       firstValueFrom(this.organizationService.organizations$(userId)),
       this.emailOf(userId),
       this.loginsOf(userId),
+      firstValueFrom(this.collections.encryptedCollections$(userId)),
     ]);
+    const own = new Set((collections ?? []).filter(isOwnFolder).map((c) => c.id as string));
+    const shared = (c: CipherView) =>
+      c.organizationId != null &&
+      ((c.collectionIds ?? []).length === 0 || c.collectionIds.some((id) => !own.has(id)));
     return {
       orgDomains: (organizations ?? []).flatMap((o) => o.keykeeperEmailDomains ?? []),
       workSites: (organizations ?? []).flatMap((o) => o.keykeeperWorkSites ?? []),
       sharedWebsites: logins
-        .filter((c) => c.organizationId != null)
+        .filter(shared)
         .flatMap((c) => (c.login?.uris ?? []).map((u) => u.uri ?? ""))
         .filter((u) => u !== ""),
       email,
@@ -130,17 +138,23 @@ export class KeykeeperWorkPersonalAccounts {
     const collections =
       (await firstValueFrom(this.collections.encryptedCollections$(userId))) ?? [];
     for (const organizationId of binding) {
-      const own = collections.find(
-        (c) =>
-          c.organizationId === organizationId &&
-          c.type === CollectionTypes.DefaultUserCollection &&
-          !c.defaultUserCollectionEmail,
-      );
+      const own = collections.find((c) => c.organizationId === organizationId && isOwnFolder(c));
       if (own != null) {
         return { organizationId, collectionId: own.id };
       }
     }
     return null;
+  }
+
+  /**
+   * Whether the person may take this item out of its account: its password
+   * isn't hidden from them, and a shared folder it's in lets them see
+   * passwords, share, and delete. Their own items, always.
+   */
+  async mayTakeOut(userId: UserId, cipher: CipherView): Promise<boolean> {
+    const folders = (await firstValueFrom(this.collections.encryptedCollections$(userId))) ?? [];
+    const grid = itemGrid(cipher, folders);
+    return cipher.viewPassword !== false && grid.seePasswords && grid.share && grid.delete;
   }
 
   /**
@@ -210,6 +224,19 @@ export class KeykeeperWorkPersonalAccounts {
     const all = await this.cipherService.getAllDecrypted(userId);
     return (all ?? []).filter((c) => c.type === CipherType.Login && !c.isDeleted);
   }
+}
+
+/**
+ * Whether a shared folder is the account's own in its organization: a default
+ * user collection the server sends without its member's email.
+ */
+export function isOwnFolder(folder: {
+  type: number;
+  defaultUserCollectionEmail?: string | null;
+}): boolean {
+  return (
+    folder.type === CollectionTypes.DefaultUserCollection && !folder.defaultUserCollectionEmail
+  );
 }
 
 function usernamesOf(logins: CipherView[]): string[] {

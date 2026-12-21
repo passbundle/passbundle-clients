@@ -3168,7 +3168,7 @@
     }
   },
   "keykeeperMoveToWorkConfirm": {
-    "message": "Move $NAME$ to Work? $ORGANIZATION$'s owners and admins will be able to see it.",
+    "message": "Move $NAME$ to Work? $ORGANIZATION$'s owners and admins will be able to see it. The one in Personal goes to your trash.",
     "placeholders": {
       "name": {
         "content": "$1",
@@ -3182,6 +3182,15 @@
   },
   "keykeeperMove": {
     "message": "Move"
+  },
+  "keykeeperMoveNotAllowed": {
+    "message": "Your organization doesn't let you see this login's password and share it, so it stays in Work."
+  },
+  "keykeeperMoveHasAttachments": {
+    "message": "This login has attachments, which can't move with it, so it stays in this account."
+  },
+  "keykeeperMoveNotAllOpens": {
+    "message": "Part of this login can't be opened here, so it can't move without losing it. Update PassBundle and try again."
   },
   "keykeeperMovedToPersonal": {
     "message": "Moved to Personal."

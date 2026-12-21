@@ -49,6 +49,15 @@ describe("logins an import sorted (DESIGN.md, Work and personal, Fixing a sort)"
     expect(api.send).not.toHaveBeenCalled();
   });
 
+  it("are marked a few at a time, since the server takes at most 1,000", async () => {
+    const api = mock<ApiService>();
+    api.send.mockImplementation(async (_method, _path, body: any) => ({ marked: body.ids }));
+    const ids = Array.from({ length: 1100 }, (_v, i) => `item-${i}`);
+    await expect(markSorted(api, USER, ids)).resolves.toEqual(ids);
+    const sizes = api.send.mock.calls.map(([, , body]) => (body as any).ids.length);
+    expect(sizes).toEqual([250, 250, 250, 250, 100]);
+  });
+
   it("move out of Work through the work account's server", async () => {
     const api = mock<ApiService>();
     api.send.mockResolvedValue(null);

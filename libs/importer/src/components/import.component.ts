@@ -55,6 +55,7 @@ import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { isId, OrganizationId } from "@bitwarden/common/types/guid";
 import { FolderService } from "@bitwarden/common/vault/abstractions/folder/folder.service.abstraction";
 import { SyncService } from "@bitwarden/common/vault/abstractions/sync/sync.service.abstraction";
+import { isOwnFolder } from "@bitwarden/common/vault/keykeeper/work-personal-accounts";
 import { FolderView } from "@bitwarden/common/vault/models/view/folder.view";
 import { RestrictedItemTypesService } from "@bitwarden/common/vault/services/restricted-item-types.service";
 import {
@@ -122,10 +123,12 @@ import { chooseMspCustomer, mspImportSteps } from "./keykeeper/msp-import";
 import { KeykeeperSortedImport } from "./keykeeper/sorted-import";
 import {
   decide,
+  mayImportInto,
   outcomeLines,
   pickItems,
   splitImport,
   unlockText,
+  unsortedText,
   weakAndReused,
 } from "./keykeeper/work-personal-import";
 import { reviewUnsure } from "./keykeeper/work-personal-review-dialog.component";
@@ -565,7 +568,8 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
       combineLatestWith(this.collectionService.decryptedCollections$(userId)),
       map(([organizations, collections]) =>
         organizations
-          .filter((org) => collections.some((c) => c.organizationId === org.id && c.manage))
+          // Keykeeper: or their own folder there, which they don't manage.
+          .filter((org) => collections.some((c) => c.organizationId === org.id && mayImportInto(c)))
           .sort(Utils.getSortFunction(this.i18nService, "name")),
       ),
     );
@@ -596,7 +600,7 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
             .pipe(
               map((decryptedCollections) =>
                 decryptedCollections
-                  .filter((c2) => c2.organizationId === value && c2.manage)
+                  .filter((c2) => c2.organizationId === value && mayImportInto(c2))
                   .sort(Utils.getSortFunction(this.i18nService, "name")),
               ),
             );
@@ -704,27 +708,53 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
     }
   }
 
+  /** Keykeeper: the destination, when it's the person's own folder in an organization. */
+  private keykeeperOwnFolder(): CollectionView | null {
+    const destination = this.formGroup.controls.targetSelector.value;
+    return !this.isFromAC && destination instanceof CollectionView && isOwnFolder(destination)
+      ? destination
+      : null;
+  }
+
+  /**
+   * Keykeeper: before an import into the person's own folder in a work account
+   * that wasn't sorted: one whose importer saves the items itself as it reads
+   * them, or into a second organization's own folder, which the sorting
+   * doesn't know. Says so, with where everything goes and who sees it, before
+   * anything is sent. Whether to go on.
+   */
+  private async keykeeperGoesUnsorted(): Promise<boolean> {
+    if (this.keykeeperOwnFolder() == null) {
+      return true;
+    }
+    const target = await this.keykeeperSorter?.target();
+    if (target == null) {
+      return true;
+    }
+    return await this.dialogService.openSimpleDialog({
+      title: "Import everything into Work?",
+      content: unsortedText(this.organization?.name ?? target.organization.name),
+      acceptButtonText: "Import everything",
+      cancelButtonText: "Cancel",
+      type: "warning",
+    });
+  }
+
   /**
    * Keykeeper: an import into the person's own folder, in a work account the
    * policy binds, sorts each login before anything is saved: work ones stay
    * in their own folder, personal ones go to their personal account when
    * it's unlocked here (otherwise they're counted and stay in the file), and
    * the unsure ones go on a short review first. Anything that isn't a login
-   * has nothing to sort by and goes where the import was going. False when
-   * this import doesn't sort (another destination, or this app can't).
+   * has nothing to sort by, so it's on the review too. False when this
+   * import doesn't sort (another destination, or this app can't).
    */
-  private async keykeeperImportSorted(importer: Importer, contents: string): Promise<boolean> {
-    const destination = this.formGroup.controls.targetSelector.value;
-    if (
-      this.isFromAC ||
-      this.keykeeperSorter == null ||
-      !(destination instanceof CollectionView) ||
-      destination.type !== CollectionTypes.DefaultUserCollection ||
-      destination.defaultUserCollectionEmail != null
-    ) {
+  private async keykeeperImportSorted(parse: () => Promise<ImportResult>): Promise<boolean> {
+    const sorter = this.keykeeperSorter;
+    const destination = this.keykeeperOwnFolder();
+    if (sorter == null || destination == null) {
       return false;
     }
-    const sorter = this.keykeeperSorter;
     const target = await sorter.target();
     if (target == null || target.ownFolder?.id !== destination.id) {
       return false;
@@ -732,7 +762,7 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
     try {
       let parsed: ImportResult;
       try {
-        parsed = await importer.parse(contents);
+        parsed = await parse();
       } catch (error) {
         throw error instanceof SyntaxError
           ? new Error(this.i18nService.t("importFormatError"))
@@ -883,7 +913,10 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
 
     // Keykeeper: into the person's own folder in a work account, each login
     // is sorted first (DESIGN.md, "Work and personal").
-    if (await this.keykeeperImportSorted(importer, importContents)) {
+    if (
+      (await this.keykeeperImportSorted(() => importer.parse(importContents))) ||
+      !(await this.keykeeperGoesUnsorted())
+    ) {
       return;
     }
 
@@ -936,7 +969,7 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
         return;
       }
 
-      if (!(await this.validateImport())) {
+      if (!(await this.validateImport()) || !(await this.keykeeperGoesUnsorted())) {
         return;
       }
 
@@ -983,6 +1016,14 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
 
   protected async performDirectImport(result: ImportResult) {
     if (!(await this.validateImport())) {
+      return;
+    }
+
+    // Keykeeper: sorted as a file is (DESIGN.md, "Work and personal").
+    if (
+      (await this.keykeeperImportSorted(() => Promise.resolve(result))) ||
+      !(await this.keykeeperGoesUnsorted())
+    ) {
       return;
     }
 
@@ -1037,7 +1078,7 @@ export class ImportComponent implements OnInit, OnDestroy, AfterViewInit {
 
   /** Generic flow for any SDK-backed importer: read bytes, collect declared credentials, submit. */
   private async performSdkImport() {
-    if (!(await this.validateImport())) {
+    if (!(await this.validateImport()) || !(await this.keykeeperGoesUnsorted())) {
       return;
     }
 

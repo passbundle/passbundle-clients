@@ -249,6 +249,23 @@ describe("KeykeeperBrowserImportComponent", () => {
       );
     });
 
+    it("goes by the accounts as they are at Import: one unlocked since takes its logins", async () => {
+      const unlocked = target;
+      target = {
+        ...unlocked,
+        personalAccount: { ...unlocked.personalAccount!, unlocked: false },
+        personal: null,
+      };
+      const el = await render();
+      target = unlocked;
+
+      await importText(el, CHROME);
+
+      const [, , personal] = sorter.save.mock.calls[0];
+      expect(personal.map((c) => c.login.username)).toContain("ana.lopez@gmail.com");
+      expect(el.querySelector('[data-testid="browser-import-unlock"]')).toBeNull();
+    });
+
     it("reads nothing until the person's own folder is made", async () => {
       target.ownFolder = null;
       const el = await render();

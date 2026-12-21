@@ -117,9 +117,11 @@ export function emailDomain(username: string | null | undefined): string | null 
 
 /**
  * A website's host, or null for anything that isn't a website: with "://",
- * only http and https; without, the whole text is the address. The host is
- * what comes before the first "/", "?", or "#", without anything up to an
- * "@" and without a ":port". No URL parser, so every app reads it the same.
+ * only http and https; without, the whole text is the address, unless what
+ * follows its first ":" isn't a port ("mailto:"). The host is what comes
+ * before the first "/", "\\", "?", or "#" (browsers read a backslash there as
+ * a slash), without anything up to an "@" and without a ":port"; an IPv6
+ * address keeps its brackets. No URL parser, so every app reads it the same.
  */
 export function websiteHost(uri: string | null | undefined): string | null {
   let rest = (uri ?? "").trim();
@@ -131,15 +133,20 @@ export function websiteHost(uri: string | null | undefined): string | null {
     }
     rest = rest.slice(marker + 3);
   }
-  const end = rest.search(/[/?#]/);
+  const end = rest.search(/[/\\?#]/);
   let host = end >= 0 ? rest.slice(0, end) : rest;
+  if (marker < 0 && !host.startsWith("[") && /:.*[^0-9]/.test(host.slice(host.indexOf(":")))) {
+    return null;
+  }
   const at = host.lastIndexOf("@");
   if (at >= 0) {
     host = host.slice(at + 1);
   }
-  const colon = host.indexOf(":");
-  if (colon >= 0) {
-    host = host.slice(0, colon);
+  // An IPv6 address has colons of its own, inside its brackets.
+  const bracket = host.startsWith("[") ? host.indexOf("]") : -1;
+  const port = bracket >= 0 ? bracket + 1 : host.indexOf(":");
+  if (port >= 0) {
+    host = host.slice(0, port);
   }
   host = normalizeDomain(host);
   return host === "" ? null : host;

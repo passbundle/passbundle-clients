@@ -13,14 +13,18 @@ import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { CipherId, CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
+import { CipherType } from "@bitwarden/common/vault/enums";
 import {
   KeykeeperWorkPersonalAccounts,
   WorkPersonalAccount,
 } from "@bitwarden/common/vault/keykeeper/work-personal-accounts";
 import { CipherData } from "@bitwarden/common/vault/models/data/cipher.data";
 import { CipherResponse } from "@bitwarden/common/vault/models/response/cipher.response";
+import { AttachmentView } from "@bitwarden/common/vault/models/view/attachment.view";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
+import { Fido2CredentialView } from "@bitwarden/common/vault/models/view/fido2-credential.view";
 import { DialogService, ToastService } from "@bitwarden/components";
+import { PasswordRepromptService } from "@bitwarden/vault";
 
 import { copyOf, KeykeeperSortFixComponent } from "./keykeeper-sort-fix.component";
 
@@ -51,6 +55,7 @@ describe("moving a login an import sorted to the other account, in the extension
   const toastService = mock<ToastService>();
   const router = mock<Router>();
   const organizationService = mock<OrganizationService>();
+  const reprompt = mock<PasswordRepromptService>();
   let accounts: ReturnType<typeof mock<KeykeeperWorkPersonalAccounts>>;
   let sut: KeykeeperSortFixComponent;
   let stored: Record<string, CipherData>;
@@ -96,6 +101,7 @@ describe("moving a login an import sorted to the other account, in the extension
         { provide: ToastService, useValue: toastService },
         { provide: I18nService, useValue: i18n },
         { provide: Router, useValue: router },
+        { provide: PasswordRepromptService, useValue: reprompt },
         { provide: AuthService, useValue: mock<AuthService>() },
         { provide: PolicyService, useValue: mock<PolicyService>() },
         { provide: CollectionService, useValue: mock<CollectionService>() },
@@ -104,6 +110,8 @@ describe("moving a login an import sorted to the other account, in the extension
     sut = TestBed.runInInjectionContext(() => new KeykeeperSortFixComponent());
     accounts = mock<KeykeeperWorkPersonalAccounts>();
     accounts.accounts.mockResolvedValue([work, home]);
+    accounts.mayTakeOut.mockResolvedValue(true);
+    reprompt.passwordRepromptCheck.mockResolvedValue(true);
     accounts.ownFolder.mockResolvedValue({
       organizationId: ORG,
       collectionId: "own" as CollectionId,
@@ -112,6 +120,9 @@ describe("moving a login an import sorted to the other account, in the extension
   });
 
   const offered = () => (sut as any).fix();
+  const whyNot = () => (sut as any).whyNot();
+  /** The server's answer to a refusal, as ApiService throws it. */
+  const refusal = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
 
   it("offers Move to Personal on a work login an import sorted, within 7 days", async () => {
     sorted("a", 6.9);
@@ -183,7 +194,7 @@ describe("moving a login an import sorted to the other account, in the extension
     accounts.saveInAccount.mockResolvedValue(["copy-1"]);
     apiService.send.mockImplementation(async (method: string, path: string) => {
       if (path.endsWith("/move-to-personal")) {
-        throw new Error(
+        throw refusal(
           "Items in Work can be moved to Personal only in the 7 days after an import sorted them.",
         );
       }
@@ -197,7 +208,7 @@ describe("moving a login an import sorted to the other account, in the extension
     expect(cipherService.delete).not.toHaveBeenCalledWith("a", WORK);
   });
 
-  it("moves into Work: the copy saved in the own folder and marked, then the personal one deleted for good", async () => {
+  it("moves into Work: the copy saved in the own folder and marked, then the personal one to the trash", async () => {
     active.next({ id: HOME });
     sorted("p", 1);
     const cipher = item("p");
@@ -215,7 +226,112 @@ describe("moving a login an import sorted to the other account, in the extension
       WORK,
       true,
     );
-    expect(cipherService.deleteWithServer).toHaveBeenCalledWith("p", HOME);
+    expect(cipherService.softDeleteWithServer).toHaveBeenCalledWith("p", HOME);
+    expect(cipherService.deleteWithServer).not.toHaveBeenCalled();
+  });
+
+  it("says why instead of offering it: hidden or not to be shared, with attachments, or not opened whole", async () => {
+    sorted("a", 1);
+    const cases: [string, string, (c: CipherView) => void][] = [
+      [
+        "not allowed",
+        "keykeeperMoveNotAllowed",
+        () => accounts.mayTakeOut.mockResolvedValue(false),
+      ],
+      [
+        "attachments",
+        "keykeeperMoveHasAttachments",
+        (c) => (c.attachments = [new AttachmentView()]),
+      ],
+      ["didn't open", "keykeeperMoveNotAllOpens", (c) => (c.decryptionFailure = true)],
+      [
+        "a passkey that didn't open",
+        "keykeeperMoveNotAllOpens",
+        () => (stored["a"].login = { fido2Credentials: [{}] } as any),
+      ],
+    ];
+    for (const [, why, change] of cases) {
+      accounts.mayTakeOut.mockResolvedValue(true);
+      sorted("a", 1);
+      const cipher = item("a", ORG);
+      change(cipher);
+      await sut.load(cipher);
+      expect(offered()).toBeNull();
+      expect(whyNot()).toBe(why);
+      // Nor when it changed after it was offered: nothing is copied.
+      const fix = { to: "personal", other: home, sortedAt: new Date() } as any;
+      await expect(sut.moveTo(fix, cipher, WORK)).rejects.toThrow(why);
+    }
+    expect(accounts.saveInAccount).not.toHaveBeenCalled();
+    expect(apiService.send).not.toHaveBeenCalled();
+  });
+
+  it("offers nothing, and says nothing, for an item that isn't a login", async () => {
+    sorted("a", 1);
+    const card = item("a", ORG);
+    card.type = CipherType.Card;
+    await sut.load(card);
+    expect(offered()).toBeNull();
+    expect(whyNot()).toBeNull();
+  });
+
+  it("copies one that asks for the master password only once it's given", async () => {
+    sorted("a", 1);
+    const cipher = item("a", ORG);
+    (sut as any).cipher = () => cipher;
+    await sut.load(cipher);
+    dialogService.openSimpleDialog.mockResolvedValue(true);
+    reprompt.passwordRepromptCheck.mockResolvedValue(false);
+    await (sut as any).move();
+    expect(reprompt.passwordRepromptCheck).toHaveBeenCalledWith(cipher);
+    expect(accounts.saveInAccount).not.toHaveBeenCalled();
+  });
+
+  it("goes on when only the mark fails, so no copy is left behind", async () => {
+    sorted("a", 1);
+    const cipher = item("a", ORG);
+    await sut.load(cipher);
+    accounts.saveInAccount.mockResolvedValue(["copy-1"]);
+    apiService.send.mockImplementation(async (_method: string, path: string) => {
+      if (path.endsWith("/sorted")) {
+        throw refusal("Not here.");
+      }
+      return null;
+    });
+    await sut.moveTo(offered(), cipher, WORK);
+    expect(cipherService.delete).toHaveBeenCalledWith("a", WORK);
+  });
+
+  it("never deletes the only copy when the answer is lost: the server says whether it moved", async () => {
+    sorted("a", 1);
+    const cipher = item("a", ORG);
+    await sut.load(cipher);
+    const fix = offered();
+    accounts.saveInAccount.mockResolvedValue(["copy-1"]);
+    const deleted = () =>
+      apiService.send.mock.calls.filter(([method]) => method === "DELETE").length;
+    const answering = (there: () => unknown) =>
+      apiService.send.mockImplementation(async (method: string, path: string) => {
+        if (path.endsWith("/move-to-personal")) {
+          throw new TypeError("Failed to fetch");
+        }
+        return method === "GET" ? there() : null;
+      });
+
+    // It moved: in the trash now.
+    answering(() => ({ id: "a", type: 1, deletedDate: "2026-12-21T10:00:00Z" }));
+    await expect(sut.moveTo(fix, cipher, WORK)).resolves.toBeUndefined();
+    expect(deleted()).toBe(0);
+    // Nobody can say: both stay.
+    answering(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(sut.moveTo(fix, cipher, WORK)).rejects.toThrow("Failed to fetch");
+    expect(deleted()).toBe(0);
+    // It didn't: the copy goes again.
+    answering(() => ({ id: "a", type: 1, deletedDate: null }));
+    await expect(sut.moveTo(fix, cipher, WORK)).rejects.toThrow("Failed to fetch");
+    expect(deleted()).toBe(1);
   });
 
   it("asks first, in the design's words, and moves nothing on Cancel", async () => {
@@ -237,8 +353,14 @@ describe("moving a login an import sorted to the other account, in the extension
     expect(accounts.saveInAccount).not.toHaveBeenCalled();
   });
 
-  it("copies an item's contents only: no id, owner, folders, key, or files", () => {
+  it("copies everything an item has but its id, owner, folders, and key", () => {
     const original = item("a", ORG);
+    const passkey = new Fido2CredentialView();
+    original.login.fido2Credentials = [passkey];
+    original.passwordHistory = [{ password: "before", lastUsedDate: new Date() } as any];
+    original.reprompt = 1;
+    original.favorite = true;
+    const kept = ["login", "passwordHistory", "fields", "reprompt", "favorite", "notes"] as const;
     original.collectionIds = ["own"];
     original.folderId = "f";
     const copy = copyOf(original);
@@ -247,8 +369,11 @@ describe("moving a login an import sorted to the other account, in the extension
     expect(copy.organizationId).toBeUndefined();
     expect(copy.collectionIds).toEqual([]);
     expect(copy.folderId).toBeUndefined();
-    expect(copy.attachments).toEqual([]);
     expect(copy.name).toBe("Amazon");
+    for (const part of kept) {
+      expect(copy[part]).toEqual(original[part]);
+    }
+    expect(copy.login.fido2Credentials).toEqual([passkey]);
     expect(original.organizationId).toBe(ORG);
   });
 });

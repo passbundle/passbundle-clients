@@ -6,6 +6,7 @@
 // were), and unsure ones to one short review first. This is what decides and
 // what the screens say; sorted-import.ts saves it.
 
+import { CollectionView } from "@bitwarden/common/admin-console/models/collections";
 import {
   isWeakScore,
   passwordScore,
@@ -20,9 +21,19 @@ import {
   websiteHost,
   WorkSide,
 } from "@bitwarden/common/vault/keykeeper/work-or-personal";
+import { isOwnFolder } from "@bitwarden/common/vault/keykeeper/work-personal-accounts";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 
 import { ImportResult } from "../../models/import-result";
+
+/**
+ * Whether the import page offers this shared folder: one the person manages, as upstream has it,
+ * or their own folder, which they can add to but don't manage. Without it, the page was closed to
+ * everyone an organization keeps out of Personal who manages no folder.
+ */
+export function mayImportInto(folder: CollectionView): boolean {
+  return folder.manage || isOwnFolder(folder);
+}
 
 /** Where one item goes. */
 export type Destination = "work" | "personal" | "skip";
@@ -62,8 +73,8 @@ export function siteName(cipher: CipherView): string {
 
 /**
  * Sorts each item of an import. Logins go by the classifier; anything else
- * (a note, a card) has nothing to go by and goes where the import was going,
- * the person's own folder, as it did before sorting.
+ * (a note, a card) has nothing to go by, so the review asks, as the apps do:
+ * the organization's admins see what goes to Work.
  */
 export function splitImport(
   ciphers: CipherView[],
@@ -73,7 +84,7 @@ export function splitImport(
   const split: ImportSplit = { work: [], personal: [], review: [] };
   ciphers.forEach((cipher, index) => {
     if (cipher.type !== CipherType.Login) {
-      split.work.push(index);
+      split.review.push({ index, site: siteName(cipher), username: "", start: "skip" });
       return;
     }
     const sorting = sortLogin(
@@ -270,6 +281,15 @@ export function outcomeLines(o: SortedOutcome): string[] {
 /** Before anything is read, when the person's own folder isn't made yet. */
 export function notReadyText(organizationName: string): string {
   return `Your folder in ${organizationName} isn't ready yet. It's made the next time an owner or admin has PassBundle open. Try again later.`;
+}
+
+/**
+ * Before an import PassBundle can't sort, because its importer saves the items
+ * itself as it reads them (KeePass's .kdbx, 1Password's own sign-in): where
+ * everything goes, who sees it, and how to sort it instead.
+ */
+export function unsortedText(organizationName: string): string {
+  return `PassBundle can't sort this kind of import into work and personal. Everything in it goes to My items in ${organizationName}, where ${organizationName}'s owners and admins can see it. To sort it first, export a CSV file from the other password manager and import that instead.`;
 }
 
 /** Before Import, when the personal account is signed in here but locked. */

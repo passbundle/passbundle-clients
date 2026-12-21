@@ -47,7 +47,7 @@ const opened = (data: string) => JSON.parse(Buffer.from(data.split("|")[1], "bas
 /** One device of the account: its own storage, the shared server. */
 class Device {
   readonly state: FakeStateProvider;
-  readonly lastSync = new BehaviorSubject<Date | null>(new Date(1000));
+  private readonly lastSync = new BehaviorSubject<Date | null>(new Date(1000));
   private running?: Subscription;
 
   constructor(

@@ -6,6 +6,8 @@ import { TestBed } from "@angular/core/testing";
 import { mock } from "jest-mock-extended";
 import { firstValueFrom, of } from "rxjs";
 
+// This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
+// eslint-disable-next-line no-restricted-imports
 import { OrganizationUserApiService } from "@bitwarden/admin-console/common";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
@@ -82,10 +84,7 @@ describe("a login's Last used, in its view", () => {
         { provide: I18nService, useValue: i18n },
         { provide: AccountService, useValue: mockAccountServiceWith(userId) },
         { provide: StateProvider, useValue: state },
-        {
-          provide: ConfigService,
-          useValue: mock<ConfigService>({ getFeatureFlag$: () => of(false) }),
-        },
+        { provide: ConfigService, useValue: { getFeatureFlag$: () => of(false) } },
         { provide: ViewPasswordHistoryService, useValue: mock<ViewPasswordHistoryService>() },
         ...(admin.api ? [{ provide: ApiService, useValue: admin.api }] : []),
         ...(admin.members

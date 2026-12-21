@@ -64,7 +64,7 @@ describe("what counts as using a login", () => {
     const service = {
       stateProvider: state,
       localData$: () => of({}),
-      localDataState: () => ({ update: async () => null }),
+      localDataState: () => ({ update: async (): Promise<null> => null }),
       getDecryptedCiphers: async (): Promise<null> => null,
     };
     await CipherService.prototype.updateLastLaunchedDate.call(

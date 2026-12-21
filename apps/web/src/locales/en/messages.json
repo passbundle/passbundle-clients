@@ -18302,7 +18302,7 @@
     "message": "Vault lock"
   },
   "vaultLockPolicyDesc": {
-    "message": "Choose how long members' vaults can stay unlocked, in the apps and the web vault, and whether they lock or sign out then."
+    "message": "Choose how long members' vaults can stay unlocked, in the apps and the web vault, and whether they lock or sign out then. It covers their whole account on every device they sign in on, their own phone too. Owners are exempt."
   },
   "login": {
     "message": "Login"

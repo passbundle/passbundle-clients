@@ -156,6 +156,9 @@ export type OverlayBackgroundExtensionMessage = {
   styles?: Partial<CSSStyleDeclaration>;
   iframeSrc?: string;
   iframeTargetedFields?: { selector: string; fieldType: string; formCategory?: string }[];
+  // Keykeeper: a sub-frame positioning the background asked for by window message
+  // (overlay.background.ts, keykeeperAskSubFrameByWindowMessage).
+  keykeeperToken?: string;
 } & OverlayAddNewItemMessage &
   CloseInlineMenuMessage &
   ToggleInlineMenuHiddenMessage &
@@ -280,6 +283,11 @@ export type OverlayBackgroundExtensionMessageHandlers = {
   checkIsAutofillInlineMenuButtonVisible: () => void;
   checkIsAutofillInlineMenuListVisible: () => void;
   getCurrentTabFrameId: ({ sender }: BackgroundSenderParam) => number | undefined;
+  // Keykeeper: whether a frame passing a sub-frame positioning on may, and where to.
+  keykeeperSubFramePositioning: ({ message, sender }: BackgroundOnMessageHandlerParams) => Promise<{
+    frameId: number;
+    parentOrigin: string | null;
+  } | null>;
   updateSubFrameData: ({ message, sender }: BackgroundOnMessageHandlerParams) => void;
   triggerSubFrameFocusInRebuild: ({ sender }: BackgroundSenderParam) => void;
   destroyAutofillInlineMenuListeners: ({

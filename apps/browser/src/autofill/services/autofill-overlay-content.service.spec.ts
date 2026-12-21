@@ -82,6 +82,10 @@ describe("AutofillOverlayContentService", () => {
     autofillInit.init();
     autofillOverlayContentService["showInlineMenuCards"] = true;
     autofillOverlayContentService["showInlineMenuIdentities"] = true;
+    // Keykeeper: upstream's tests are of a frame where the person has pressed a key or pointed,
+    // and typed; "before the person acts" below covers the frame before they do.
+    autofillOverlayContentService["keykeeperPersonActed"] = true;
+    autofillOverlayContentService["keykeeperPersonTyped"] = true;
     sendExtensionMessageSpy = jest
       .spyOn(autofillOverlayContentService as any, "sendExtensionMessage")
       .mockResolvedValue(undefined);
@@ -1790,6 +1794,118 @@ describe("AutofillOverlayContentService", () => {
       });
     });
 
+    // Keykeeper: a page that only scripts a focus, an input event, or a submit learns nothing:
+    // the menu adds nothing to the page until the person presses a key or points in the frame,
+    // and the save prompts get nothing until the person types (DESIGN.md, "What a web page
+    // learns from the extension").
+    describe("before the person acts", () => {
+      const menuMessages = [
+        "openAutofillInlineMenu",
+        "updateFocusedFieldData",
+        "updateIsFieldCurrentlyFocused",
+      ];
+      const menuWasAsked = () =>
+        sendExtensionMessageSpy.mock.calls.some(([command]) => menuMessages.includes(command));
+
+      beforeEach(async () => {
+        jest.spyOn(globalThis.customElements, "define").mockImplementation();
+        jest
+          .spyOn(autofillOverlayContentService as any, "isFieldCurrentlyFilling")
+          .mockResolvedValue(false);
+        autofillOverlayContentService["keykeeperPersonActed"] = false;
+        autofillOverlayContentService["keykeeperPersonTyped"] = false;
+        autofillOverlayContentService["keykeeperWatchForPerson"]();
+        await autofillOverlayContentService.setupOverlayListeners(
+          autofillFieldElement,
+          autofillFieldData,
+          pageDetailsMock,
+        );
+        sendExtensionMessageSpy.mockClear();
+      });
+
+      it("opens nothing, and reports no field, for a focus no person caused", async () => {
+        autofillFieldElement.dispatchEvent(new Event("focus"));
+        autofillFieldElement.dispatchEvent(new Event("click"));
+        await flushPromises();
+
+        expect(menuWasAsked()).toBe(false);
+      });
+
+      it("opens nothing for a page's own input event on an empty field", async () => {
+        (autofillFieldElement as HTMLInputElement).value = "";
+        autofillFieldElement.dispatchEvent(new Event("input"));
+        await flushPromises();
+        await new Promise((resolve) => setTimeout(resolve, 150));
+
+        expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith("openAutofillInlineMenu");
+        expect(menuWasAsked()).toBe(false);
+      });
+
+      it.each([["pointerdown"], ["mousedown"], ["touchstart"], ["keydown"]])(
+        "still opens nothing after a %s the page made up",
+        async (type) => {
+          jest.spyOn(EventSecurity, "isEventTrusted").mockReturnValue(false);
+          globalThis.dispatchEvent(new Event(type));
+
+          autofillFieldElement.dispatchEvent(new Event("focus"));
+          await flushPromises();
+
+          expect(menuWasAsked()).toBe(false);
+        },
+      );
+
+      it.each([["pointerdown"], ["keydown"]])(
+        "opens the menu on focus once the person has made a %s in the frame",
+        async (type) => {
+          globalThis.dispatchEvent(new Event(type));
+
+          autofillFieldElement.dispatchEvent(new Event("focus"));
+          await flushPromises();
+
+          expect(sendExtensionMessageSpy).toHaveBeenCalledWith("openAutofillInlineMenu");
+          expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+            "updateFocusedFieldData",
+            expect.anything(),
+          );
+        },
+      );
+
+      it("gives the save prompts nothing for a page's own fill and submit", async () => {
+        jest.spyOn(EventSecurity, "isEventTrusted").mockReturnValue(false);
+        (autofillFieldElement as HTMLInputElement).value = "someone@example.test";
+        autofillFieldElement.dispatchEvent(new Event("input"));
+        const form = document.getElementById("validFormId") as HTMLFormElement;
+
+        form.dispatchEvent(new Event("submit"));
+        sendMockExtensionMessage(
+          { command: "getInlineMenuFormFieldData", ignoreFieldFocus: true },
+          mock<chrome.runtime.MessageSender>(),
+          sendResponseSpy,
+        );
+        await flushPromises();
+
+        expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+          "formFieldSubmitted",
+          expect.anything(),
+        );
+        expect(sendResponseSpy).toHaveBeenCalledWith(undefined);
+      });
+
+      it("gives the save prompts the form once the person has typed in it", async () => {
+        (autofillFieldElement as HTMLInputElement).value = "someone@example.test";
+        autofillFieldElement.dispatchEvent(new Event("input"));
+        const form = document.getElementById("validFormId") as HTMLFormElement;
+
+        form.dispatchEvent(new Event("submit"));
+        await flushPromises();
+
+        expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+          "formFieldSubmitted",
+          expect.objectContaining({ uri: globalThis.document.URL }),
+        );
+      });
+    });
+
     describe("sets up form submission event listeners", () => {
       describe("listeners set up on a fields with a form", () => {
         let form: HTMLFormElement;
@@ -2719,6 +2835,10 @@ describe("AutofillOverlayContentService", () => {
     });
 
     describe("getSubFrameOffsetsFromWindowMessage", () => {
+      // Keykeeper: only to the parent's exact origin, with the background's token, never "*".
+      const parentOrigin = "https://parent.example.test";
+      const keykeeperToken = "token-from-the-background";
+
       it("sends a message to the parent to calculate the sub frame positioning without leaking the frame url", () => {
         jest.spyOn(globalThis.parent, "postMessage").mockImplementation();
         const subFrameId = 10;
@@ -2726,6 +2846,8 @@ describe("AutofillOverlayContentService", () => {
         sendMockExtensionMessage({
           command: "getSubFrameOffsetsFromWindowMessage",
           subFrameId,
+          keykeeperToken,
+          keykeeperParentOrigin: parentOrigin,
         });
 
         expect(globalThis.parent.postMessage).toHaveBeenCalledWith(
@@ -2738,8 +2860,9 @@ describe("AutofillOverlayContentService", () => {
               parentFrameIds: [0],
               subFrameDepth: 0,
             },
+            keykeeperToken,
           },
-          "*",
+          parentOrigin,
         );
         expect(globalThis.parent.postMessage).not.toHaveBeenCalledWith(
           expect.objectContaining({
@@ -2749,8 +2872,32 @@ describe("AutofillOverlayContentService", () => {
         );
       });
 
+      it.each([
+        [
+          "before the person has acted in the frame",
+          { keykeeperToken, keykeeperParentOrigin: parentOrigin },
+          false,
+        ],
+        ["without the parent's origin", { keykeeperToken }, true],
+        ["to any origin", { keykeeperToken, keykeeperParentOrigin: "*" }, true],
+        ["without the background's token", { keykeeperParentOrigin: parentOrigin }, true],
+      ])("posts nothing %s", (_name, extra, acted) => {
+        jest.spyOn(globalThis.parent, "postMessage").mockImplementation();
+        autofillOverlayContentService["keykeeperPersonActed"] = acted as boolean;
+
+        sendMockExtensionMessage({
+          command: "getSubFrameOffsetsFromWindowMessage",
+          subFrameId: 10,
+          ...(extra as object),
+        });
+
+        expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
+      });
+
       describe("calculateSubFramePositioning", () => {
         beforeEach(() => {
+          // Keykeeper: the background says it asked for this positioning, and where next.
+          sendExtensionMessageSpy.mockResolvedValue({ frameId: 4, parentOrigin });
           autofillOverlayContentService.startMonitoring();
           // Stub the relay so a forwarded message is recorded but not actually
           // re-dispatched; calling through would cascade window messages into
@@ -2769,16 +2916,61 @@ describe("AutofillOverlayContentService", () => {
             parentFrameIds: [1, 2, 3],
             subFrameDepth: MAX_SUB_FRAME_DEPTH,
           };
-          sendExtensionMessageSpy.mockResolvedValue(4);
+          sendExtensionMessageSpy.mockResolvedValue({ frameId: 4, parentOrigin });
 
           postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
+            { command: "calculateSubFramePositioning", subFrameData, keykeeperToken },
             "*",
             iframe.contentWindow as any,
           );
           await flushPromises();
 
           expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
+          expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+            "destroyAutofillInlineMenuListeners",
+            expect.anything(),
+          );
+        });
+
+        // Keykeeper: a page can post this message itself, from a frame it made; without the
+        // background's token, or with one the background didn't give, nothing is measured or
+        // passed on, so the page above sees nothing.
+        it.each([
+          ["no token", undefined, { frameId: 4, parentOrigin }],
+          ["a token the background didn't give", "made-up", null],
+        ])("passes nothing on for a message with %s", async (_name, token, answer) => {
+          Object.defineProperty(window, "top", { value: null, writable: true });
+          document.body.innerHTML = `<iframe id="subframe" src="https://example.com/"></iframe>`;
+          const iframe = document.querySelector("iframe") as HTMLIFrameElement;
+          jest
+            .spyOn(iframe, "getBoundingClientRect")
+            .mockReturnValue(mockRect({ width: 1, height: 1, left: 2, top: 2 }));
+          sendExtensionMessageSpy.mockResolvedValue(answer);
+          const subFrameData = {
+            frameId: 1,
+            left: 0,
+            top: 0,
+            parentFrameIds: [0],
+            subFrameDepth: 0,
+          };
+
+          postWindowMessage(
+            { command: "calculateSubFramePositioning", subFrameData, keykeeperToken: token },
+            "*",
+            iframe.contentWindow as any,
+          );
+          await flushPromises();
+
+          expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
+          expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+            "updateSubFrameData",
+            expect.anything(),
+          );
+          expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+            "destroyAutofillInlineMenuListeners",
+            expect.anything(),
+          );
+          expect(subFrameData.subFrameDepth).toBe(0);
         });
 
         it("calculates the sub frame offset for the current frame and sends those values to the parent if not in the top frame", async () => {
@@ -2800,7 +2992,7 @@ describe("AutofillOverlayContentService", () => {
           };
 
           postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
+            { command: "calculateSubFramePositioning", subFrameData, keykeeperToken },
             "*",
             iframe.contentWindow as any,
           );
@@ -2812,12 +3004,13 @@ describe("AutofillOverlayContentService", () => {
               subFrameData: {
                 frameId: 10,
                 left: expect.any(Number),
-                parentFrameIds: [1, 2, 3],
+                parentFrameIds: [1, 2, 3, 4],
                 top: expect.any(Number),
                 subFrameDepth: expect.any(Number),
               },
+              keykeeperToken,
             },
-            "*",
+            parentOrigin,
           );
         });
 
@@ -2842,7 +3035,7 @@ describe("AutofillOverlayContentService", () => {
           };
 
           postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
+            { command: "calculateSubFramePositioning", subFrameData, keykeeperToken },
             "*",
             iframe.contentWindow as any,
           );
@@ -2868,7 +3061,7 @@ describe("AutofillOverlayContentService", () => {
           const subFrameData = { frameId: 10 };
 
           postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
+            { command: "calculateSubFramePositioning", subFrameData, keykeeperToken },
             "*",
             iframe.contentWindow as any,
           );
@@ -2893,8 +3086,8 @@ describe("AutofillOverlayContentService", () => {
           jest
             .spyOn(globalThis, "getComputedStyle")
             .mockReturnValue({ getPropertyValue: () => "0" } as unknown as CSSStyleDeclaration);
-          // getCurrentTabFrameId resolves to the parent frame id appended to the chain.
-          sendExtensionMessageSpy.mockResolvedValue(4);
+          // Keykeeper: the background's answer gives this frame's id, appended to the chain.
+          sendExtensionMessageSpy.mockResolvedValue({ frameId: 4, parentOrigin: null });
           const subFrameData = {
             frameId: 10,
             left: 20,
@@ -2904,12 +3097,15 @@ describe("AutofillOverlayContentService", () => {
           };
 
           postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
+            { command: "calculateSubFramePositioning", subFrameData, keykeeperToken },
             "*",
             iframe.contentWindow as any,
           );
           await flushPromises();
 
+          expect(sendExtensionMessageSpy).toHaveBeenCalledWith("keykeeperSubFramePositioning", {
+            keykeeperToken,
+          });
           expect(sendExtensionMessageSpy).toHaveBeenCalledWith("updateSubFrameData", {
             subFrameData: {
               frameId: 10,
@@ -2918,6 +3114,7 @@ describe("AutofillOverlayContentService", () => {
               parentFrameIds: [1, 2, 3, 4],
               subFrameDepth: 1,
             },
+            keykeeperToken,
           });
         });
 
@@ -2947,7 +3144,7 @@ describe("AutofillOverlayContentService", () => {
           };
 
           postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
+            { command: "calculateSubFramePositioning", subFrameData, keykeeperToken },
             "*",
             iframe.contentWindow as any,
           );

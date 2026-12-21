@@ -92,6 +92,21 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   private closeInlineMenuOnRedirectTimeout: number | NodeJS.Timeout | null = null;
   private focusInlineMenuListTimeout: number | NodeJS.Timeout | null = null;
   private eventHandlersMemo: { [key: string]: EventListener } = {};
+  /**
+   * Keykeeper: whether the person has pressed a key, clicked, or touched in this frame (a trusted
+   * event). Until then the inline menu adds nothing to the page, and this script reports nothing
+   * that would add it or that a page would see, so a page that only scripts a focus can't tell
+   * whether PassBundle is there or anyone is signed in (DESIGN.md, "What a web page learns from
+   * the extension").
+   */
+  private keykeeperPersonActed = false;
+  /**
+   * Keykeeper: whether the person typed (or pasted) into one of this frame's fields, a trusted
+   * input event. Until then the save and update prompts get no values from this frame, so a
+   * page's scripted fill and submit raises nothing (DESIGN.md, as above).
+   */
+  private keykeeperPersonTyped = false;
+  private readonly keykeeperPersonEvents = ["pointerdown", "mousedown", "touchstart", "keydown"];
   private readonly extensionMessageHandlers: AutofillOverlayContentExtensionMessageHandlers = {
     addNewVaultItemFromOverlay: ({ message }) => this.addNewVaultItem(message),
     focusMostRecentlyFocusedField: () => this.focusMostRecentlyFocusedField(),
@@ -194,6 +209,7 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       return;
     }
     this.isMonitoring = true;
+    this.keykeeperWatchForPerson();
     void this.getInlineMenuCardsVisibility();
     void this.getInlineMenuIdentitiesVisibility();
     void this.getInlineMenuSshKeysVisibility();
@@ -213,6 +229,7 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
    */
   stopMonitoring(): void {
     this.isMonitoring = false;
+    this.keykeeperStopWatchingForPerson();
     globalThis.document.removeEventListener(
       EVENTS.DOMCONTENTLOADED,
       this.setupGlobalEventListeners,
@@ -245,6 +262,30 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     this.focusedFieldData = null;
     this.pageDetailsUpdateRequired = false;
   }
+
+  /** Keykeeper: listens, before the page can, for the person's first key, click, or touch. */
+  private keykeeperWatchForPerson() {
+    if (this.keykeeperPersonActed) {
+      return;
+    }
+    for (const type of this.keykeeperPersonEvents) {
+      globalThis.addEventListener(type, this.keykeeperNotePerson, { capture: true, passive: true });
+    }
+  }
+
+  private keykeeperStopWatchingForPerson() {
+    for (const type of this.keykeeperPersonEvents) {
+      globalThis.removeEventListener(type, this.keykeeperNotePerson, { capture: true });
+    }
+  }
+
+  private keykeeperNotePerson = (event: Event) => {
+    if (!EventSecurity.isEventTrusted(event)) {
+      return;
+    }
+    this.keykeeperPersonActed = true;
+    this.keykeeperStopWatchingForPerson();
+  };
 
   /**
    * Getter used to access the extension message handlers associated
@@ -733,6 +774,10 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
    * Handles the repositioning of the autofill overlay when the form is submitted.
    */
   private handleFormFieldSubmitEvent = () => {
+    // Keykeeper: nothing for the prompts until the person typed here (keykeeperPersonTyped).
+    if (!this.keykeeperPersonTyped) {
+      return;
+    }
     void this.sendExtensionMessage("formFieldSubmitted", this.getFormFieldData());
   };
 
@@ -744,6 +789,11 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     ignoreFieldFocus,
   }: AutofillExtensionMessage) => {
     if (!ignoreFieldFocus && (await this.isFieldCurrentlyFocused())) {
+      return;
+    }
+
+    // Keykeeper: nothing for the prompts until the person typed here (keykeeperPersonTyped).
+    if (!this.keykeeperPersonTyped) {
       return;
     }
 
@@ -872,7 +922,11 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       // typed before Enter were missing from what the save and update prompts
       // offered, and a prompt offered a password without them (DESIGN.md,
       // "Missed save prompts on fast sites").
-      () => {
+      (event: Event) => {
+        // Keykeeper: see keykeeperPersonTyped.
+        if (event != null && EventSecurity.isEventTrusted(event)) {
+          this.keykeeperPersonTyped = true;
+        }
         this.keepTypedValue(formFieldElement);
         debounced();
       },
@@ -922,7 +976,8 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       forceCloseInlineMenu: true,
     });
 
-    if (!formFieldElement?.value) {
+    // Keykeeper: see keykeeperPersonActed.
+    if (!formFieldElement?.value && this.keykeeperPersonActed) {
       await this.sendExtensionMessage("openAutofillInlineMenu");
     }
   }
@@ -1071,6 +1126,12 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
    * @param formFieldElement - The form field element that triggered the focus event.
    */
   private async triggerFormFieldFocusedAction(formFieldElement: ElementWithOpId<FormFieldElement>) {
+    // Keykeeper: a focus no person caused (a page's script, or the page's own autofocus before
+    // anyone touched it) opens nothing; the person's click or key opens the menu then
+    // (keykeeperPersonActed).
+    if (!this.keykeeperPersonActed) {
+      return;
+    }
     if (await this.isFieldCurrentlyFilling()) {
       return;
     }
@@ -1156,6 +1217,11 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       allFieldsRect.push({ ...allFields.get(key), rect }); // Add the combined result to the array
     }
 
+    // Keykeeper: the background places the menu by this; nothing before the person acts
+    // (keykeeperPersonActed).
+    if (!this.keykeeperPersonActed) {
+      return;
+    }
     await this.sendExtensionMessage("updateFocusedFieldData", {
       focusedFieldData: this.focusedFieldData,
       allFieldsRect,
@@ -1752,9 +1818,28 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   /**
    * Posts a message to the parent frame to calculate the sub frame offset of the current frame.
    *
+   * Keykeeper: the page around this frame sees this message, so it goes only after the person
+   * has acted in this frame (keykeeperPersonActed), only to the parent's exact origin, which the
+   * background read from the browser, and with the background's token, without which no frame
+   * passes it on (calculateSubFramePositioning). Upstream posted it to any origin ("*") as soon
+   * as the background asked, which a page with a login form in a frame learned from.
+   *
    * @param message - The message object from the extension.
    */
   private getSubFrameOffsetsFromWindowMessage(message: any) {
+    const parentOrigin: unknown = message?.keykeeperParentOrigin;
+    const token: unknown = message?.keykeeperToken;
+    if (
+      !this.keykeeperPersonActed ||
+      typeof parentOrigin !== "string" ||
+      parentOrigin === "" ||
+      parentOrigin === "*" ||
+      typeof token !== "string" ||
+      token === ""
+    ) {
+      return;
+    }
+
     // `postMessage` accepts `any` message, which disables typechecking, so typecheck it early
     const subFrameData: SubFrameOffsetWindowMessageData = {
       frameId: message.subFrameId,
@@ -1764,13 +1849,18 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       subFrameDepth: 0,
     };
 
-    globalThis.parent.postMessage(
-      {
-        command: "calculateSubFramePositioning",
-        subFrameData,
-      },
-      "*",
-    );
+    try {
+      globalThis.parent.postMessage(
+        {
+          command: "calculateSubFramePositioning",
+          subFrameData,
+          keykeeperToken: token,
+        },
+        parentOrigin,
+      );
+    } catch {
+      // Not an origin postMessage takes: nothing is sent.
+    }
   }
 
   /**
@@ -1818,6 +1908,21 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     }
     const { subFrameData } = event.data;
 
+    // Keykeeper: only a positioning the background asked for, by its token, is measured and
+    // passed on, and only to the next frame's exact origin, which the background gives. A page
+    // can post this message itself; without the token nothing happens and nothing reaches the
+    // page above (DESIGN.md, "What a web page learns from the extension").
+    const token: unknown = (event.data as { keykeeperToken?: unknown }).keykeeperToken;
+    if (typeof token !== "string" || token === "") {
+      return;
+    }
+    const nextHop: unknown = await this.sendExtensionMessage("keykeeperSubFramePositioning", {
+      keykeeperToken: token,
+    });
+    if (!isKeykeeperNextHop(nextHop)) {
+      return;
+    }
+
     subFrameData.subFrameDepth++;
     if (subFrameData.subFrameDepth >= MAX_SUB_FRAME_DEPTH) {
       void this.sendExtensionMessage("destroyAutofillInlineMenuListeners", { subFrameData });
@@ -1842,7 +1947,8 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
         subFrameData.top += subFrameOffsets.top;
         subFrameData.left += subFrameOffsets.left;
 
-        const parentFrameId = await this.sendExtensionMessage("getCurrentTabFrameId");
+        // Keykeeper: this frame's id, from the background's answer above.
+        const parentFrameId = nextHop.frameId;
         if (typeof parentFrameId !== "undefined") {
           subFrameData.parentFrameIds?.push(parentFrameId);
         }
@@ -1852,11 +1958,24 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     }
 
     if (globalThis.window.self !== globalThis.window.top) {
-      globalThis.parent.postMessage({ command: "calculateSubFramePositioning", subFrameData }, "*");
+      if (nextHop.parentOrigin == null) {
+        return;
+      }
+      try {
+        globalThis.parent.postMessage(
+          { command: "calculateSubFramePositioning", subFrameData, keykeeperToken: token },
+          nextHop.parentOrigin,
+        );
+      } catch {
+        // Not an origin postMessage takes: nothing is sent.
+      }
       return;
     }
 
-    void this.sendExtensionMessage("updateSubFrameData", { subFrameData });
+    void this.sendExtensionMessage("updateSubFrameData", {
+      subFrameData,
+      keykeeperToken: token,
+    });
   };
 
   /**
@@ -2114,4 +2233,21 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     this.stopMonitoring();
     this.userFilledFields = null;
   }
+}
+
+/**
+ * Keykeeper: the background's answer to a frame passing a sub-frame positioning on: this frame's
+ * id, and the exact origin of the frame above it (null in the top frame).
+ */
+function isKeykeeperNextHop(
+  value: unknown,
+): value is { frameId: number; parentOrigin: string | null } {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const { frameId, parentOrigin } = value as Record<string, unknown>;
+  return (
+    Number.isFinite(frameId) &&
+    (parentOrigin === null || (typeof parentOrigin === "string" && parentOrigin !== ""))
+  );
 }

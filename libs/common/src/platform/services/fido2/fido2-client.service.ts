@@ -36,7 +36,7 @@ import { Utils } from "../../misc/utils";
 import { ScheduledTaskNames } from "../../scheduling/scheduled-task-name.enum";
 import { TaskSchedulerService } from "../../scheduling/task-scheduler.service";
 
-import { isValidRpId } from "./domain-utils";
+import { isOwnRpId } from "./domain-utils";
 import { Fido2Utils } from "./fido2-utils";
 import { guidToRawFormat } from "./guid-utils";
 
@@ -126,11 +126,16 @@ export class Fido2ClientService<
       throw new FallbackRequestedError();
     }
 
+    // Keykeeper: every refusal below, before PassBundle's window opens, hands the request to
+    // the browser's own WebAuthn, as when no one is signed in, instead of an error of ours: a
+    // page that asks for something we refuse can't tell signed in from signed out, or locked
+    // from unlocked, and the browser still does what it would do without us (DESIGN.md, "What a
+    // web page learns from the extension").
     if (!params.sameOriginWithAncestors) {
       this.logService?.warning(
         `[Fido2Client] Invalid 'sameOriginWithAncestors' value: ${params.sameOriginWithAncestors}`,
       );
-      throw new DOMException("Invalid 'sameOriginWithAncestors' value", "NotAllowedError");
+      throw new FallbackRequestedError();
     }
 
     const userId = Fido2Utils.stringToArray(params.user.id);
@@ -138,7 +143,7 @@ export class Fido2ClientService<
       this.logService?.warning(
         `[Fido2Client] Invalid 'user.id' length: ${params.user.id} (${userId.byteLength})`,
       );
-      throw new TypeError("Invalid 'user.id' length");
+      throw new FallbackRequestedError();
     }
 
     params.rp.id = params.rp.id ?? parsedOrigin.hostname;
@@ -147,14 +152,18 @@ export class Fido2ClientService<
       (!params.origin.startsWith("https://") && parsedOrigin.hostname !== "localhost")
     ) {
       this.logService?.warning(`[Fido2Client] Invalid https origin: ${params.origin}`);
-      throw new DOMException("'origin' is not a valid https origin", "SecurityError");
+      throw new FallbackRequestedError();
     }
 
-    if (!(await isValidRpId(params.rp.id, params.origin))) {
+    // Keykeeper: only an rp.id that's the page's own domain or a parent of it. Upstream then
+    // fetched the named site's list of related origins from the extension, which a page could
+    // watch for on its own server (or time) to learn someone is signed in; the browser checks
+    // related origins itself.
+    if (!isOwnRpId(params.rp.id, params.origin)) {
       this.logService?.warning(
         `[Fido2Client] 'rp.id' cannot be used with the current origin: rp.id = ${params.rp.id}; origin = ${params.origin}`,
       );
-      throw new DOMException("'rp.id' cannot be used with the current origin", "SecurityError");
+      throw new FallbackRequestedError();
     }
 
     let credTypesAndPubKeyAlgs: PublicKeyCredentialParam[];
@@ -171,12 +180,14 @@ export class Fido2ClientService<
       ];
     }
 
+    // Keykeeper: PassBundle makes ES256 passkeys only; the browser can make the others (a
+    // security key's Ed25519 or RS256, say).
     if (credTypesAndPubKeyAlgs.length === 0) {
-      const requestedAlgorithms = credTypesAndPubKeyAlgs.map((p) => p.alg).join(", ");
+      const requestedAlgorithms = (params.pubKeyCredParams ?? []).map((p) => p.alg).join(", ");
       this.logService?.warning(
         `[Fido2Client] No compatible algorithms found, RP requested: ${requestedAlgorithms}`,
       );
-      throw new DOMException("No supported key algorithms were found", "NotSupportedError");
+      throw new FallbackRequestedError();
     }
 
     const collectedClientData = {
@@ -198,7 +209,8 @@ export class Fido2ClientService<
     // Set timeout before invoking authenticator
     if (abortController.signal.aborted) {
       this.logService?.info(`[Fido2Client] Aborted with AbortController`);
-      throw new DOMException("The operation either timed out or was not allowed.", "AbortError");
+      // Keykeeper: stopped before the window opened; the browser answers it as it would.
+      throw new FallbackRequestedError();
     }
     const timeoutSubscription = this.setAbortTimeout(
       abortController,
@@ -279,9 +291,14 @@ export class Fido2ClientService<
       params.origin,
     );
 
+    // Keykeeper: as in createCredential, a refusal before PassBundle's window opens hands the
+    // request to the browser; a conditional (autofill) request we won't take part in instead
+    // waits until the page stops it, as a signed-in one with nothing to offer does, so the
+    // browser's own runs beside it (handOver).
+    const conditional = params.mediation === "conditional";
     if (!enableFido2VaultCredentials) {
       this.logService?.warning(`[Fido2Client] Fido2VaultCredential is not enabled`);
-      throw new FallbackRequestedError();
+      return await this.handOver(conditional, window, abortController);
     }
 
     params.rpId = params.rpId ?? parsedOrigin.hostname;
@@ -291,14 +308,15 @@ export class Fido2ClientService<
       (!params.origin.startsWith("https://") && parsedOrigin.hostname !== "localhost")
     ) {
       this.logService?.warning(`[Fido2Client] Invalid https origin: ${params.origin}`);
-      throw new DOMException("'origin' is not a valid https origin", "SecurityError");
+      return await this.handOver(conditional, window, abortController);
     }
 
-    if (!(await isValidRpId(params.rpId, params.origin))) {
+    // Keykeeper: the page's own domain or a parent of it only (isOwnRpId, createCredential).
+    if (!isOwnRpId(params.rpId, params.origin)) {
       this.logService?.warning(
         `[Fido2Client] 'rp.id' cannot be used with the current origin: rp.id = ${params.rpId}; origin = ${params.origin}`,
       );
-      throw new DOMException("'rp.id' cannot be used with the current origin", "SecurityError");
+      return await this.handOver(conditional, window, abortController);
     }
 
     const collectedClientData = {
@@ -344,7 +362,8 @@ export class Fido2ClientService<
 
     if (abortController.signal.aborted) {
       this.logService?.info(`[Fido2Client] Aborted with AbortController`);
-      throw new DOMException("The operation either timed out or was not allowed.", "AbortError");
+      // Keykeeper: stopped before the window opened; the browser answers it as it would.
+      throw new FallbackRequestedError();
     }
 
     const timeoutSubscription = this.setAbortTimeout(
@@ -394,18 +413,39 @@ export class Fido2ClientService<
     return this.generateAssertCredentialResult(getAssertionResult, clientDataJSONBytes);
   }
 
+  /**
+   * Keykeeper: hands a request PassBundle won't take part in to the browser. A modal one falls
+   * back at once, as when no one is signed in. A conditional (autofill) one waits until the page
+   * stops it, as a signed-in one with nothing to offer does, and ends the same way, so the page
+   * can't tell the two apart; the browser's own runs beside it in the page script all along.
+   */
+  private async handOver(
+    conditional: boolean,
+    tab: ParentWindowReference,
+    abortController: AbortController,
+  ): Promise<never> {
+    if (!conditional) {
+      throw new FallbackRequestedError();
+    }
+    await this.handleMediatedConditionalRequest(null, tab, abortController, null, true);
+    // Unreachable: with nothing to offer it ends only when stopped, and then throws.
+    throw conditionalAbortError();
+  }
+
   private async handleMediatedConditionalRequest(
     params: AssertCredentialParams,
     tab: ParentWindowReference,
     abortController: AbortController,
     clientDataJSONBytes: Uint8Array<ArrayBuffer>,
+    // Keykeeper: a request PassBundle won't take part in (handOver).
+    nothingToOffer = false,
   ): Promise<AssertCredentialResult> {
     let getAssertionResult;
     let assumeUserPresence = false;
     while (!getAssertionResult) {
       const authStatus = await firstValueFrom(this.authService.activeAccountStatus$);
       const availableCredentials =
-        authStatus === AuthenticationStatus.Unlocked
+        !nothingToOffer && authStatus === AuthenticationStatus.Unlocked
           ? await this.authenticator.silentCredentialDiscovery(params.rpId)
           : [];
       this.logService?.info(
@@ -426,6 +466,11 @@ export class Fido2ClientService<
 
       if (requestResult.type === Fido2ActiveRequestEvents.Abort) {
         break;
+      }
+
+      // Keykeeper: nothing was offered, so nothing can be chosen.
+      if (nothingToOffer) {
+        continue;
       }
 
       params.allowedCredentials = [
@@ -449,6 +494,12 @@ export class Fido2ClientService<
       if (abortController.signal.aborted) {
         this.logService?.info(`[Fido2Client] Aborted with AbortController`);
       }
+    }
+
+    // Keykeeper: stopped before anything was chosen. Upstream went on with no result and threw
+    // a TypeError; this is WebAuthn's answer, the same in every state (handOver).
+    if (!getAssertionResult) {
+      throw conditionalAbortError();
     }
 
     return this.generateAssertCredentialResult(getAssertionResult, clientDataJSONBytes);
@@ -492,6 +543,11 @@ export class Fido2ClientService<
       clampedTimeout,
     );
   };
+}
+
+/** Keykeeper: how a conditional request that was stopped ends, in every state (handOver). */
+function conditionalAbortError() {
+  return new DOMException("The operation either timed out or was not allowed.", "AbortError");
 }
 
 /**

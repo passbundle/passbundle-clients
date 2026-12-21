@@ -198,6 +198,17 @@ async function isAllowedByRor(
   }
 }
 
+/**
+ * Keykeeper: whether an rpId is the origin's own domain or a parent of it (classic WebAuthn
+ * validation), without asking any site for its related origins. The extension's WebAuthn client
+ * uses this: what it fetched would show a page, on its own server or by the time it took, that
+ * someone is signed in; it hands any other rpId to the browser, which checks related origins
+ * itself (DESIGN.md, "What a web page learns from the extension").
+ */
+export function isOwnRpId(rpId: string, origin: string): boolean {
+  return isValidRpIdInternal(rpId, origin) === true;
+}
+
 /* Validates whether a Relying Party ID (rpId) is valid for a given origin according to WebAuthn specifications.
  * If that fails, checks if the origin is authorized via Related Origin Requests (ROR).
  *

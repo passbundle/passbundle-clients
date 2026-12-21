@@ -49,7 +49,7 @@ describe("FidoAuthenticatorService", () => {
   let requestManager!: MockProxy<Fido2ActiveRequestManager>;
   let client!: Fido2ClientService<ParentWindowReference>;
   let windowReference!: ParentWindowReference;
-  let isValidRpId!: jest.SpyInstance;
+  let isOwnRpId!: jest.SpyInstance;
 
   beforeEach(async () => {
     authenticator = mock<Fido2AuthenticatorService<ParentWindowReference>>();
@@ -69,7 +69,7 @@ describe("FidoAuthenticatorService", () => {
       getActiveRequest: (tabId: number) => activeRequest,
     });
 
-    isValidRpId = jest.spyOn(DomainUtils, "isValidRpId");
+    isOwnRpId = jest.spyOn(DomainUtils, "isOwnRpId");
 
     configService.getFeatureFlag$.mockReturnValue(of(false));
 
@@ -91,7 +91,7 @@ describe("FidoAuthenticatorService", () => {
   });
 
   afterEach(() => {
-    isValidRpId.mockRestore();
+    isOwnRpId.mockRestore();
   });
 
   describe("createCredential", () => {
@@ -116,29 +116,32 @@ describe("FidoAuthenticatorService", () => {
       });
     });
 
+    // Keykeeper: WebAuthn's spec answers each of these with an error, and the browser still does:
+    // PassBundle hands every request it refuses before its window opens to the browser's own
+    // WebAuthn (FallbackRequestedError), as when no one is signed in, so a page can't tell
+    // signed in from signed out, or locked from unlocked, by what comes back (DESIGN.md, "What a
+    // web page learns from the extension").
     describe("input parameters validation", () => {
       // Spec: If sameOriginWithAncestors is false, return a "NotAllowedError" DOMException.
-      it("should throw error if sameOriginWithAncestors is false", async () => {
+      it("hands a request from a cross-origin frame to the browser", async () => {
         const params = createParams({ sameOriginWithAncestors: false });
 
         const result = async () => await client.createCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "NotAllowedError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
       });
 
       // Spec: If the length of options.user.id is not between 1 and 64 bytes (inclusive) then return a TypeError.
-      it("should throw error if user.id is too small", async () => {
+      it("hands a request whose user.id is too small to the browser", async () => {
         const params = createParams({ user: { id: "", displayName: "displayName", name: "name" } });
 
         const result = async () => await client.createCredential(params, windowReference);
 
-        await expect(result).rejects.toBeInstanceOf(TypeError);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
       });
 
       // Spec: If the length of options.user.id is not between 1 and 64 bytes (inclusive) then return a TypeError.
-      it("should throw error if user.id is too large", async () => {
+      it("hands a request whose user.id is too large to the browser", async () => {
         const params = createParams({
           user: {
             id: "YWJzb2x1dGVseS13YXktd2F5LXRvby1sYXJnZS1iYXNlNjQtZW5jb2RlZC11c2VyLWlkLWJpbmFyeS1zZXF1ZW5jZQ",
@@ -149,7 +152,7 @@ describe("FidoAuthenticatorService", () => {
 
         const result = async () => await client.createCredential(params, windowReference);
 
-        await expect(result).rejects.toBeInstanceOf(TypeError);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
       });
 
       // Spec: If callerOrigin is an opaque origin, return a DOMException whose name is "NotAllowedError", and terminate this algorithm.
@@ -157,21 +160,20 @@ describe("FidoAuthenticatorService", () => {
       it.todo("should throw error if origin is an opaque origin");
 
       // Spec: Let effectiveDomain be the callerOrigin’s effective domain. If effective domain is not a valid domain, then return a DOMException whose name is "SecurityError" and terminate this algorithm.
-      it("should throw error if origin is not a valid domain name", async () => {
+      it("hands a request from an origin that isn't a valid domain name to the browser", async () => {
         const params = createParams({
           origin: "invalid-domain-name",
         });
 
         const result = async () => await client.createCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "SecurityError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
       });
 
       // Spec: If options.rp.id is not a registrable domain suffix of and is not equal to effectiveDomain, return a DOMException whose name is "SecurityError", and terminate this algorithm.
-      // This is actually checked by `isValidRpId` function, but we'll test it here as well
-      it("should throw error if rp.id is not valid for this origin", async () => {
+      it("hands a request whose rp.id isn't the page's to the browser, and asks no site", async () => {
+        const fetchSpy = jest.fn();
+        (globalThis as any).fetch = fetchSpy;
         const params = createParams({
           origin: "https://passwordless.dev",
           rp: { id: "bitwarden.com", name: "Bitwarden" },
@@ -179,23 +181,22 @@ describe("FidoAuthenticatorService", () => {
 
         const result = async () => await client.createCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "SecurityError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
+        expect(fetchSpy).not.toHaveBeenCalled();
+        delete (globalThis as any).fetch;
       });
 
-      // Sanity check to make sure that we use `isValidRpId` to validate the rp.id
-      it("should throw if isValidRpId returns false", async () => {
+      // Sanity check to make sure that we use `isOwnRpId` to validate the rp.id
+      it("hands the request to the browser if isOwnRpId returns false", async () => {
         const params = createParams();
         authenticator.makeCredential.mockResolvedValue(createAuthenticatorMakeResult());
         // `params` actually has a valid rp.id, but we're mocking the function to return false
-        isValidRpId.mockResolvedValue(false);
+        isOwnRpId.mockReturnValue(false);
 
         const result = async () => await client.createCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "SecurityError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
+        expect(authenticator.makeCredential).not.toHaveBeenCalled();
       });
 
       it("should fallback if origin hostname is found in neverDomains", async () => {
@@ -210,7 +211,7 @@ describe("FidoAuthenticatorService", () => {
         await expect(result).rejects.toThrow(FallbackRequestedError);
       });
 
-      it("should throw error if origin is not an https domain", async () => {
+      it("hands a request from an origin that isn't https to the browser", async () => {
         const params = createParams({
           origin: "http://passwordless.dev",
           rp: { id: "bitwarden.com", name: "Bitwarden" },
@@ -218,9 +219,7 @@ describe("FidoAuthenticatorService", () => {
 
         const result = async () => await client.createCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "SecurityError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
       });
 
       it("should not throw error if localhost is http", async () => {
@@ -234,7 +233,7 @@ describe("FidoAuthenticatorService", () => {
       });
 
       // Spec: If credTypesAndPubKeyAlgs is empty, return a DOMException whose name is "NotSupportedError", and terminate this algorithm.
-      it("should throw error if no support key algorithms were found", async () => {
+      it("hands a request with no supported key algorithm to the browser", async () => {
         const params = createParams({
           pubKeyCredParams: [
             { alg: -9001, type: "public-key" },
@@ -244,15 +243,58 @@ describe("FidoAuthenticatorService", () => {
 
         const result = async () => await client.createCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "NotSupportedError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
       });
+
+      it.each([[-8], [-257], [-35]])(
+        "hands a request for only algorithm %s, which a security key can make, to the browser",
+        async (alg) => {
+          const params = createParams({ pubKeyCredParams: [{ alg, type: "public-key" }] });
+
+          const result = async () => await client.createCredential(params, windowReference);
+
+          await expect(result).rejects.toThrow(FallbackRequestedError);
+          expect(authenticator.makeCredential).not.toHaveBeenCalled();
+        },
+      );
+
+      // Keykeeper: what a page sees for a request PassBundle refuses is the same signed out,
+      // locked, and unlocked.
+      it.each([
+        ["a cross-origin frame", { sameOriginWithAncestors: false }],
+        ["an empty user.id", { user: { id: "", displayName: "d", name: "n" } }],
+        ["another site's rp.id", { rp: { id: "example.com", name: "Example" } }],
+        ["only Ed25519", { pubKeyCredParams: [{ alg: -8, type: "public-key" }] }],
+      ] as [string, Partial<CreateCredentialParams>][])(
+        "gives a request from %s the same answer in every state",
+        async (_name, overrides) => {
+          const answers: boolean[] = [];
+          for (const status of [
+            AuthenticationStatus.LoggedOut,
+            AuthenticationStatus.Locked,
+            AuthenticationStatus.Unlocked,
+          ]) {
+            authService.getAuthStatus.mockResolvedValue(status);
+            authService.activeAccountStatus$ = of(status);
+            const error = await client
+              .createCredential(createParams(overrides), windowReference)
+              .then(
+                (): unknown => null,
+                (e: unknown) => e,
+              );
+            answers.push(error instanceof FallbackRequestedError);
+          }
+
+          expect(answers).toEqual([true, true, true]);
+          expect(authenticator.makeCredential).not.toHaveBeenCalled();
+        },
+      );
     });
 
     describe("aborting", () => {
       // Spec: If the options.signal is present and its aborted flag is set to true, return a DOMException whose name is "AbortError" and terminate this algorithm.
-      it("should throw error if aborting using abort controller", async () => {
+      // Keykeeper: stopped before PassBundle's window opened, so the browser answers it.
+      it("hands a request stopped before the window opened to the browser", async () => {
         const params = createParams({});
         const abortController = new AbortController();
         abortController.abort();
@@ -260,9 +302,8 @@ describe("FidoAuthenticatorService", () => {
         const result = async () =>
           await client.createCredential(params, windowReference, abortController);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "AbortError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
+        expect(authenticator.makeCredential).not.toHaveBeenCalled();
       });
     });
 
@@ -424,27 +465,28 @@ describe("FidoAuthenticatorService", () => {
   });
 
   describe("assertCredential", () => {
+    // Keykeeper: as in createCredential, a refusal before PassBundle's window opens hands the
+    // request to the browser, in every state.
     describe("invalid params", () => {
       // Spec: If callerOrigin is an opaque origin, return a DOMException whose name is "NotAllowedError", and terminate this algorithm.
       // Not sure how to check this, or if it matters.
       it.todo("should throw error if origin is an opaque origin");
 
       // Spec: Let effectiveDomain be the callerOrigin’s effective domain. If effective domain is not a valid domain, then return a DOMException whose name is "SecurityError" and terminate this algorithm.
-      it("should throw error if origin is not a valid domain name", async () => {
+      it("hands a request from an origin that isn't a valid domain name to the browser", async () => {
         const params = createParams({
           origin: "invalid-domain-name",
         });
 
         const result = async () => await client.assertCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "SecurityError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
       });
 
       // Spec: If options.rp.id is not a registrable domain suffix of and is not equal to effectiveDomain, return a DOMException whose name is "SecurityError", and terminate this algorithm.
-      // This is actually checked by `isValidRpId` function, but we'll test it here as well
-      it("should throw error if rp.id is not valid for this origin", async () => {
+      it("hands a request whose rp.id isn't the page's to the browser, and asks no site", async () => {
+        const fetchSpy = jest.fn();
+        (globalThis as any).fetch = fetchSpy;
         const params = createParams({
           origin: "https://passwordless.dev",
           rpId: "bitwarden.com",
@@ -452,23 +494,22 @@ describe("FidoAuthenticatorService", () => {
 
         const result = async () => await client.assertCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "SecurityError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
+        expect(fetchSpy).not.toHaveBeenCalled();
+        delete (globalThis as any).fetch;
       });
 
-      // Sanity check to make sure that we use `isValidRpId` to validate the rp.id
-      it("should throw if isValidRpId returns false", async () => {
+      // Sanity check to make sure that we use `isOwnRpId` to validate the rp.id
+      it("hands the request to the browser if isOwnRpId returns false", async () => {
         const params = createParams();
         authenticator.getAssertion.mockResolvedValue(createAuthenticatorAssertResult());
         // `params` actually has a valid rp.id, but we're mocking the function to return false
-        isValidRpId.mockResolvedValue(false);
+        isOwnRpId.mockReturnValue(false);
 
         const result = async () => await client.assertCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "SecurityError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
+        expect(authenticator.getAssertion).not.toHaveBeenCalled();
       });
 
       it("should fallback if origin hostname is found in neverDomains", async () => {
@@ -483,7 +524,7 @@ describe("FidoAuthenticatorService", () => {
         await expect(result).rejects.toThrow(FallbackRequestedError);
       });
 
-      it("should throw error if origin is not an http domain", async () => {
+      it("hands a request from an origin that isn't https to the browser", async () => {
         const params = createParams({
           origin: "http://passwordless.dev",
           rpId: "bitwarden.com",
@@ -491,15 +532,14 @@ describe("FidoAuthenticatorService", () => {
 
         const result = async () => await client.assertCredential(params, windowReference);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "SecurityError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
       });
     });
 
     describe("aborting", () => {
       // Spec: If the options.signal is present and its aborted flag is set to true, return a DOMException whose name is "AbortError" and terminate this algorithm.
-      it("should throw error if aborting using abort controller", async () => {
+      // Keykeeper: stopped before PassBundle's window opened, so the browser answers it.
+      it("hands a request stopped before the window opened to the browser", async () => {
         const params = createParams({});
         const abortController = new AbortController();
         abortController.abort();
@@ -507,9 +547,8 @@ describe("FidoAuthenticatorService", () => {
         const result = async () =>
           await client.assertCredential(params, windowReference, abortController);
 
-        const rejects = expect(result).rejects;
-        await rejects.toMatchObject({ name: "AbortError" });
-        await rejects.toBeInstanceOf(DOMException);
+        await expect(result).rejects.toThrow(FallbackRequestedError);
+        expect(authenticator.getAssertion).not.toHaveBeenCalled();
       });
     });
 
@@ -724,6 +763,76 @@ describe("FidoAuthenticatorService", () => {
         await client.assertCredential(params, windowReference);
 
         expect(authenticator.getAssertion).toHaveBeenCalledTimes(2);
+      });
+
+      // Keykeeper: upstream went on with no result and threw a TypeError.
+      it("ends with WebAuthn's AbortError when stopped before anything was chosen", async () => {
+        requestManager.newActiveRequest.mockResolvedValue({
+          type: Fido2ActiveRequestEvents.Abort,
+        });
+
+        const result = client.assertCredential(params, windowReference);
+
+        await expect(result).rejects.toMatchObject({ name: "AbortError" });
+        await expect(result).rejects.toBeInstanceOf(DOMException);
+        expect(authenticator.getAssertion).not.toHaveBeenCalled();
+      });
+
+      // Keykeeper: a conditional request PassBundle won't take part in doesn't answer at once
+      // (that told a page no one was signed in, and ended the browser's own autofill of
+      // passkeys); it waits as a signed-in one with nothing to offer does, and ends the same way
+      // (DESIGN.md, "What a web page learns from the extension").
+      describe.each([
+        [
+          "no one is signed in",
+          () => authService.getAuthStatus.mockResolvedValue(AuthenticationStatus.LoggedOut),
+        ],
+        [
+          "the site is excluded",
+          () => (domainSettingsService.neverDomains$ = of({ [RpId]: null })),
+        ],
+        ["the rp.id isn't the page's", () => isOwnRpId.mockReturnValue(false)],
+      ])("when %s", (_name, arrange) => {
+        beforeEach(() => {
+          authService.getAuthStatus.mockResolvedValue(AuthenticationStatus.Unlocked);
+          arrange();
+        });
+
+        it("waits with nothing offered, as a signed-in request with nothing to offer does", async () => {
+          let settled = false;
+          requestManager.newActiveRequest.mockReturnValue(new Promise(() => {}));
+
+          void client.assertCredential(params, windowReference).then(
+            () => (settled = true),
+            () => (settled = true),
+          );
+          await new Promise((resolve) => setTimeout(resolve, 0));
+
+          expect(settled).toBe(false);
+          expect(requestManager.newActiveRequest).toHaveBeenCalledWith(
+            (windowReference as any).id,
+            [],
+            expect.any(AbortController),
+          );
+          expect(authenticator.silentCredentialDiscovery).not.toHaveBeenCalled();
+        });
+
+        it("ends with the same AbortError when stopped, and never falls back", async () => {
+          requestManager.newActiveRequest
+            .mockResolvedValueOnce({ type: Fido2ActiveRequestEvents.Refresh })
+            .mockResolvedValueOnce({
+              type: Fido2ActiveRequestEvents.Continue,
+              credentialId: crypto.randomUUID(),
+            })
+            .mockResolvedValueOnce({ type: Fido2ActiveRequestEvents.Abort });
+
+          const result = client.assertCredential(params, windowReference);
+
+          await expect(result).rejects.toMatchObject({ name: "AbortError" });
+          await expect(result).rejects.toBeInstanceOf(DOMException);
+          await expect(result).rejects.not.toBeInstanceOf(FallbackRequestedError);
+          expect(authenticator.getAssertion).not.toHaveBeenCalled();
+        });
       });
     });
 

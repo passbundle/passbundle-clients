@@ -256,9 +256,11 @@ describe("VaultItemDialogComponent", () => {
     });
   });
 
+  // Keykeeper: the label follows whether they can archive, which is every
+  // plan here, not whether they have Premium.
   describe("submitButtonText$", () => {
-    it("returns 'unArchiveAndSave' when user has no premium and cipher is archived", async () => {
-      Object.defineProperty(component, "userHasPremium$", {
+    it("returns 'unArchiveAndSave' when the user can't archive and the cipher is archived", async () => {
+      Object.defineProperty(component, "userCanArchive$", {
         get: () => of(false),
         configurable: true,
       });
@@ -267,18 +269,24 @@ describe("VaultItemDialogComponent", () => {
       expect(await firstValueFrom(component["submitButtonText$"])).toBe("unArchiveAndSave");
     });
 
-    it("returns 'save' when cipher is archived and user has premium", async () => {
-      Object.defineProperty(component, "userHasPremium$", {
-        get: () => of(true),
-        configurable: true,
-      });
-      component.setTestCipher({ isArchived: true } as any);
+    it("returns 'save' when the cipher is archived and the user can archive, with or without Premium", async () => {
+      for (const premium of [true, false]) {
+        Object.defineProperty(component, "userHasPremium$", {
+          get: () => of(premium),
+          configurable: true,
+        });
+        Object.defineProperty(component, "userCanArchive$", {
+          get: () => of(true),
+          configurable: true,
+        });
+        component.setTestCipher({ isArchived: true } as any);
 
-      expect(await firstValueFrom(component["submitButtonText$"])).toBe("save");
+        expect(await firstValueFrom(component["submitButtonText$"])).toBe("save");
+      }
     });
 
     it("returns 'save' when cipher is not archived", async () => {
-      Object.defineProperty(component, "userHasPremium$", {
+      Object.defineProperty(component, "userCanArchive$", {
         get: () => of(false),
         configurable: true,
       });

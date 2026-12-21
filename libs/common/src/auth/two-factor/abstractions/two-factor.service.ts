@@ -111,7 +111,8 @@ export const TwoFactorProviders: Partial<Record<TwoFactorProviderType, TwoFactor
       description: null,
       priority: 3,
       sort: 4,
-      premium: true,
+      // Keykeeper: free on every plan (DESIGN.md, "Plans and billing", decision 1).
+      premium: false,
     },
     [TwoFactorProviderType.Duo]: {
       type: TwoFactorProviderType.Duo,
@@ -119,7 +120,8 @@ export const TwoFactorProviders: Partial<Record<TwoFactorProviderType, TwoFactor
       description: null,
       priority: 2,
       sort: 5,
-      premium: true,
+      // Keykeeper: free on every plan (DESIGN.md, "Plans and billing", decision 1).
+      premium: false,
     },
     [TwoFactorProviderType.OrganizationDuo]: {
       type: TwoFactorProviderType.OrganizationDuo,

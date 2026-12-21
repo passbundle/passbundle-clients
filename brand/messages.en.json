@@ -1201,7 +1201,7 @@
     "message": "Members' own passwords"
   },
   "keykeeperMemberHealthPolicyDesc": {
-    "message": "Owners and admins see how many of each member's own passwords are weak, reused, or exposed, never which ones, and members are told on their Health page."
+    "message": "Owners and admins see how many of each member's own passwords are weak, reused, or exposed, never which ones, and members are told on their Health page. A separate personal account, and passwords saved in a browser, aren't counted."
   },
   "keykeeperMemberHealthOn": {
     "message": "Turned on Members' own passwords."
@@ -1710,7 +1710,7 @@
     "message": "Turn off the browsers' card and address autofill"
   },
   "keykeeperBrowserAutofillOffPolicyDesc": {
-    "message": "Chrome, Edge, and Firefox stop saving and filling cards and addresses in people's work profiles, and on computers the install command set up. What they saved stays in the browser."
+    "message": "Chrome, Edge, and Firefox stop saving and filling cards and addresses in people's work profiles, and on computers the install command set up, in every profile, personal ones too, except an Edge profile signed in with a personal Microsoft account. What they saved stays in the browser."
   },
   "keykeeperPlanPremium": {
     "message": "That's part of Premium."
@@ -3110,7 +3110,7 @@
     "message": "Ask again before a passkey sign-in"
   },
   "keykeeperPasskeyAskAgainPolicyDesc": {
-    "message": "Before signing in with a passkey, people confirm it's them with their master password, a PIN, or biometrics, on every site or on the sites you name. Otherwise an unlocked vault is enough."
+    "message": "Before signing in with a passkey, people confirm it's them with their master password, a PIN, or biometrics, on every site or on the sites you name. Otherwise an unlocked vault is enough. It covers every passkey saved in their account here, their own included, not ones kept in a browser, on a phone, or on a security key."
   },
   "keykeeperPasskeysTab": {
     "message": "Passkeys"

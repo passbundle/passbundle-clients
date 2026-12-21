@@ -6,6 +6,10 @@ import {
   NotificationType,
   NotificationTypes,
 } from "../../../notification/abstractions/notification-bar";
+import {
+  NOTIFICATION_BAR_PAGE,
+  notificationBarInitData,
+} from "../../../notification/keykeeper-bar-port";
 import { sendExtensionMessage, setElementStyles } from "../../../utils";
 import {
   NotificationsExtensionMessage,
@@ -20,7 +24,6 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
   private notificationBarShadowRoot: ShadowRoot | null = null;
   private currentNotificationBarType: NotificationType | null = null;
   private showAnimations: boolean = true;
-  private readonly extensionOrigin: string;
   private notificationBarContainerStyles: Partial<CSSStyleDeclaration> = {
     height: "400px",
     width: "430px",
@@ -55,12 +58,9 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
     openNotificationBar: ({ message }) => this.handleOpenNotificationBarMessage(message),
     closeNotificationBar: ({ message }) => this.handleCloseNotificationBarMessage(message),
     adjustNotificationBar: ({ message }) => this.handleAdjustNotificationBarHeightMessage(message),
-    saveCipherAttemptCompleted: ({ message }) =>
-      this.handleSaveCipherAttemptCompletedMessage(message),
   };
 
   constructor() {
-    this.extensionOrigin = BrowserApi.getRuntimeURL("")?.slice(0, -1);
     void sendExtensionMessage("checkNotificationQueue");
   }
 
@@ -81,7 +81,7 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
     if (!message.data) {
       return;
     }
-    const { type, typeData, params, isConfirmation, confirmationData } = message.data;
+    const { type, typeData } = message.data;
 
     if (!typeData) {
       return;
@@ -91,18 +91,9 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
       this.closeNotificationBar();
     }
 
-    const initData: NotificationBarIframeInitData = {
-      type: type as NotificationType,
-      isVaultLocked: typeData.isVaultLocked,
-      theme: typeData.theme,
-      removeIndividualVault: typeData.removeIndividualVault,
-      importType: typeData.importType,
-      launchTimestamp: typeData.launchTimestamp,
-      showAnimations: typeData.showAnimations,
-      params,
-      isConfirmation,
-      confirmationData,
-    };
+    // Keykeeper: the bar gets this from the background itself (keykeeper-bar-port.ts); here
+    // it only places the frame and animates it in.
+    const initData: NotificationBarIframeInitData = notificationBarInitData(message.data);
 
     if (globalThis.document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", () => this.openNotificationBar(initData));
@@ -147,25 +138,6 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
   }
 
   /**
-   * Handles the message for when a save cipher attempt has completed. This triggers an update
-   * to the presentation of the notification bar, facilitating a visual indication of the save
-   * attempt's success or failure.
-   *
-   * @param message
-   * @private
-   */
-  private handleSaveCipherAttemptCompletedMessage(message: NotificationsExtensionMessage) {
-    // destructure error out of data
-    const { error, ...otherData } = message?.data || {};
-
-    this.sendMessageToNotificationBarIframe({
-      command: "saveCipherAttemptCompleted",
-      data: Object.keys(otherData).length ? otherData : undefined,
-      error,
-    });
-  }
-
-  /**
    * Opens the notification bar with the given initialization data.
    *
    * @param initData
@@ -177,18 +149,13 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
       this.createNotificationBarIframeElement(initData);
       this.createNotificationBarElement();
 
-      this.setupInitNotificationBarMessageListener(initData);
       if (this.notificationBarRootElement) {
         globalThis.document.body.appendChild(this.notificationBarRootElement);
       }
       return;
     }
+    // Keykeeper: the background has sent the open bar what to show (keykeeper-bar-port.ts).
     this.currentNotificationBarType = initData.type ?? null;
-    this.sendMessageToNotificationBarIframe({
-      command: "initNotificationBar",
-      initData,
-      parentOrigin: globalThis.location.origin,
-    });
   }
 
   /**
@@ -203,10 +170,8 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
     this.currentNotificationBarType = initData.type ?? null;
     this.notificationBarIframeElement = globalThis.document.createElement("iframe");
     this.notificationBarIframeElement.id = "bit-notification-bar-iframe";
-    const parentOrigin = globalThis.location.origin;
-    const iframeUrl = new URL(BrowserApi.getRuntimeURL("notification/bar.html"));
-    iframeUrl.searchParams.set("parentOrigin", parentOrigin);
-    this.notificationBarIframeElement.src = iframeUrl.toString();
+    // Keykeeper: with nothing about the page in its address (keykeeper-bar-port.ts).
+    this.notificationBarIframeElement.src = BrowserApi.getRuntimeURL(NOTIFICATION_BAR_PAGE);
     this.notificationBarIframeElement.setAttribute("credentialless", "");
     const skipAnimation = !this.showAnimations;
     setElementStyles(
@@ -274,36 +239,6 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
   }
 
   /**
-   * Sets up the message listener for the initialization of the notification bar.
-   * This will send the initialization data to the notification bar iframe.
-   *
-   * @param initData - The initialization data for the notification bar.
-   */
-  private setupInitNotificationBarMessageListener(initData: NotificationBarIframeInitData) {
-    const handleInitNotificationBarMessage = (event: MessageEvent) => {
-      const { source, data } = event;
-      if (
-        !this.notificationBarIframeElement?.contentWindow ||
-        source !== this.notificationBarIframeElement.contentWindow ||
-        data?.command !== "initNotificationBar"
-      ) {
-        return;
-      }
-
-      this.sendMessageToNotificationBarIframe({
-        command: "initNotificationBar",
-        initData,
-        parentOrigin: globalThis.location.origin,
-      });
-      globalThis.removeEventListener("message", handleInitNotificationBarMessage);
-    };
-
-    if (this.notificationBarIframeElement) {
-      globalThis.addEventListener("message", handleInitNotificationBarMessage);
-    }
-  }
-
-  /**
    * Closes the notification bar. Will trigger a removal of the notification bar
    * from the background queue if the notification bar was closed by the user.
    *
@@ -339,17 +274,6 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
     }
 
     this.currentNotificationBarType = null;
-  }
-
-  /**
-   * Sends a message to the notification bar iframe.
-   *
-   * @param message - The message to send to the notification bar iframe.
-   */
-  private sendMessageToNotificationBarIframe(message: Record<string, any>) {
-    if (this.notificationBarIframeElement?.contentWindow) {
-      this.notificationBarIframeElement.contentWindow.postMessage(message, this.extensionOrigin);
-    }
   }
 
   /**

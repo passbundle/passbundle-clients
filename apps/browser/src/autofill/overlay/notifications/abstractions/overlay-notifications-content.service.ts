@@ -38,7 +38,6 @@ export type OverlayNotificationsExtensionMessageHandlers = {
   openNotificationBar: ({ message }: OverlayNotificationsExtensionMessageParam) => void;
   closeNotificationBar: ({ message }: OverlayNotificationsExtensionMessageParam) => void;
   adjustNotificationBar: ({ message }: OverlayNotificationsExtensionMessageParam) => void;
-  saveCipherAttemptCompleted: ({ message }: OverlayNotificationsExtensionMessageParam) => void;
 };
 
 export interface OverlayNotificationsContentService {

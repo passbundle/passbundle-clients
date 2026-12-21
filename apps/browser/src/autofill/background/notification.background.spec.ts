@@ -39,13 +39,20 @@ import { BrowserApi } from "../../platform/browser/browser-api";
 import { NotificationType } from "../enums/notification-type.enum";
 import { Fido2Background } from "../fido2/background/abstractions/fido2.background";
 import { noteFill } from "../keykeeper/hidden-fills";
+import { NOTIFICATION_BAR_PORT } from "../notification/keykeeper-bar-port";
 import { FormData } from "../services/abstractions/autofill.service";
 import AutofillService from "../services/autofill.service";
-import { createAutofillPageDetailsMock, createChromeTabMock } from "../spec/autofill-mocks";
+import {
+  createAutofillPageDetailsMock,
+  createChromeTabMock,
+  createPortSpyMock,
+} from "../spec/autofill-mocks";
 import {
   crossContextBoundary,
   flushPromises,
   sendMockExtensionMessage,
+  triggerPortOnDisconnectEvent,
+  triggerRuntimeOnConnectEvent,
 } from "../spec/testing-utils";
 
 import {
@@ -359,8 +366,17 @@ describe("NotificationBackground", () => {
   });
 
   describe("notification bar extension message handlers and triggers", () => {
+    let showSavedInBarSpy: jest.SpyInstance;
+
     beforeEach(() => {
       notificationBackground.init();
+      // Keykeeper: these tests are of a bar that a prompt is open for, as its buttons act only
+      // then; "Keykeeper: the bar talks only to the background" below tests that gate.
+      jest
+        .spyOn(notificationBackground as any, "keykeeperBarTab")
+        .mockImplementation((sender: chrome.runtime.MessageSender) => sender?.tab ?? null);
+      // Keykeeper: a save's result goes to the bar over its port, not through the page.
+      showSavedInBarSpy = jest.spyOn(notificationBackground as any, "keykeeperShowSavedInBar");
     });
 
     it("ignores messages whose command does not match the expected handlers", () => {
@@ -1426,23 +1442,44 @@ describe("NotificationBackground", () => {
         expectSkippedCheckingNotification();
       });
 
-      it("skips checking if a notification should trigger if the vault is locked and there is no value for the `newPassword` field", async () => {
+      // Keykeeper: locked, a username and password offer "unlock to save" when saving is on, as
+      // triggerAddLoginNotification does, without waiting on the vault: unlocked, they offer to
+      // save on a site with nothing saved, and a page could tell the two apart (DESIGN.md, "What
+      // a web page learns from the extension"). Upstream offered nothing here.
+      it("offers to unlock and save a username and password while the vault is locked, when saving is on", async () => {
         const formEntryData: ModifyLoginCipherFormData = {
           newPassword: "",
           password: "Beeblebrox4Prez",
           uri: mockFormURI,
           username: "ADent",
         };
-
-        const storedCiphersForURL = [
-          mock<CipherView>({
-            viewPassword: true,
-            login: { username: "ADent", password: "I<3VogonPoetry" },
-          }),
-        ];
-
+        getEnableAddedLoginPromptSpy.mockResolvedValue(true);
         activeAccountStatusMock$.next(AuthenticationStatus.Locked);
-        getAllDecryptedForUrlSpy.mockResolvedValueOnce(storedCiphersForURL);
+
+        await expect(
+          notificationBackground.triggerCipherNotification(formEntryData, tab),
+        ).resolves.toBe(true);
+
+        expect(getAllDecryptedForUrlSpy).not.toHaveBeenCalled();
+        expect(pushChangePasswordToQueueSpy).not.toHaveBeenCalled();
+        expect(pushAddLoginToQueueSpy).toHaveBeenCalledWith(
+          mockFormattedURI,
+          { username: "ADent", url: mockFormURI, password: "Beeblebrox4Prez" },
+          tab,
+          true,
+        );
+      });
+
+      it("skips checking if a notification should trigger if the vault is locked, there is no value for the `newPassword` field, and saving is off", async () => {
+        const formEntryData: ModifyLoginCipherFormData = {
+          newPassword: "",
+          password: "Beeblebrox4Prez",
+          uri: mockFormURI,
+          username: "ADent",
+        };
+        getEnableAddedLoginPromptSpy.mockResolvedValue(false);
+        getEnableChangedPasswordPromptSpy.mockResolvedValue(true);
+        activeAccountStatusMock$.next(AuthenticationStatus.Locked);
 
         await notificationBackground.triggerCipherNotification(formEntryData, tab);
 
@@ -2409,7 +2446,26 @@ describe("NotificationBackground", () => {
           username: "",
         };
 
-        it("and the user vault is locked, do not trigger an unlock notification", async () => {
+        // Keykeeper: as unlocked offers to save it on a site with nothing saved; after the
+        // unlock, a login for the site with that password is the one (saveOrUpdateCredentials).
+        it("and the user vault is locked, offer to unlock and save when saving is on", async () => {
+          getEnableAddedLoginPromptSpy.mockResolvedValue(true);
+          activeAccountStatusMock$.next(AuthenticationStatus.Locked);
+
+          await notificationBackground.triggerCipherNotification(formEntryData, tab);
+
+          expect(getAllDecryptedForUrlSpy).not.toHaveBeenCalled();
+          expect(pushAddLoginToQueueSpy).toHaveBeenCalledWith(
+            mockFormattedURI,
+            { username: "", url: mockFormURI, password: "UShallKnotPassword" },
+            tab,
+            true,
+          );
+        });
+
+        it("and the user vault is locked and saving is off, do not trigger an unlock notification", async () => {
+          getEnableAddedLoginPromptSpy.mockResolvedValue(false);
+          getEnableChangedPasswordPromptSpy.mockResolvedValue(true);
           activeAccountStatusMock$.next(AuthenticationStatus.Locked);
 
           await notificationBackground.triggerCipherNotification(formEntryData, tab);
@@ -2936,11 +2992,10 @@ describe("NotificationBackground", () => {
     });
 
     describe("bgSaveCipher message handler", () => {
-      let tabSendMessageDataSpy: jest.SpyInstance;
       let openUnlockPopoutSpy: jest.SpyInstance;
 
       beforeEach(() => {
-        tabSendMessageDataSpy = jest.spyOn(BrowserApi, "tabSendMessageData").mockImplementation();
+        jest.spyOn(BrowserApi, "tabSendMessageData").mockImplementation();
         openUnlockPopoutSpy = jest
           .spyOn(notificationBackground as any, "openUnlockPopout")
           .mockImplementation();
@@ -3120,15 +3175,11 @@ describe("NotificationBackground", () => {
             false,
           );
           expect(updateWithServerSpy).toHaveBeenCalled();
-          expect(tabSendMessageDataSpy).toHaveBeenCalledWith(
-            sender.tab,
-            "saveCipherAttemptCompleted",
-            {
-              itemName: "testItemName",
-              cipherId: cipherView.id,
-              task: undefined,
-            },
-          );
+          expect(showSavedInBarSpy).toHaveBeenCalledWith(sender.tab, {
+            itemName: "testItemName",
+            cipherId: cipherView.id,
+            task: undefined,
+          });
         });
 
         it("prompts the user for master password entry if the notification message type is for ChangePassword and the cipher reprompt is enabled", async () => {
@@ -3170,15 +3221,11 @@ describe("NotificationBackground", () => {
             false,
           );
           expect(updateWithServerSpy).not.toHaveBeenCalled();
-          expect(tabSendMessageDataSpy).not.toHaveBeenCalledWith(
-            sender.tab,
-            "saveCipherAttemptCompleted",
-            {
-              itemName: "testItemName",
-              cipherId: cipherView.id,
-              task: undefined,
-            },
-          );
+          expect(showSavedInBarSpy).not.toHaveBeenCalledWith(sender.tab, {
+            itemName: "testItemName",
+            cipherId: cipherView.id,
+            task: undefined,
+          });
         });
 
         it("completes password update notification with a security task notice if any are present for the cipher, and dismisses tasks for the updated cipher", async () => {
@@ -3247,18 +3294,14 @@ describe("NotificationBackground", () => {
             false,
           );
           expect(updateWithServerSpy).toHaveBeenCalled();
-          expect(tabSendMessageDataSpy).toHaveBeenCalledWith(
-            sender.tab,
-            "saveCipherAttemptCompleted",
-            {
-              cipherId: "testId",
-              itemName: "Test Item",
-              task: {
-                orgName: "Org Name, LLC",
-                remainingTasksCount: 1,
-              },
+          expect(showSavedInBarSpy).toHaveBeenCalledWith(sender.tab, {
+            cipherId: "testId",
+            itemName: "Test Item",
+            task: {
+              orgName: "Org Name, LLC",
+              remainingTasksCount: 1,
             },
-          );
+          });
         });
 
         it("updates the cipher password if the queue message was locked and an existing cipher has the same username as the message", async () => {
@@ -3438,14 +3481,10 @@ describe("NotificationBackground", () => {
             undefined,
           );
           expect(createWithServerSpy).toHaveBeenCalled();
-          expect(tabSendMessageDataSpy).toHaveBeenCalledWith(
-            sender.tab,
-            "saveCipherAttemptCompleted",
-            {
-              cipherId: cipherView.id,
-              itemName: cipherView.name,
-            },
-          );
+          expect(showSavedInBarSpy).toHaveBeenCalledWith(sender.tab, {
+            cipherId: cipherView.id,
+            itemName: cipherView.name,
+          });
           expect(tabSendMessageSpy).toHaveBeenCalledWith(sender.tab, { command: "addedCipher" });
         });
 
@@ -3490,13 +3529,9 @@ describe("NotificationBackground", () => {
           expect(tabSendMessageSpy).not.toHaveBeenCalledWith(sender.tab, {
             command: "addedCipher",
           });
-          expect(tabSendMessageDataSpy).toHaveBeenCalledWith(
-            sender.tab,
-            "saveCipherAttemptCompleted",
-            {
-              error: errorMessage,
-            },
-          );
+          expect(showSavedInBarSpy).toHaveBeenCalledWith(sender.tab, {
+            error: errorMessage,
+          });
         });
 
         it("sends an error message within the `saveCipherAttemptCompleted` message if the cipher cannot be updated within the server", async () => {
@@ -3528,13 +3563,9 @@ describe("NotificationBackground", () => {
           await flushPromises();
 
           expect(updateWithServerSpy).toThrow(errorMessage);
-          expect(tabSendMessageDataSpy).toHaveBeenCalledWith(
-            sender.tab,
-            "saveCipherAttemptCompleted",
-            {
-              error: errorMessage,
-            },
-          );
+          expect(showSavedInBarSpy).toHaveBeenCalledWith(sender.tab, {
+            error: errorMessage,
+          });
         });
       });
     });
@@ -3824,6 +3855,295 @@ describe("NotificationBackground", () => {
         expect(tabsQuerySpy).not.toHaveBeenCalled();
         expect(messagingService.send).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  // Keykeeper: the bar's frame talks only to the background, which sends it what to show over
+  // its port and takes its buttons only while a prompt is open for its tab; a page learns
+  // nothing from it (keykeeper-bar-port.ts; DESIGN.md, "What a web page learns from the
+  // extension").
+  describe("Keykeeper: the bar talks only to the background", () => {
+    const barUrl = "chrome-extension://id/notification/bar.html";
+    let tab: chrome.tabs.Tab;
+    const fromBar = (barTab: chrome.tabs.Tab = tab, url = barUrl) =>
+      ({ id: chrome.runtime.id, tab: barTab, frameId: 3, url }) as chrome.runtime.MessageSender;
+    const barPort = (sender = fromBar()) => {
+      const port = createPortSpyMock(NOTIFICATION_BAR_PORT);
+      port.sender = sender;
+      return port;
+    };
+    const openPrompt = () =>
+      notificationBackground["keykeeperShowInBar"](
+        tab,
+        { command: "initNotificationBar", initData: { type: "add", isVaultLocked: true } },
+        true,
+      );
+
+    beforeEach(() => {
+      // An earlier test points every extension address at the popup.
+      chrome.runtime.getURL = jest.fn((path: string) => `chrome-extension://id/${path}`);
+      tab = createChromeTabMock({ id: 7, url: "https://site.example.test/login" });
+      notificationBackground.init();
+      jest.spyOn(BrowserApi, "tabSendMessageData").mockResolvedValue(undefined);
+      jest.spyOn(BrowserApi, "tabSendMessage").mockResolvedValue(undefined);
+    });
+
+    it("sends the bar page what its tab's prompt shows, over the bar's port", () => {
+      openPrompt();
+      const port = barPort();
+
+      triggerRuntimeOnConnectEvent(port);
+
+      expect(port.postMessage).toHaveBeenCalledWith({
+        command: "initNotificationBar",
+        initData: { type: "add", isVaultLocked: true },
+      });
+      expect(port.disconnect).not.toHaveBeenCalled();
+    });
+
+    it("sends a prompt opened after the bar connected, and a save's result, to the bar", async () => {
+      openPrompt();
+      const port = barPort();
+      triggerRuntimeOnConnectEvent(port);
+
+      await notificationBackground.triggerLoginSavedNotification("Saved", "cipher-1", tab);
+      await notificationBackground["keykeeperShowSavedInBar"](tab, { itemName: "Saved" });
+
+      expect(port.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          command: "initNotificationBar",
+          initData: expect.objectContaining({
+            isConfirmation: true,
+            confirmationData: { cipherId: "cipher-1", itemName: "Saved" },
+          }),
+        }),
+      );
+      expect(port.postMessage).toHaveBeenLastCalledWith({
+        command: "saveCipherAttemptCompleted",
+        data: { itemName: "Saved" },
+        error: undefined,
+      });
+      expect(BrowserApi.tabSendMessageData).not.toHaveBeenCalledWith(
+        tab,
+        "saveCipherAttemptCompleted",
+        expect.anything(),
+      );
+    });
+
+    it("sends the bar page served under a per-session ID what to show too", () => {
+      openPrompt();
+      const port = barPort(fromBar(tab, "chrome-extension://per-session/notification/bar.html"));
+
+      triggerRuntimeOnConnectEvent(port);
+
+      expect(port.postMessage).toHaveBeenCalled();
+      expect(port.disconnect).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing to a bar no prompt is open for, and lets it go", () => {
+      const port = barPort();
+
+      triggerRuntimeOnConnectEvent(port);
+
+      expect(port.postMessage).not.toHaveBeenCalled();
+      expect(port.disconnect).toHaveBeenCalled();
+    });
+
+    it("sends nothing to a port from anything but the bar page", () => {
+      openPrompt();
+      const port = barPort(fromBar(tab, "https://site.example.test/login"));
+
+      triggerRuntimeOnConnectEvent(port);
+
+      expect(port.postMessage).not.toHaveBeenCalled();
+      expect(port.disconnect).toHaveBeenCalled();
+    });
+
+    it("stops sending to a bar once its port closes", () => {
+      openPrompt();
+      const port = barPort();
+      triggerRuntimeOnConnectEvent(port);
+      triggerPortOnDisconnectEvent(port);
+      jest.mocked(port.postMessage).mockClear();
+
+      openPrompt();
+
+      expect(port.postMessage).not.toHaveBeenCalled();
+    });
+
+    describe("the bar's buttons", () => {
+      let openUnlockPopoutSpy: jest.SpyInstance;
+
+      beforeEach(() => {
+        openUnlockPopoutSpy = jest
+          .spyOn(notificationBackground as any, "openUnlockPopout")
+          .mockResolvedValue(undefined);
+        activeAccountStatusMock$.next(AuthenticationStatus.Locked);
+      });
+
+      it("act from the bar page while a prompt is open for its tab", async () => {
+        openPrompt();
+
+        sendMockExtensionMessage({ command: "bgSaveCipher", edit: false }, fromBar());
+        await flushPromises();
+
+        expect(openUnlockPopoutSpy).toHaveBeenCalledWith(tab, expect.any(Function));
+      });
+
+      it("open nothing for a bar no prompt asked for", async () => {
+        const setPopup = jest.fn();
+        jest.spyOn(BrowserApi, "getBrowserAction").mockReturnValue({ setPopup } as any);
+        const openAddEdit = jest
+          .spyOn(notificationBackground as any, "openAddEditVaultItemPopout")
+          .mockResolvedValue(undefined);
+        const openView = jest
+          .spyOn(notificationBackground as any, "openViewVaultItemPopout")
+          .mockResolvedValue(undefined);
+
+        for (const command of [
+          "bgSaveCipher",
+          "bgOpenAtRiskPasswords",
+          "bgOpenAddEditVaultItemPopout",
+          "bgOpenViewVaultItemPopout",
+          "bgReopenUnlockPopout",
+          "bgNeverSave",
+          "bgOpenChangePasswordUrl",
+        ]) {
+          sendMockExtensionMessage({ command, cipherId: "cipher-1" }, fromBar());
+        }
+        await flushPromises();
+
+        expect(openUnlockPopoutSpy).not.toHaveBeenCalled();
+        expect(setPopup).not.toHaveBeenCalled();
+        expect(messagingService.send).not.toHaveBeenCalled();
+        expect(openAddEdit).not.toHaveBeenCalled();
+        expect(openView).not.toHaveBeenCalled();
+      });
+
+      it("open nothing from anything but the bar page, prompt or not", async () => {
+        openPrompt();
+
+        sendMockExtensionMessage(
+          { command: "bgSaveCipher", edit: false },
+          fromBar(tab, "https://site.example.test/login"),
+        );
+        sendMockExtensionMessage({ command: "bgSaveCipher", edit: false }, {
+          id: chrome.runtime.id,
+          tab,
+          frameId: 0,
+          url: "chrome-extension://id/popup/index.html",
+        } as chrome.runtime.MessageSender);
+        await flushPromises();
+
+        expect(openUnlockPopoutSpy).not.toHaveBeenCalled();
+      });
+
+      it("open nothing once the prompt has run out, or the tab is at another site", async () => {
+        openPrompt();
+        const later = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 10 * 60 * 1000);
+
+        sendMockExtensionMessage({ command: "bgSaveCipher", edit: false }, fromBar());
+        await flushPromises();
+        later.mockRestore();
+
+        openPrompt();
+        sendMockExtensionMessage(
+          { command: "bgSaveCipher", edit: false },
+          fromBar(createChromeTabMock({ id: 7, url: "https://elsewhere.example.org/" })),
+        );
+        await flushPromises();
+
+        expect(openUnlockPopoutSpy).not.toHaveBeenCalled();
+      });
+
+      it("open nothing after the bar closed its prompt", async () => {
+        openPrompt();
+
+        sendMockExtensionMessage({ command: "bgCloseNotificationBar" }, fromBar());
+        await flushPromises();
+        sendMockExtensionMessage({ command: "bgSaveCipher", edit: false }, fromBar());
+        await flushPromises();
+
+        expect(openUnlockPopoutSpy).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  // Keykeeper: with the default (older) prompts, locked and unlocked look the same to a page
+  // after a submit on a site with nothing saved (DESIGN.md, "What a web page learns from the
+  // extension").
+  describe("Keykeeper: locked and unlocked prompts on a site with nothing saved", () => {
+    const uri = "https://nothing-saved.example.test/login";
+    let tab: chrome.tabs.Tab;
+    let pushAddLoginToQueueSpy: jest.SpyInstance;
+    let pushChangePasswordToQueueSpy: jest.SpyInstance;
+    let getAllDecryptedForUrlSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      tab = createChromeTabMock({ id: 9, url: uri });
+      jest
+        .spyOn(notificationBackground as any, "getEnableAddedLoginPrompt")
+        .mockResolvedValue(true);
+      jest
+        .spyOn(notificationBackground as any, "getEnableChangedPasswordPrompt")
+        .mockResolvedValue(true);
+      pushAddLoginToQueueSpy = jest
+        .spyOn(notificationBackground as any, "pushAddLoginToQueue")
+        .mockResolvedValue(undefined);
+      pushChangePasswordToQueueSpy = jest
+        .spyOn(notificationBackground as any, "pushChangePasswordToQueue")
+        .mockResolvedValue(undefined);
+      getAllDecryptedForUrlSpy = jest.spyOn(cipherService, "getAllDecryptedForUrl");
+    });
+
+    it("locked, the change prompt doesn't wait on the vault for a username and password, and the add prompt offers to unlock and save", async () => {
+      activeAccountStatusMock$.next(AuthenticationStatus.Locked);
+      // The vault's items never come while it's locked.
+      getAllDecryptedForUrlSpy.mockReturnValue(new Promise(() => {}));
+      const data = { uri, username: "someone", password: "a-password", newPassword: "" };
+
+      await expect(
+        notificationBackground.triggerChangedPasswordNotification(data, tab),
+      ).resolves.toBe(false);
+      await expect(notificationBackground.triggerAddLoginNotification(data, tab)).resolves.toBe(
+        false,
+      );
+
+      expect(getAllDecryptedForUrlSpy).not.toHaveBeenCalled();
+      expect(pushAddLoginToQueueSpy).toHaveBeenCalledWith(
+        "example.test",
+        { username: "someone", url: uri, password: "a-password" },
+        tab,
+        true,
+      );
+    });
+
+    it("unlocked, a current and new password with no username offers to save, as locked offers to unlock", async () => {
+      const data = { uri, username: "", password: "old-password", newPassword: "new-password" };
+
+      activeAccountStatusMock$.next(AuthenticationStatus.Unlocked);
+      getAllDecryptedForUrlSpy.mockResolvedValue([]);
+      await expect(
+        notificationBackground.triggerChangedPasswordNotification(data, tab),
+      ).resolves.toBe(true);
+
+      activeAccountStatusMock$.next(AuthenticationStatus.Locked);
+      await expect(
+        notificationBackground.triggerChangedPasswordNotification(data, tab),
+      ).resolves.toBe(true);
+
+      expect(pushAddLoginToQueueSpy).toHaveBeenCalledWith(
+        "example.test",
+        { username: "", url: uri, password: "new-password" },
+        tab,
+      );
+      expect(pushChangePasswordToQueueSpy).toHaveBeenCalledWith(
+        null,
+        "example.test",
+        "new-password",
+        tab,
+        true,
+      );
     });
   });
 });

@@ -20,10 +20,10 @@ import {
   NotificationType,
   NotificationTypes,
 } from "./abstractions/notification-bar";
+import { NOTIFICATION_BAR_PORT } from "./keykeeper-bar-port";
 import { isAtRiskPasswordNotification } from "./utils";
 
 let notificationBarIframeInitData: NotificationBarIframeInitData = {};
-let windowMessageOrigin: string;
 /**
  * Keykeeper: counts what the bar was asked to show. The background opens the save prompt again
  * each time the tab changes (its page loading, its title or icon), and the prompt draws itself only
@@ -33,13 +33,6 @@ let windowMessageOrigin: string;
  */
 let keykeeperShown = 0;
 
-const urlParams = new URLSearchParams(globalThis.location.search);
-const trustedParentOrigin = urlParams.get("parentOrigin");
-
-if (trustedParentOrigin) {
-  windowMessageOrigin = trustedParentOrigin;
-}
-
 const notificationBarWindowMessageHandlers: NotificationBarWindowMessageHandlers = {
   initNotificationBar: ({ message }) => initNotificationBar(message),
   saveCipherAttemptCompleted: ({ message }) => handleSaveCipherConfirmation(message),
@@ -47,9 +40,28 @@ const notificationBarWindowMessageHandlers: NotificationBarWindowMessageHandlers
 
 globalThis.addEventListener("load", load);
 
+/**
+ * Keykeeper: the background sends what to show over the bar's own port, and only while a prompt
+ * is open for this tab. Nothing comes from, or goes to, the page around the bar: upstream told
+ * the page the bar had loaded, from the extension's address, and took what to show from the
+ * page's window messages (keykeeper-bar-port.ts).
+ */
 function load() {
-  setupWindowMessageListener();
-  postMessageToParent({ command: "initNotificationBar" });
+  const port = chrome.runtime.connect({ name: NOTIFICATION_BAR_PORT });
+  port.onMessage.addListener(handleBackgroundMessage);
+}
+
+function handleBackgroundMessage(message: NotificationBarWindowMessage) {
+  if (!message?.command) {
+    return;
+  }
+
+  const handler = notificationBarWindowMessageHandlers[message.command];
+  if (!handler) {
+    return;
+  }
+
+  handler({ message });
 }
 
 function getI18n() {
@@ -434,40 +446,6 @@ function removeIndividualVault(): boolean {
   return Boolean(notificationBarIframeInitData?.removeIndividualVault);
 }
 
-function setupWindowMessageListener() {
-  globalThis.addEventListener("message", handleWindowMessage);
-}
-
-function handleWindowMessage(event: MessageEvent) {
-  if (event?.source !== globalThis.parent) {
-    return;
-  }
-
-  const message = event.data as NotificationBarWindowMessage;
-  if (!message?.command) {
-    return;
-  }
-
-  if (!windowMessageOrigin || event.origin !== windowMessageOrigin) {
-    return;
-  }
-
-  if (
-    message.command === "initNotificationBar" &&
-    message.parentOrigin &&
-    message.parentOrigin !== event.origin
-  ) {
-    return;
-  }
-
-  const handler = notificationBarWindowMessageHandlers[message.command];
-  if (!handler) {
-    return;
-  }
-
-  handler({ message });
-}
-
 function getTheme(globalThis: any, theme: NotificationBarIframeInitData["theme"]) {
   if (theme === ThemeTypes.System) {
     return globalThis.matchMedia("(prefers-color-scheme: dark)").matches
@@ -484,11 +462,4 @@ function getResolvedTheme(theme: Theme) {
   // There are other possible passed theme values, but for now, resolve to dark or light
   const resolvedTheme: Theme = themeType === ThemeTypes.Dark ? ThemeTypes.Dark : ThemeTypes.Light;
   return resolvedTheme;
-}
-
-function postMessageToParent(message: NotificationBarWindowMessage) {
-  if (!windowMessageOrigin) {
-    return;
-  }
-  globalThis.parent.postMessage(message, windowMessageOrigin);
 }

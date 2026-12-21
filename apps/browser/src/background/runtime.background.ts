@@ -14,7 +14,6 @@ import {
   MessageListener,
   isExternalMessage,
 } from "@bitwarden/common/platform/messaging";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { CipherType } from "@bitwarden/common/vault/enums";
 import { VaultMessages } from "@bitwarden/common/vault/enums/vault-messages.enum";
 import { BiometricsCommands } from "@bitwarden/key-management";
@@ -53,12 +52,12 @@ import { FORCE_TARGETING_RULES_UPDATE_COMMAND } from "../autofill/services/targe
 import { AUTOFILL_DENIED } from "../autofill/types/fill-result";
 import { ENROLL_BIOMETRICS, REMOVE_BIOMETRICS } from "../keykeeper/agent-biometrics-messages";
 import { fromExtensionPage } from "../keykeeper/extension-sender";
+import { fromWebVaultPage, originOf } from "../keykeeper/web-vault-sender";
 import { BrowserApi } from "../platform/browser/browser-api";
 import BrowserPopupUtils from "../platform/browser/browser-popup-utils";
 import { BrowserEnvironmentService } from "../platform/services/browser-environment.service";
 import BrowserInitialInstallService from "../platform/services/browser-initial-install.service";
 import { BrowserPlatformUtilsService } from "../platform/services/platform-utils/browser-platform-utils.service";
-import { isValidVaultReferrer } from "../platform/utils/valid-vault-referrer";
 import { getWebExtSender } from "../platform/utils/web-ext-sender";
 
 import MainBackground from "./main.background";
@@ -135,6 +134,8 @@ export default class RuntimeBackground {
         "collectPageDetailsForPopup",
         "fillCipherForPopup",
         "getBitwardenAutofillAttributeSettings",
+        // Keykeeper: the install check answers only the account's own web vault.
+        VaultMessages.checkBwInstalled,
       ];
 
       if (messagesWithResponse.includes(msg.command)) {
@@ -345,8 +346,16 @@ export default class RuntimeBackground {
 
         return { honorBitwardenIgnoreAttribute, honorBitwardenAutofillAttribute };
       }
+      // Keykeeper: the install check, from the page script (content-message-handler.ts).
+      // True only for the top frame of the account's own web vault; any other page's script
+      // then posts nothing back.
+      case VaultMessages.checkBwInstalled: {
+        return await this.fromAccountWebVault(sender);
+      }
       case "authResult": {
-        if (!(await isValidVaultReferrer(this.environmentService, msg.referrer))) {
+        // Keykeeper: only from the top frame of the web vault being signed into, by its exact
+        // origin as the browser reports it, never a host name a page's script passed along.
+        if (!(await this.fromSignInWebVault(sender))) {
           return;
         }
 
@@ -515,7 +524,8 @@ export default class RuntimeBackground {
         break;
       }
       case "webAuthnResult": {
-        if (!(await isValidVaultReferrer(this.environmentService, msg.referrer))) {
+        // Keykeeper: as authResult.
+        if (!(await this.fromSignInWebVault(getWebExtSender(msg)))) {
           return;
         }
 
@@ -563,6 +573,12 @@ export default class RuntimeBackground {
   /**
    * For messages that can originate from a vault host page or extension, validate referrer or external
    *
+   * Keykeeper: a message from a web page (through the page script) is taken only from the top
+   * frame of the account's own web vault, by its exact origin, and only with an account: no
+   * other page opens anything, signed in or not (DESIGN.md, "What a web page learns from the
+   * extension"). Upstream took any page when no one was signed in, and a host name, theirs
+   * included, otherwise.
+   *
    * @param message
    * @returns true if message fails validation
    */
@@ -570,6 +586,14 @@ export default class RuntimeBackground {
     message: Record<PropertyKey, unknown>,
     messageAction: () => Promise<void>,
   ): Promise<boolean> {
+    if (
+      isExternalMessage(message) &&
+      !fromExtensionPage(getWebExtSender(message)) &&
+      !(await this.fromAccountWebVault(getWebExtSender(message)))
+    ) {
+      return;
+    }
+
     const hasAccounts = await firstValueFrom(
       this.accountService.accounts$.pipe(map((a) => Object.keys(a).length > 0)),
     );
@@ -580,17 +604,45 @@ export default class RuntimeBackground {
       return;
     }
 
-    const referrerIsKnownVault = await isValidVaultReferrer(
-      this.environmentService,
-      Utils.getHostname(getWebExtSender(message)?.origin),
-    );
-
-    // When the referrer is not a known vault and the message is external, reject the message
-    if (!referrerIsKnownVault && isExternalMessage(message)) {
-      return;
-    }
-
     await messageAction();
+  }
+
+  /**
+   * Keykeeper: whether a message came from the top frame of the active account's own web vault,
+   * by its exact origin. The same whether the account is locked or not, and never without one.
+   */
+  private async fromAccountWebVault(
+    sender: chrome.runtime.MessageSender | undefined,
+  ): Promise<boolean> {
+    try {
+      const userId = await firstValueFrom(
+        this.accountService.activeAccount$.pipe(map((account) => account?.id)),
+      );
+      if (userId == null) {
+        return false;
+      }
+      const environment = await firstValueFrom(this.environmentService.getEnvironment$(userId));
+      return fromWebVaultPage(sender, environment.getWebVaultUrl());
+    } catch (error) {
+      this.logService.error(error);
+      return false;
+    }
+  }
+
+  /**
+   * Keykeeper: whether a sign-in result (single sign-on, a security key) came from the top frame
+   * of the web vault of the server being signed into, by its exact origin.
+   */
+  private async fromSignInWebVault(
+    sender: chrome.runtime.MessageSender | undefined,
+  ): Promise<boolean> {
+    try {
+      const environment = await firstValueFrom(this.environmentService.environment$);
+      return fromWebVaultPage(sender, environment.getWebVaultUrl());
+    } catch (error) {
+      this.logService.error(error);
+      return false;
+    }
   }
 
   private async checkOnInstalled() {
@@ -622,13 +674,30 @@ export default class RuntimeBackground {
     }, 100);
   }
 
-  /** Returns the browser tabs that have the web vault open */
+  /**
+   * Returns the browser tabs that have the web vault open
+   *
+   * Keykeeper: the account's own web vault, by its exact origin: the query's address pattern
+   * takes any port, and these tabs are told the extension is installed and its popup opened.
+   * None without an account.
+   */
   private async getBwTabs() {
-    const env = await firstValueFrom(this.environmentService.environment$);
+    const userId = await firstValueFrom(
+      this.accountService.activeAccount$.pipe(map((account) => account?.id)),
+    );
+    if (userId == null) {
+      return [];
+    }
+    const env = await firstValueFrom(this.environmentService.getEnvironment$(userId));
     const vaultUrl = env.getWebVaultUrl();
+    const vault = originOf(vaultUrl);
+    if (vault == null) {
+      return [];
+    }
     const urlObj = new URL(vaultUrl);
 
-    return await BrowserApi.tabsQuery({ url: `${urlObj.href}*` });
+    const tabs = await BrowserApi.tabsQuery({ url: `${urlObj.href}*` });
+    return tabs.filter((tab) => originOf(tab.url) === vault);
   }
 
   /**

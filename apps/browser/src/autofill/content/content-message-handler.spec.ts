@@ -31,16 +31,52 @@ describe("ContentMessageHandler", () => {
     jest.clearAllMocks();
   });
 
+  // Keykeeper: the background answers only the account's own web vault (runtime.background.ts),
+  // and this script posts back only when it did (DESIGN.md, "What a web page learns from the
+  // extension").
   describe("handled web vault extension response", () => {
-    it("sends a message 'hasBWInstalled'", () => {
+    const answer = (result: unknown) =>
+      sendMessageSpy.mockImplementation(((_message: unknown, callback: CallableFunction) =>
+        callback(result)) as any);
+
+    it("asks the background, and posts 'hasBWInstalled' to this page's origin when it says yes", () => {
       const mockPostMessage = jest.fn();
       window.postMessage = mockPostMessage;
+      answer({ result: true });
 
       postWindowMessage({ command: VaultMessages.checkBwInstalled });
 
-      expect(mockPostMessage).toHaveBeenCalledWith({
-        command: VaultMessages.HasBwInstalled,
-      });
+      expect(sendMessageSpy).toHaveBeenCalledWith(
+        { command: VaultMessages.checkBwInstalled },
+        expect.any(Function),
+      );
+      expect(mockPostMessage).toHaveBeenCalledWith(
+        { command: VaultMessages.HasBwInstalled },
+        window.location.origin,
+      );
+    });
+
+    it.each([[{ result: false }], [{ result: null }], [undefined], [{ error: {} }]])(
+      "posts nothing at all when the background answers %p",
+      (response) => {
+        const mockPostMessage = jest.fn();
+        window.postMessage = mockPostMessage;
+        answer(response);
+
+        postWindowMessage({ command: VaultMessages.checkBwInstalled });
+
+        expect(mockPostMessage).not.toHaveBeenCalled();
+      },
+    );
+
+    it("posts nothing before the background answers", () => {
+      const mockPostMessage = jest.fn();
+      window.postMessage = mockPostMessage;
+      sendMessageSpy.mockImplementation(() => undefined);
+
+      postWindowMessage({ command: VaultMessages.checkBwInstalled });
+
+      expect(mockPostMessage).not.toHaveBeenCalled();
     });
   });
 
@@ -98,6 +134,7 @@ describe("ContentMessageHandler", () => {
         command: command,
         code: mockCode,
         referrer: "localhost",
+        origin: "https://localhost/",
       });
     });
   });

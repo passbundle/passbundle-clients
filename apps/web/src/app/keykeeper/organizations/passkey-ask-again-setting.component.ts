@@ -40,7 +40,8 @@ export const ORG_SAVED: Record<PasskeyAskAgainMode, string> = {
         <p bitTypography="body1">
           While a vault is unlocked, signing in to a site with a passkey asks for nothing more. Have
           this organization's people confirm it's them first, with their master password, a PIN, or
-          biometrics. It covers every passkey they sign in with, and each person can ask for more in
+          biometrics. It covers every passkey saved in their account here, their own included, not
+          ones kept in a browser, on a phone, or on a security key. Each person can ask for more in
           their own settings.
         </p>
         @if (s.msp && s.requiredByMsp) {

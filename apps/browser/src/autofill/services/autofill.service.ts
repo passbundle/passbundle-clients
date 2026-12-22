@@ -67,6 +67,12 @@ import {
 } from "../keykeeper/card-fields";
 import { cardMayFillFrame, isPaymentServiceFrame } from "../keykeeper/card-frames";
 import {
+  codeFieldDetails,
+  codeFieldStart,
+  fillCode,
+  isCodeField,
+} from "../keykeeper/code-field-fill";
+import {
   applyFillRules,
   fieldValueFor,
   FillSource,
@@ -521,6 +527,11 @@ export default class AutofillService implements AutofillServiceInterface {
     // check for premium subscription entitlement or organizational policy
     const canUseTotp = canAccessPremium || options.cipher.organizationUseTotp;
 
+    // Keykeeper: a login picked on a one-time code box fills only that box,
+    // in its own frame, with the login's code (keykeeper/code-field-fill.ts).
+    const keykeeperCode =
+      options.cipher.type === CipherType.Login ? codeFieldStart(options) : undefined;
+
     const outcomes = await Promise.all(
       options.pageDetails.map(async (pd): Promise<AutofillOutcome> => {
         // security: deny fills across tabs or when a navigation occurred
@@ -552,14 +563,23 @@ export default class AutofillService implements AutofillServiceInterface {
           pd.frameId !== options.keykeeperStartFrameId &&
           isPaymentServiceFrame(pd.details?.url);
 
+        // Keykeeper: see keykeeperCode above.
+        if (keykeeperCode != null && pd.frameId !== keykeeperCode.frameId) {
+          return AutofillOutcome.Absent;
+        }
+
         // If we have a focused form, filter the page details to only include fields from that form
-        const details =
+        let details =
           options.focusedFieldForm && !keykeeperPaymentFrame
             ? {
                 ...pd.details,
                 fields: pd.details.fields.filter((f) => f.form === options.focusedFieldForm),
               }
             : pd.details;
+        // Keykeeper: see keykeeperCode above.
+        if (keykeeperCode != null) {
+          details = codeFieldDetails(details, keykeeperCode.opid);
+        }
 
         const fillScript = await this.generateFillScript(details, {
           skipUsernameOnlyFill: options.skipUsernameOnlyFill || false,
@@ -574,6 +594,7 @@ export default class AutofillService implements AutofillServiceInterface {
           focusedFieldOpid: options.focusedFieldOpid,
           inlineMenuFillType: options.inlineMenuFillType,
           onPageLoad: options.onPageLoad || false,
+          keykeeperCodeFieldOpid: keykeeperCode?.opid,
         });
 
         if (!fillScript || !fillScript.script || !fillScript.script.length) {
@@ -1107,6 +1128,27 @@ export default class AutofillService implements AutofillServiceInterface {
     );
 
     fillScript.untrustedIframe = await this.inUntrustedIframe(pageDetails.url, options);
+
+    // Keykeeper: a login picked on a one-time code box fills its code there,
+    // and nothing else (keykeeper/code-field-fill.ts).
+    if (options.keykeeperCodeFieldOpid != null) {
+      const code =
+        typeof totpToFill === "string"
+          ? (await firstValueFrom(this.totpService.getCode$(totpToFill))).code
+          : undefined;
+      fillCode(
+        pageDetails.fields,
+        options.keykeeperCodeFieldOpid,
+        code,
+        filledFields,
+        (field, value) => AutofillService.fillByOpid(fillScript, field, value),
+      );
+      // Nothing filled (a box never to fill, or no code): nothing to send,
+      // not even the focus on the box.
+      return fillScript.script.length
+        ? AutofillService.setFillScriptForFocus(filledFields, fillScript)
+        : fillScript;
+    }
 
     const passwordFields = AutofillService.loadPasswordFields(
       pageDetails,
@@ -3046,6 +3088,12 @@ export default class AutofillService implements AutofillServiceInterface {
 
       // We want to avoid treating TOTP fields as password fields
       if (fieldContainsKeyword(f, AutoFillConstants.TotpFieldNames)) {
+        return;
+      }
+
+      // Keykeeper: nor any one-time code box, masked or not, that the page
+      // calls a code (keykeeper/code-field-fill.ts).
+      if (isCodeField(f)) {
         return;
       }
 

@@ -5,7 +5,10 @@ import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-mi
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
-import { UserAsymmetricKeysRegenerationService } from "@bitwarden/key-management";
+import {
+  KeykeeperSigningKeyCheck,
+  UserAsymmetricKeysRegenerationService,
+} from "@bitwarden/key-management";
 
 import { LoginEmailService } from "../login-email/login-email.service";
 
@@ -116,6 +119,51 @@ describe("DefaultLoginSuccessHandlerService", () => {
       await service.run(userId, null);
 
       expect(recheck.recheck).toHaveBeenCalledWith(userId, null);
+    });
+  });
+
+  // Keykeeper: registers or compares the user key's signing key at every
+  // sign-in with the master password (DESIGN.md, "The user key's signing key").
+  describe("checking the user key's signing key", () => {
+    let recheck: MockProxy<KeykeeperMasterPasswordRecheck>;
+    let signingKeyCheck: MockProxy<KeykeeperSigningKeyCheck>;
+
+    beforeEach(() => {
+      recheck = mock<KeykeeperMasterPasswordRecheck>();
+      signingKeyCheck = mock<KeykeeperSigningKeyCheck>();
+      service = new DefaultLoginSuccessHandlerService(
+        loginEmailService,
+        ssoLoginService,
+        syncService,
+        userAsymmetricKeysRegenerationService,
+        encryptedMigrator,
+        recheck,
+        signingKeyCheck,
+      );
+    });
+
+    it("checks with the user id and master password, without waiting when slow", async () => {
+      signingKeyCheck.check.mockReturnValue(new Promise(() => {}));
+
+      await service.run(userId, "seven owls hum softly at dawn");
+
+      expect(signingKeyCheck.check).toHaveBeenCalledWith(userId, "seven owls hum softly at dawn");
+    });
+
+    it("does not check on a sign-in without a master password", async () => {
+      await service.run(userId, null);
+      await service.run(userId, "");
+
+      expect(signingKeyCheck.check).not.toHaveBeenCalled();
+    });
+
+    it("does not fail or hold up the sign-in when the check rejects", async () => {
+      signingKeyCheck.check.mockRejectedValue(new Error("offline"));
+
+      await expect(service.run(userId, "seven owls hum softly at dawn")).resolves.toBeUndefined();
+
+      expect(signingKeyCheck.check).toHaveBeenCalledWith(userId, "seven owls hum softly at dawn");
+      expect(syncService.fullSync).toHaveBeenCalledWith(true, { skipTokenRefresh: true });
     });
   });
 });

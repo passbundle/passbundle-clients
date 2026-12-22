@@ -387,6 +387,7 @@ import {
   DefaultKeyService,
   DefaultUserAsymmetricKeysRegenerationService,
   KdfConfigService,
+  KeykeeperSigningKeyCheck,
   KeyService,
   UserAsymmetricKeysRegenerationService,
 } from "@bitwarden/key-management";
@@ -2053,6 +2054,20 @@ const safeProviders: SafeProvider[] = [
     useClass: KeykeeperMasterPasswordRecheck,
     deps: [StateProvider, AuditServiceAbstraction, AccountServiceAbstraction, EnvironmentService],
   }),
+  // Keykeeper: registers the user key's signing key at the first unlock with
+  // the master password, and compares it with the stored one at every later
+  // unlock with it (DESIGN.md, "The user key's signing key").
+  safeProvider({
+    provide: KeykeeperSigningKeyCheck,
+    useClass: KeykeeperSigningKeyCheck,
+    deps: [
+      ApiServiceAbstraction,
+      KeyService,
+      MasterPasswordServiceAbstraction,
+      KdfConfigService,
+      LogService,
+    ],
+  }),
   safeProvider({
     provide: LoginSuccessHandlerService,
     useClass: DefaultLoginSuccessHandlerService,
@@ -2063,6 +2078,7 @@ const safeProviders: SafeProvider[] = [
       UserAsymmetricKeysRegenerationService,
       EncryptedMigrator,
       KeykeeperMasterPasswordRecheck,
+      KeykeeperSigningKeyCheck,
     ],
   }),
   safeProvider({

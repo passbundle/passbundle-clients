@@ -3,7 +3,10 @@ import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-mi
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
-import { UserAsymmetricKeysRegenerationService } from "@bitwarden/key-management";
+import {
+  KeykeeperSigningKeyCheck,
+  UserAsymmetricKeysRegenerationService,
+} from "@bitwarden/key-management";
 
 import { LoginSuccessHandlerService } from "../../abstractions/login-success-handler.service";
 import { LoginEmailService } from "../login-email/login-email.service";
@@ -18,6 +21,9 @@ export class DefaultLoginSuccessHandlerService implements LoginSuccessHandlerSer
     // Keykeeper: asks again about a master password the breach check couldn't
     // reach when it was set (DESIGN.md, "Master password rules (D47.3)").
     private keykeeperRecheck?: KeykeeperMasterPasswordRecheck,
+    // Keykeeper: registers or compares the user key's signing key at every
+    // sign-in with the master password (DESIGN.md, "The user key's signing key").
+    private keykeeperSigningKeyCheck?: KeykeeperSigningKeyCheck,
   ) {}
 
   async run(userId: UserId, masterPassword: string | null): Promise<void> {
@@ -43,6 +49,13 @@ export class DefaultLoginSuccessHandlerService implements LoginSuccessHandlerSer
     // login's too, first takes over a new account's mark made on this device.
     if (this.keykeeperRecheck != null) {
       void this.keykeeperRecheck.recheck(userId, masterPassword);
+    }
+
+    // Keykeeper: registers the user key's signing key at the first sign-in
+    // with the master password, and compares it with the stored one at every
+    // later sign-in with it (DESIGN.md, "The user key's signing key").
+    if (this.keykeeperSigningKeyCheck != null && masterPassword != null && masterPassword !== "") {
+      void this.keykeeperSigningKeyCheck.check(userId, masterPassword)?.catch(() => {});
     }
   }
 }

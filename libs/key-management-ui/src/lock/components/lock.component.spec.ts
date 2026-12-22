@@ -40,6 +40,7 @@ import {
   BiometricsService,
   BiometricsStatus,
   BiometricStateService,
+  KeykeeperSigningKeyCheck,
   KeyService,
   UserAsymmetricKeysRegenerationService,
 } from "@bitwarden/key-management";
@@ -90,6 +91,7 @@ describe("LockComponent", () => {
   const mockWebAuthnPrfUnlockService = mock<WebAuthnPrfUnlockService>();
   const mockEncryptedMigrator = mock<EncryptedMigrator>();
   const mockKeykeeperRecheck = mock<KeykeeperMasterPasswordRecheck>();
+  const mockKeykeeperSigningKeyCheck = mock<KeykeeperSigningKeyCheck>();
   const mockActivatedRoute = {
     snapshot: {
       paramMap: {
@@ -159,6 +161,7 @@ describe("LockComponent", () => {
         { provide: ActivatedRoute, useValue: mockActivatedRoute },
         { provide: EncryptedMigrator, useValue: mockEncryptedMigrator },
         { provide: KeykeeperMasterPasswordRecheck, useValue: mockKeykeeperRecheck },
+        { provide: KeykeeperSigningKeyCheck, useValue: mockKeykeeperSigningKeyCheck },
       ],
     })
       .overrideProvider(DialogService, { useValue: mockDialogService })
@@ -376,6 +379,39 @@ describe("LockComponent", () => {
 
       assertUnlocked();
       expect(mockKeykeeperRecheck.recheck).toHaveBeenCalledWith(userId, masterPassword);
+    });
+
+    // Keykeeper: registers or compares the user key's signing key at every
+    // unlock with the master password, and never without one (DESIGN.md, "The
+    // user key's signing key").
+    it("checks the user key's signing key with the master password, without holding up the unlock when slow", async () => {
+      mockPolicyService.masterPasswordPolicyOptions$.mockReturnValue(of(undefined));
+      mockKeykeeperSigningKeyCheck.check.mockReturnValue(new Promise(() => {}));
+
+      await component.successfulMasterPasswordUnlock({ userKey: mockUserKey, masterPassword });
+
+      assertUnlocked();
+      expect(mockKeykeeperSigningKeyCheck.check).toHaveBeenCalledWith(userId, masterPassword);
+    });
+
+    it("does not fail or hold up the unlock when the signing key check rejects", async () => {
+      mockPolicyService.masterPasswordPolicyOptions$.mockReturnValue(of(undefined));
+      mockKeykeeperSigningKeyCheck.check.mockRejectedValue(new Error("offline"));
+
+      await expect(
+        component.successfulMasterPasswordUnlock({ userKey: mockUserKey, masterPassword }),
+      ).resolves.toBeUndefined();
+
+      assertUnlocked();
+      expect(mockKeykeeperSigningKeyCheck.check).toHaveBeenCalledWith(userId, masterPassword);
+    });
+
+    it("does not check the user key's signing key on an unlock without the master password", async () => {
+      await (component as any).continueAfterSettingUserKey();
+
+      assertUnlocked();
+      expect(mockMessagingService.send).toHaveBeenCalledWith("unlocked");
+      expect(mockKeykeeperSigningKeyCheck.check).not.toHaveBeenCalled();
     });
 
     function assertUnlocked(): void {

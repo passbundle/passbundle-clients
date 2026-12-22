@@ -19,3 +19,6 @@ export * from "./user-asymmetric-key-regeneration";
 
 // Keykeeper: the quantum-safe wrap (DESIGN.md, "Quantum-safe encryption").
 export * from "./keykeeper/hybrid";
+// Keykeeper: account recovery codes and the user key's signing key (DESIGN.md,
+// "The user key's signing key").
+export * from "./keykeeper/recovery";

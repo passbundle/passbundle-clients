@@ -51,6 +51,7 @@ import {
   BiometricStateService,
   BiometricsService,
   BiometricsStatus,
+  KeykeeperSigningKeyCheck,
   UserAsymmetricKeysRegenerationService,
 } from "@bitwarden/key-management";
 import { measured, PerfTrackGroup } from "@bitwarden/logging";
@@ -160,6 +161,10 @@ export class LockComponent implements OnInit, OnDestroy {
   // Keykeeper: asks again about a master password the breach check couldn't
   // reach when it was set (DESIGN.md, "Master password rules (D47.3)").
   private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
+
+  // Keykeeper: registers or compares the user key's signing key at every
+  // unlock with the master password (DESIGN.md, "The user key's signing key").
+  private readonly keykeeperSigningKeyCheck = inject(KeykeeperSigningKeyCheck, { optional: true });
 
   constructor(
     private accountService: AccountService,
@@ -598,6 +603,13 @@ export class LockComponent implements OnInit, OnDestroy {
         userId,
         afterUnlockActions.passwordEvaluation.masterPassword,
       );
+
+      // Keykeeper: registers the user key's signing key at the first unlock
+      // with the master password, and compares it with the stored one at every
+      // later unlock with it (DESIGN.md, "The user key's signing key").
+      void this.keykeeperSigningKeyCheck
+        ?.check(userId, afterUnlockActions.passwordEvaluation.masterPassword)
+        ?.catch(() => {});
 
       try {
         // If we do not have any saved policies, attempt to load them from the service

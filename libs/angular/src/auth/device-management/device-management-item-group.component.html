@@ -49,6 +49,23 @@
               <span class="tw-font-medium">{{ "firstLogin" | i18n }}: </span>
               <span>{{ device.firstLogin | date: "medium" }}</span>
             </div>
+            @if (showSignOut && device.canSignOut) {
+              <div data-testid="keykeeper-device-sign-out">
+                @if (device.isCurrentDevice) {
+                  <span class="tw-text-muted">{{ "keykeeperSignOutUseLogOut" | i18n }}</span>
+                } @else {
+                  <button
+                    type="button"
+                    bitButton
+                    buttonType="secondary"
+                    size="small"
+                    (click)="onSignOut.emit(device)"
+                  >
+                    {{ "keykeeperSignOutDevice" | i18n }}
+                  </button>
+                }
+              </div>
+            }
           </div>
         </bit-item-content>
       }
@@ -141,6 +158,23 @@
               <span class="tw-font-medium">{{ "firstLogin" | i18n }}: </span>
               <span>{{ device.firstLogin | date: "medium" }}</span>
             </div>
+            @if (showSignOut && device.canSignOut) {
+              <div data-testid="keykeeper-device-sign-out">
+                @if (device.isCurrentDevice) {
+                  <span class="tw-text-muted">{{ "keykeeperSignOutUseLogOut" | i18n }}</span>
+                } @else {
+                  <button
+                    type="button"
+                    bitButton
+                    buttonType="secondary"
+                    size="small"
+                    (click)="onSignOut.emit(device)"
+                  >
+                    {{ "keykeeperSignOutDevice" | i18n }}
+                  </button>
+                }
+              </div>
+            }
           </div>
         </bit-item-content>
       }

@@ -167,37 +167,53 @@
         </div>
       </bit-form-control>
     }
-    <button
-      type="button"
-      bitButton
-      buttonType="primaryGhost"
-      class="tw-mb-4 tw-block"
-      [bitDisclosureTriggerFor]="moreSettingsRef"
-    >
-      {{ "moreSettings" | i18n }}
-      <bit-icon [name]="moreSettingsOpen() ? 'bwi-angle-up' : 'bwi-angle-down'"> </bit-icon>
-    </button>
-    <bit-disclosure #moreSettingsRef [(open)]="moreSettingsOpen">
-      @if (organization.useGroups) {
-        <bit-access-selector
-          formControlName="groups"
-          [items]="(groupAccessItems$ | async) ?? []"
-          [columnHeader]="'groups' | i18n"
-          [selectorLabelText]="'groups' | i18n"
-          [hideTable]="true"
-          multiSelectTestId="groups"
-        ></bit-access-selector>
-      }
-      <bit-access-selector
-        [permissionMode]="PermissionMode.Edit"
-        formControlName="access"
-        [showGroupColumn]="organization.useGroups"
-        [items]="(collectionAccessItems$ | async) ?? []"
-        [columnHeader]="'collection' | vfo1I18n: 'sharedFolder'"
-        [selectorLabelText]="'collections' | vfo1I18n: 'sharedFolders'"
-        [emptySelectionText]="'noCollectionsAdded' | vfo1I18n: 'noSharedFoldersAdded'"
-        multiSelectTestId="collections"
-      ></bit-access-selector>
-    </bit-disclosure>
+    @if (familyFolder()) {
+      <!-- Keykeeper: a family's shared folder, chosen with Can edit, as its invite link gives. -->
+      <ng-container
+        *ngTemplateOutlet="sharedFolders; context: { organization: organization }"
+      ></ng-container>
+    }
+    @if (!familyFolder() || organization.useGroups) {
+      <button
+        type="button"
+        bitButton
+        buttonType="primaryGhost"
+        class="tw-mb-4 tw-block"
+        [bitDisclosureTriggerFor]="moreSettingsRef"
+      >
+        {{ "moreSettings" | i18n }}
+        <bit-icon [name]="moreSettingsOpen() ? 'bwi-angle-up' : 'bwi-angle-down'"> </bit-icon>
+      </button>
+      <bit-disclosure #moreSettingsRef [(open)]="moreSettingsOpen">
+        @if (organization.useGroups) {
+          <bit-access-selector
+            formControlName="groups"
+            [items]="(groupAccessItems$ | async) ?? []"
+            [columnHeader]="'groups' | i18n"
+            [selectorLabelText]="'groups' | i18n"
+            [hideTable]="true"
+            multiSelectTestId="groups"
+          ></bit-access-selector>
+        }
+        @if (!familyFolder()) {
+          <ng-container
+            *ngTemplateOutlet="sharedFolders; context: { organization: organization }"
+          ></ng-container>
+        }
+      </bit-disclosure>
+    }
+  </ng-template>
+
+  <ng-template #sharedFolders let-organization="organization">
+    <bit-access-selector
+      [permissionMode]="PermissionMode.Edit"
+      formControlName="access"
+      [showGroupColumn]="organization.useGroups"
+      [items]="collectionAccessItems()"
+      [columnHeader]="'collection' | vfo1I18n: 'sharedFolder'"
+      [selectorLabelText]="'collections' | vfo1I18n: 'sharedFolders'"
+      [emptySelectionText]="'noCollectionsAdded' | vfo1I18n: 'noSharedFoldersAdded'"
+      multiSelectTestId="collections"
+    ></bit-access-selector>
   </ng-template>
 </form>

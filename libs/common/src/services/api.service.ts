@@ -47,6 +47,7 @@ import { SelectionReadOnlyResponse } from "../admin-console/models/response/sele
 import { AccountService } from "../auth/abstractions/account.service";
 import { TokenService } from "../auth/abstractions/token.service";
 import { DeviceRequest } from "../auth/models/request/identity-token/device.request";
+import { KeykeeperRecoveryCodeTokenRequest } from "../auth/models/request/identity-token/keykeeper-recovery-code-token.request";
 import { PasswordTokenRequest } from "../auth/models/request/identity-token/password-token.request";
 import { SsoTokenRequest } from "../auth/models/request/identity-token/sso-token.request";
 import { TokenTwoFactorRequest } from "../auth/models/request/identity-token/token-two-factor.request";
@@ -161,7 +162,13 @@ export class ApiService implements ApiServiceAbstraction {
 
   async postIdentityToken(
     request:
-      UserApiTokenRequest | PasswordTokenRequest | SsoTokenRequest | WebAuthnLoginTokenRequest,
+      | UserApiTokenRequest
+      | PasswordTokenRequest
+      | SsoTokenRequest
+      | WebAuthnLoginTokenRequest
+      // Keykeeper: the recovery code's grant, whose steps come back as ErrorResponses
+      // carrying `KeykeeperRecovery` for its login strategy to read.
+      | KeykeeperRecoveryCodeTokenRequest,
   ): Promise<
     | IdentityTokenResponse
     | IdentityTwoFactorResponse

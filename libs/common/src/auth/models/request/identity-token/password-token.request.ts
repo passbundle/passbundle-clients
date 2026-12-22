@@ -1,6 +1,7 @@
 import { ClientType } from "../../../../enums";
 
 import { DeviceRequest } from "./device.request";
+import { addKeykeeperRecoveryFields } from "./keykeeper-recovery-code-token.request";
 import { TokenTwoFactorRequest } from "./token-two-factor.request";
 import { TokenRequest } from "./token.request";
 
@@ -12,6 +13,17 @@ export class PasswordTokenRequest extends TokenRequest {
    * the same check, which has one holder, instead of starting a new one.
    */
   keykeeperNewDeviceToken?: string;
+
+  /**
+   * Keykeeper: a lost second step's request on the password grant (DESIGN.md,
+   * "A lost second step (D47.4)"): "start" to begin one from the two-step
+   * screen, then the request's id and token from the server's first answer,
+   * with the code from the email, and again to sign in once its wait ends.
+   */
+  keykeeperLostSecondStep?: "start";
+  keykeeperRecoveryId?: string;
+  keykeeperRecoveryToken?: string;
+  keykeeperRecoveryEmailCode?: string;
 
   constructor(
     public email: string,
@@ -33,6 +45,9 @@ export class PasswordTokenRequest extends TokenRequest {
     if (this.newDeviceOtp) {
       obj.newDeviceOtp = this.newDeviceOtp;
     }
+
+    // Keykeeper: a lost second step's fields, when this sign-in has one.
+    addKeykeeperRecoveryFields(this, obj);
 
     return obj;
   }

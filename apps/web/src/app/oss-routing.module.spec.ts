@@ -2,6 +2,13 @@ import { TestBed } from "@angular/core/testing";
 import { Route, Router, UrlSegment } from "@angular/router";
 import { firstValueFrom, of } from "rxjs";
 
+import {
+  KeykeeperForgotMasterPasswordComponent,
+  KeykeeperLostSecondStepComponent,
+  KeykeeperRecoveryCodeComponent,
+  KeykeeperRecoveryEmailCodeComponent,
+  KeykeeperRecoveryWaitingComponent,
+} from "@bitwarden/auth/angular";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 
@@ -72,5 +79,38 @@ describe("web password hint route", () => {
     expect(hint).toHaveLength(1);
     expect(hint[0].redirectTo).toBe("/login");
     expect(hint[0].component).toBeUndefined();
+  });
+});
+
+// Keykeeper: getting back into an account (DESIGN.md, "The recovery code
+// (D47.1)", "Using it", and "A lost second step (D47.4)"), one page each.
+describe("web account recovery routes", () => {
+  let routes: Route[];
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [OssRoutingModule],
+      providers: [{ provide: ConfigService, useValue: { getFeatureFlag$: jest.fn() } }],
+    });
+    routes = TestBed.inject(Router).config;
+  });
+
+  it.each([
+    ["keykeeper-recovery/code", KeykeeperRecoveryCodeComponent],
+    ["keykeeper-recovery/email-code", KeykeeperRecoveryEmailCodeComponent],
+    ["keykeeper-recovery/waiting", KeykeeperRecoveryWaitingComponent],
+    ["keykeeper-recovery/lost-second-step", KeykeeperLostSecondStepComponent],
+  ])("has %s for people signed out", (path, component) => {
+    const found = findRoute(routes, path);
+    expect(found).toHaveLength(1);
+    expect(found[0].canActivate).toHaveLength(1);
+    expect(found[0].children?.[0].component).toBe(component);
+  });
+
+  it("opens Forgot your master password? without a guard, for the lock screen's sign-out", () => {
+    const found = findRoute(routes, "keykeeper-recovery");
+    expect(found).toHaveLength(1);
+    expect(found[0].canActivate).toBeUndefined();
+    expect(found[0].children?.[0].component).toBe(KeykeeperForgotMasterPasswordComponent);
   });
 });

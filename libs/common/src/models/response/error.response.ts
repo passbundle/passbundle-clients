@@ -12,6 +12,12 @@ export class ErrorResponse extends BaseResponse {
    * (not for that email address). Not set by a server that doesn't say.
    */
   keykeeperNewAccounts?: "closed" | "address";
+  /**
+   * Keykeeper: a step of an account recovery on the token endpoint, as the
+   * server sent its `KeykeeperRecovery` (DESIGN.md, "The recovery code
+   * (D47.1)"). A login strategy reads it: the step is not a failure.
+   */
+  keykeeperRecovery?: unknown;
 
   constructor(response: any, status: number, identityResponse?: boolean) {
     super(response);
@@ -26,12 +32,30 @@ export class ErrorResponse extends BaseResponse {
     }
 
     if (status === 429) {
-      this.message = "Rate limit exceeded. Try again later.";
+      // Keykeeper: the server's own sentence where it gave one ("Too many
+      // wrong second steps. Try again tomorrow."), upstream's otherwise.
+      const said = errorModel ? this.getResponseProperty("Message", errorModel) : null;
+      this.message =
+        typeof said === "string" && said.trim() !== ""
+          ? said
+          : "Rate limit exceeded. Try again later.";
     } else if (errorModel) {
       this.message = this.getResponseProperty("Message", errorModel);
       this.validationErrors = this.getResponseProperty("ValidationErrors", errorModel);
     }
+    // Keykeeper: an answer whose sentence is only in `error_description`.
+    if (!this.message) {
+      const description = this.getResponseProperty("error_description");
+      if (typeof description === "string" && description.trim() !== "") {
+        this.message = description;
+      }
+    }
     this.statusCode = status;
+    // Keykeeper: a step of an account recovery, for the login strategy to read.
+    const recovery = this.getResponseProperty("KeykeeperRecovery");
+    if (recovery != null) {
+      this.keykeeperRecovery = recovery;
+    }
     // Keykeeper: the reason a new account was turned down, when the server gives one.
     const newAccounts = this.getResponseProperty("keykeeperNewAccounts");
     if (newAccounts === "closed" || newAccounts === "address") {

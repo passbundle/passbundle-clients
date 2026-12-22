@@ -8,6 +8,7 @@ import { keykeeperRememberNewDeviceCheck } from "@bitwarden/common/auth/keykeepe
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { DeviceRequest } from "@bitwarden/common/auth/models/request/identity-token/device.request";
+import { KeykeeperRecoveryCodeTokenRequest } from "@bitwarden/common/auth/models/request/identity-token/keykeeper-recovery-code-token.request";
 import { PasswordTokenRequest } from "@bitwarden/common/auth/models/request/identity-token/password-token.request";
 import { SsoTokenRequest } from "@bitwarden/common/auth/models/request/identity-token/sso-token.request";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
@@ -38,6 +39,7 @@ import { KeyService, KdfConfigService } from "@bitwarden/key-management";
 import { EncryptService } from "@bitwarden/legacy-crypto";
 
 import { InternalUserDecryptionOptionsServiceAbstraction } from "../abstractions/user-decryption-options.service.abstraction";
+import { KeykeeperRecoveryCodeLoginCredentials } from "../models/domain/keykeeper-recovery-code-login-credentials";
 import {
   UserApiLoginCredentials,
   PasswordLoginCredentials,
@@ -57,7 +59,12 @@ type IdentityResponse =
 
 export abstract class LoginStrategyData {
   abstract readonly tokenRequest:
-    UserApiTokenRequest | PasswordTokenRequest | SsoTokenRequest | WebAuthnLoginTokenRequest;
+    | UserApiTokenRequest
+    | PasswordTokenRequest
+    | SsoTokenRequest
+    | WebAuthnLoginTokenRequest
+    // Keykeeper: the recovery code's grant.
+    | KeykeeperRecoveryCodeTokenRequest;
 
   /** User's entered email obtained pre-login. */
   abstract readonly userEnteredEmail?: string;
@@ -98,7 +105,9 @@ export abstract class LoginStrategy<TData extends LoginStrategyData = LoginStrat
       | PasswordLoginCredentials
       | SsoLoginCredentials
       | AuthRequestLoginCredentials
-      | WebAuthnLoginCredentials,
+      | WebAuthnLoginCredentials
+      // Keykeeper: the recovery code's grant.
+      | KeykeeperRecoveryCodeLoginCredentials,
   ): Promise<AuthResult>;
 
   async logInTwoFactor(twoFactor: TokenTwoFactorRequest): Promise<AuthResult> {

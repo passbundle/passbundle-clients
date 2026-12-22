@@ -4,6 +4,7 @@ import {
   DestroyRef,
   ElementRef,
   Inject,
+  inject,
   OnDestroy,
   OnInit,
   ViewChild,
@@ -34,7 +35,9 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { SsoLoginServiceAbstraction } from "@bitwarden/common/auth/abstractions/sso-login.service.abstraction";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
+import { AuthenticationType } from "@bitwarden/common/auth/enums/authentication-type";
 import { TwoFactorProviderType } from "@bitwarden/common/auth/enums/two-factor-provider-type";
+import { keykeeperRecoveryErrorText } from "@bitwarden/common/auth/keykeeper/recovery-request";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
@@ -59,6 +62,9 @@ import {
   IconModule,
 } from "@bitwarden/components";
 
+import { keykeeperRecoveryNext } from "../keykeeper-recovery/keykeeper-recovery-flow";
+import { KeykeeperRecoveryService } from "../keykeeper-recovery/keykeeper-recovery.service";
+import { KeykeeperTwoStepRecoveryWaysComponent } from "../keykeeper-recovery/keykeeper-two-step-recovery-ways.component";
 import { keykeeperStartSsoLink } from "../sso/keykeeper-sso-link";
 import { keykeeperStartTwoStepSetup } from "../two-step/keykeeper-two-step-setup";
 
@@ -99,6 +105,7 @@ import {
     TwoFactorAuthDuoComponent,
     TwoFactorAuthYubikeyComponent,
     TwoFactorAuthWebAuthnComponent,
+    KeykeeperTwoStepRecoveryWaysComponent,
   ],
   providers: [
     {
@@ -155,6 +162,15 @@ export class TwoFactorAuthComponent implements OnInit, OnDestroy {
 
   private authenticationSessionTimeoutRoute = "authentication-timeout";
 
+  /**
+   * Keykeeper: the second step of the recovery code's grant (DESIGN.md, "The
+   * recovery code (D47.1)", "Using it", step 3), whose server takes only an
+   * authenticator app or a security key: no "remember me", no two-step
+   * recovery code.
+   */
+  protected keykeeperRecoveryCode = false;
+  private readonly keykeeperRecovery = inject(KeykeeperRecoveryService);
+
   constructor(
     private loginStrategyService: LoginStrategyServiceAbstraction,
     private router: Router,
@@ -187,6 +203,11 @@ export class TwoFactorAuthComponent implements OnInit, OnDestroy {
       this.activatedRoute.snapshot.queryParamMap.get("identifier") ?? undefined;
 
     this.listenForAuthnSessionTimeout();
+
+    // Keykeeper: see keykeeperRecoveryCode.
+    this.keykeeperRecoveryCode =
+      (await firstValueFrom(this.loginStrategyService.currentAuthType$)) ===
+      AuthenticationType.KeykeeperRecoveryCode;
 
     // Load cached form data if available
     let loadedCachedProviderType = false;
@@ -346,12 +367,16 @@ export class TwoFactorAuthComponent implements OnInit, OnDestroy {
       this.logService.info("Successfully submitted two factor token");
 
       await this.handleAuthResult(authResult);
-    } catch {
+    } catch (e) {
       this.logService.error("Error submitting two factor token");
       this.toastService.showToast({
         variant: "error",
         title: this.i18nService.t("errorOccurred"),
-        message: this.i18nService.t("invalidVerificationCode"),
+        // Keykeeper: on the recovery code's path, what the server said ("Too
+        // many wrong second steps. Try again tomorrow.").
+        message: this.keykeeperRecoveryCode
+          ? keykeeperRecoveryErrorText(e)
+          : this.i18nService.t("invalidVerificationCode"),
       });
     }
   };
@@ -446,6 +471,17 @@ export class TwoFactorAuthComponent implements OnInit, OnDestroy {
   private async handleAuthResult(authResult: AuthResult) {
     // Clear form cache
     this.twoFactorAuthComponentCacheService.clearCachedData();
+
+    // Keykeeper: a step of an account recovery (the code by email, the wait),
+    // not a sign-in: go on to its page.
+    if (
+      await keykeeperRecoveryNext(authResult, {
+        recovery: this.keykeeperRecovery,
+        router: this.router,
+      })
+    ) {
+      return;
+    }
 
     if (await this.handleMigrateEncryptionKey(authResult)) {
       return; // stop login process
@@ -633,6 +669,10 @@ export class TwoFactorAuthComponent implements OnInit, OnDestroy {
   }
 
   hideRememberMe() {
+    // Keykeeper: not on the recovery code's path (see keykeeperRecoveryCode).
+    if (this.keykeeperRecoveryCode) {
+      return true;
+    }
     // Don't show remember for me for scenarios where we have to popout the extension
     return (
       ((this.selectedProviderType === TwoFactorProviderType.Duo ||

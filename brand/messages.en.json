@@ -3442,5 +3442,121 @@
   },
   "keykeeperTwoStepSkippedWeekNoEmail": {
     "message": "Without a second step, your master password alone can be enough to sign in on a new device."
+  },
+  "keykeeperForgotMasterPassword": {
+    "message": "Forgot your master password?"
+  },
+  "keykeeperRecoveryUseMyCode": {
+    "message": "Use my recovery code"
+  },
+  "keykeeperRecoveryCodeTitle": {
+    "message": "Enter your recovery code"
+  },
+  "keykeeperRecoveryWordsLabel": {
+    "message": "Your 12-word recovery code"
+  },
+  "keykeeperRecoveryWordsCharacter": {
+    "message": "That has a character a recovery code doesn't."
+  },
+  "keykeeperRecoveryWordsTwoStepCode": {
+    "message": "That's a two-step recovery code. This field takes your 12-word recovery code."
+  },
+  "keykeeperRecoveryWordsNotAWord": {
+    "message": "Word $POSITION$ isn't one of the recovery code's words. Check it.",
+    "placeholders": {
+      "position": {
+        "content": "$1",
+        "example": "5"
+      }
+    }
+  },
+  "keykeeperRecoveryWordsCount": {
+    "message": "A recovery code has 12 words. That's $COUNT$.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "11"
+      }
+    }
+  },
+  "keykeeperRecoveryEmailCodeTitle": {
+    "message": "Check your email"
+  },
+  "keykeeperRecoveryEmailCodeSent": {
+    "message": "Enter the code we sent to your email."
+  },
+  "keykeeperRecoveryEmailCodeLabel": {
+    "message": "Code from the email"
+  },
+  "keykeeperRecoveryEmailCodeEightDigits": {
+    "message": "Enter the 8-digit code from the email."
+  },
+  "keykeeperRecoveryEmailCodeSendAnother": {
+    "message": "Send another code"
+  },
+  "keykeeperRecoveryEmailCodeSentAgain": {
+    "message": "We sent another code."
+  },
+  "keykeeperRecoveryWaitingTitle": {
+    "message": "Your request is waiting"
+  },
+  "keykeeperRecoveryWaitingOpens": {
+    "message": "Your vault opens on this device on $DATE$ at $TIME$. We've told your email and your devices; if this wasn't you, any of them can cancel it.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 18"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:41"
+      }
+    }
+  },
+  "keykeeperRecoveryWaitingEndsTwoStep": {
+    "message": "When it opens, two-step login is turned off. Set it up again after."
+  },
+  "keykeeperRecoveryWaitOver": {
+    "message": "Your wait is over."
+  },
+  "keykeeperRecoveryEnded": {
+    "message": "This request has ended. Start again."
+  },
+  "keykeeperRecoveryStartAgain": {
+    "message": "Start again"
+  },
+  "keykeeperRecoveryMasterPasswordAgain": {
+    "message": "Enter your master password to sign in."
+  },
+  "keykeeperRecoveryGettingBackIn": {
+    "message": "You're getting back into this account. Your vault opens on $DATE$ at $TIME$.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 18"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:41"
+      }
+    }
+  },
+  "keykeeperRecoveryGoToIt": {
+    "message": "Go to it"
+  },
+  "keykeeperLostSecondStep": {
+    "message": "I lost my second step"
+  },
+  "keykeeperLostSecondStepToo": {
+    "message": "I lost my second step too"
+  },
+  "keykeeperLostSecondStepUseCodeInstead": {
+    "message": "If you have your two-step recovery code, use it instead: it works at once."
+  },
+  "keykeeperLostSecondStepUseCode": {
+    "message": "Use my two-step recovery code"
+  },
+  "keykeeperLostSecondStepSendCode": {
+    "message": "Send a code to my email"
   }
 }

@@ -27,6 +27,7 @@ import {
   VaultTimeoutAction,
   VaultTimeoutSettingsService,
 } from "@bitwarden/common/key-management/vault-timeout";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { AppIdService } from "@bitwarden/common/platform/abstractions/app-id.service";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
@@ -782,5 +783,151 @@ describe("PasswordLoginStrategy", () => {
       },
       userId,
     );
+  });
+
+  // Keykeeper: "I lost my second step" on the two-step screen after a password
+  // sign-in (DESIGN.md, "A lost second step (D47.4)"): the password grant
+  // again without the second step, the code from the email, the wait, and
+  // the sign-in after it.
+  describe("Keykeeper: a lost second step", () => {
+    const ID = "6f1c2a9e-1b2c-4d5e-8f90-1234567890ab";
+    const TOKEN = "Qm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg";
+    const form = () =>
+      (apiService.postIdentityToken.mock.lastCall![0] as any).toIdentityToken("web");
+    const stage = (KeykeeperRecovery: Record<string, unknown>) =>
+      new ErrorResponse({ error: "invalid_grant", KeykeeperRecovery }, 400, true);
+    const emailStage = () =>
+      stage({
+        id: ID,
+        token: TOKEN,
+        kind: "second-step",
+        stage: "email",
+        emailTo: "he**@world.com",
+        expiresAt: "2026-12-22T10:51:00.000000Z",
+      });
+    const waitingStage = () =>
+      stage({
+        id: ID,
+        kind: "second-step",
+        stage: "waiting",
+        startedAt: "2026-12-22T10:42:00.000000Z",
+        endsAt: "2026-12-29T10:42:00.000000Z",
+        endsTwoStep: true,
+      });
+
+    beforeEach(async () => {
+      apiService.postIdentityToken.mockResolvedValueOnce(
+        new IdentityTwoFactorResponse({
+          TwoFactorProviders: ["0"],
+          TwoFactorProviders2: { 0: null },
+          error: "invalid_grant",
+          error_description: "Two factor required.",
+        }),
+      );
+      await passwordLoginStrategy.logIn(credentials);
+    });
+
+    it("starts with the password grant and keykeeperLostSecondStep=start, without a second step", async () => {
+      apiService.postIdentityToken.mockRejectedValueOnce(emailStage());
+
+      const result = await passwordLoginStrategy.logInKeykeeperRecovery({ lostSecondStep: true });
+
+      expect(form()).toMatchObject({
+        grant_type: "password",
+        username: email,
+        password: hashedPassword,
+        deviceIdentifier: deviceId,
+        keykeeperLostSecondStep: "start",
+      });
+      expect(form()).not.toHaveProperty("twoFactorToken");
+      expect(result.keykeeperRecovery).toEqual({
+        stage: "email",
+        id: ID,
+        token: TOKEN,
+        kind: "second-step",
+        emailTo: "he**@world.com",
+        expiresAt: "2026-12-22T10:51:00.000000Z",
+      });
+      expect(result.userId).toBeUndefined();
+    });
+
+    it("sends the email code with the password, the id, and the token, and gets the wait", async () => {
+      apiService.postIdentityToken.mockRejectedValueOnce(emailStage());
+      await passwordLoginStrategy.logInKeykeeperRecovery({ lostSecondStep: true });
+
+      apiService.postIdentityToken.mockRejectedValueOnce(waitingStage());
+      const result = await passwordLoginStrategy.logInKeykeeperRecovery({ emailCode: "87654321" });
+
+      expect(form()).toMatchObject({
+        grant_type: "password",
+        username: email,
+        password: hashedPassword,
+        keykeeperRecoveryId: ID,
+        keykeeperRecoveryToken: TOKEN,
+        keykeeperRecoveryEmailCode: "87654321",
+      });
+      expect(form()).not.toHaveProperty("keykeeperLostSecondStep");
+      expect(result.keykeeperRecovery).toMatchObject({
+        stage: "waiting",
+        kind: "second-step",
+        endsTwoStep: true,
+      });
+    });
+
+    it("throws the server's refusal (Strict, no email, a two-step rule) as it was", async () => {
+      const refusal = new ErrorResponse(
+        { message: "This account is set to Strict, so this way back is off." },
+        400,
+        true,
+      );
+      apiService.postIdentityToken.mockRejectedValueOnce(refusal);
+
+      await expect(
+        passwordLoginStrategy.logInKeykeeperRecovery({ lostSecondStep: true }),
+      ).rejects.toBe(refusal);
+    });
+
+    it("signs in an account without two-step login, as the server lets it", async () => {
+      apiService.postIdentityToken.mockResolvedValueOnce(tokenResponse);
+
+      const result = await passwordLoginStrategy.logInKeykeeperRecovery({ lostSecondStep: true });
+
+      expect(result.keykeeperRecovery).toBeUndefined();
+      expect(result.userId).toBe(userId);
+    });
+
+    it("signs in after the wait with the request's id and token, keeping this device's token", async () => {
+      const signedIn = identityTokenResponseFactory();
+      signedIn.twoFactorToken = "THIS_DEVICES_TOKEN";
+      apiService.postIdentityToken.mockResolvedValueOnce(signedIn);
+      tokenService.decodeAccessToken.mockResolvedValue({ sub: userId, email });
+      const comeBack = new PasswordLoginCredentials(email, masterPassword);
+      comeBack.keykeeperRecovery = { id: ID, token: TOKEN };
+
+      const result = await passwordLoginStrategy.logIn(comeBack);
+
+      expect(form()).toMatchObject({
+        grant_type: "password",
+        username: email,
+        password: hashedPassword,
+        keykeeperRecoveryId: ID,
+        keykeeperRecoveryToken: TOKEN,
+      });
+      expect(form()).not.toHaveProperty("twoFactorProvider");
+      expect(form()).not.toHaveProperty("keykeeperRecoveryEmailCode");
+      expect(result.userId).toBe(userId);
+      expect(tokenService.setTwoFactorToken).toHaveBeenCalledWith(email, "THIS_DEVICES_TOKEN");
+    });
+
+    it("gives the wait again when signing in before it ends", async () => {
+      apiService.postIdentityToken.mockRejectedValueOnce(waitingStage());
+      const comeBack = new PasswordLoginCredentials(email, masterPassword);
+      comeBack.keykeeperRecovery = { id: ID, token: TOKEN };
+
+      const result = await passwordLoginStrategy.logIn(comeBack);
+
+      expect(result.keykeeperRecovery?.stage).toBe("waiting");
+      expect(result.userId).toBeUndefined();
+    });
   });
 });

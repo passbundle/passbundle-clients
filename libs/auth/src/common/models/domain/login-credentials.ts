@@ -14,6 +14,12 @@ import { SymmetricCryptoKey } from "@bitwarden/legacy-crypto";
 export class PasswordLoginCredentials {
   readonly type = AuthenticationType.Password;
 
+  /**
+   * Keykeeper: a lost second step's request on this device, to sign in with
+   * once its wait has ended (DESIGN.md, "A lost second step (D47.4)").
+   */
+  keykeeperRecovery?: { id: string; token: string };
+
   constructor(
     public email: string,
     public masterPassword: string,

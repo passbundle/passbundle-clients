@@ -40,6 +40,9 @@ export * from "./registration/registration-finish/registration-finish.service";
 export * from "./registration/registration-finish/default-registration-finish.service";
 export * from "./registration/keykeeper-recovery-steps";
 
+// Keykeeper: getting back into an account (DESIGN.md, "The recovery code (D47.1)", "A lost second step (D47.4)")
+export * from "./keykeeper-recovery";
+
 // user verification
 export * from "./user-verification/user-verification-dialog.component";
 export * from "./user-verification/user-verification-dialog.types";

@@ -30,6 +30,7 @@ import {
   InternalMasterPasswordServiceAbstraction,
   MasterPasswordServiceAbstraction,
 } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { AppIdService } from "@bitwarden/common/platform/abstractions/app-id.service";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
@@ -443,6 +444,112 @@ describe("TwoFactorAuthComponent", () => {
 
         expect(mockRouter.navigate).toHaveBeenCalledWith(["confirm-key-connector-domain"]);
       });
+    });
+  });
+
+  // Keykeeper: the recovery code's second step on this screen (DESIGN.md, "The
+  // recovery code (D47.1)", "Using it", step 3), and the steps after it.
+  describe("Keykeeper: account recovery", () => {
+    const currentAuthType = new BehaviorSubject<AuthenticationType | null>(
+      AuthenticationType.KeykeeperRecoveryCode,
+    );
+
+    beforeEach(() => {
+      currentAuthType.next(AuthenticationType.KeykeeperRecoveryCode);
+      mockLoginStrategyService.currentAuthType$ = currentAuthType.asObservable();
+      mockTwoFactorAuthCompCacheService.getCachedData.mockReturnValue(null);
+      mockLoginStrategySessionTimeoutService.loginSessionTimeout$ = new BehaviorSubject<void>(
+        undefined,
+      ).asObservable();
+      mockI18nService.t.mockImplementation((key: string) => key);
+    });
+
+    it("hides remember-me on the recovery code's path", async () => {
+      await component.ngOnInit();
+
+      expect(component.hideRememberMe()).toBe(true);
+      expect((component as any).keykeeperRecoveryCode).toBe(true);
+    });
+
+    it("leaves a password sign-in's screen as it was", async () => {
+      currentAuthType.next(AuthenticationType.Password);
+
+      await component.ngOnInit();
+
+      expect(component.hideRememberMe()).toBe(false);
+      expect((component as any).keykeeperRecoveryCode).toBe(false);
+    });
+
+    it("goes on to the code by email after the second step, without signing in", async () => {
+      const emailStage = new AuthResult();
+      emailStage.keykeeperRecovery = {
+        stage: "email",
+        id: "6f1c2a9e-1b2c-4d5e-8f90-1234567890ab",
+        token: "Qm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg",
+        kind: "code",
+        emailTo: "an**@example.test",
+        expiresAt: null,
+      };
+      mockLoginStrategyService.logInTwoFactor.mockResolvedValue(emailStage);
+
+      await component.submit("123456");
+
+      expect(mockRouter.navigate).toHaveBeenCalledTimes(1);
+      expect(mockRouter.navigate).toHaveBeenCalledWith(["/keykeeper-recovery/email-code"]);
+      expect(mockLoginSuccessHandlerService.run).not.toHaveBeenCalled();
+    });
+
+    it("goes on to the wait on a server that sends no email", async () => {
+      const waiting = new AuthResult();
+      waiting.keykeeperRecovery = {
+        stage: "waiting",
+        id: "6f1c2a9e-1b2c-4d5e-8f90-1234567890ab",
+        token: "Qm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg",
+        kind: "code",
+        startedAt: null,
+        endsAt: "2026-12-25T10:42:00.000000Z",
+        endsTwoStep: false,
+      };
+      mockLoginStrategyService.logInTwoFactor.mockResolvedValue(waiting);
+
+      await component.submit("123456");
+
+      expect(mockRouter.navigate).toHaveBeenCalledWith(["/keykeeper-recovery/waiting"]);
+      expect(mockLoginSuccessHandlerService.run).not.toHaveBeenCalled();
+    });
+
+    it("says what the server said when the second step is refused on this path", async () => {
+      await component.ngOnInit();
+      mockLoginStrategyService.logInTwoFactor.mockRejectedValue(
+        new ErrorResponse(
+          { message: "Too many wrong second steps. Try again tomorrow." },
+          429,
+          true,
+        ),
+      );
+
+      await component.submit("123456");
+
+      expect(mockToastService.showToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variant: "error",
+          message: "Too many wrong second steps. Try again tomorrow.",
+        }),
+      );
+    });
+
+    it("says upstream's sentence for a wrong code on a password sign-in", async () => {
+      currentAuthType.next(AuthenticationType.Password);
+      await component.ngOnInit();
+      mockLoginStrategyService.logInTwoFactor.mockRejectedValue(
+        new ErrorResponse({ message: "Invalid TOTP code!" }, 400, true),
+      );
+
+      await component.submit("123456");
+
+      expect(mockToastService.showToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "invalidVerificationCode" }),
+      );
     });
   });
 });

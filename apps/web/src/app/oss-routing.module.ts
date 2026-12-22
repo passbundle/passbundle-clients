@@ -31,6 +31,7 @@ import {
   AccountWarning,
   BusinessWelcome,
   DomainIcon,
+  EmailCodeSentIcon,
 } from "@bitwarden/assets/svg";
 import {
   RegistrationFinishComponent,
@@ -46,6 +47,11 @@ import {
   TwoFactorAuthComponent,
   TwoFactorAuthGuard,
   KeykeeperNewDeviceCheckComponent,
+  KeykeeperForgotMasterPasswordComponent,
+  KeykeeperLostSecondStepComponent,
+  KeykeeperRecoveryCodeComponent,
+  KeykeeperRecoveryEmailCodeComponent,
+  KeykeeperRecoveryWaitingComponent,
 } from "@bitwarden/auth/angular";
 import { canAccessEmergencyAccess } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { PolicyType } from "@bitwarden/common/admin-console/enums";
@@ -585,6 +591,59 @@ const routes: Routes = [
             key: "keykeeperNewDeviceSubtitle",
           },
         } satisfies RouteDataProperties & AnonLayoutWrapperData,
+      },
+      // Keykeeper: getting back into an account (DESIGN.md, "The recovery code
+      // (D47.1)", "Using it", and "A lost second step (D47.4)"), one page each.
+      {
+        path: "keykeeper-recovery/code",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperRecoveryCodeTitle" },
+          titleId: "keykeeperRecoveryCodeTitle",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryCodeComponent }],
+      },
+      {
+        path: "keykeeper-recovery/email-code",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperRecoveryEmailCodeTitle" },
+          titleId: "keykeeperRecoveryEmailCodeTitle",
+          pageIcon: EmailCodeSentIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryEmailCodeComponent }],
+      },
+      {
+        path: "keykeeper-recovery/waiting",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperRecoveryWaitingTitle" },
+          titleId: "keykeeperRecoveryWaitingTitle",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryWaitingComponent }],
+      },
+      {
+        path: "keykeeper-recovery/lost-second-step",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperLostSecondStep" },
+          titleId: "keykeeperLostSecondStep",
+          pageIcon: TwoFactorAuthAuthenticatorIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperLostSecondStepComponent }],
+      },
+      {
+        // No guard: the lock screen opens it before signing out, so the
+        // reload that follows signing out lands on it, signed out.
+        path: "keykeeper-recovery",
+        data: {
+          pageTitle: { key: "keykeeperForgotMasterPassword" },
+          titleId: "keykeeperForgotMasterPassword",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperForgotMasterPasswordComponent }],
       },
       {
         path: AuthWebRoute.AcceptEmergencyAccessInvite,

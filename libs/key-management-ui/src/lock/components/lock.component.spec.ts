@@ -18,6 +18,7 @@ import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-mi
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { BroadcasterService } from "@bitwarden/common/platform/abstractions/broadcaster.service";
+import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { MessagingService } from "@bitwarden/common/platform/abstractions/messaging.service";
@@ -92,6 +93,9 @@ describe("LockComponent", () => {
   const mockEncryptedMigrator = mock<EncryptedMigrator>();
   const mockKeykeeperRecheck = mock<KeykeeperMasterPasswordRecheck>();
   const mockKeykeeperSigningKeyCheck = mock<KeykeeperSigningKeyCheck>();
+  // A plain object, not a mock: a mock is "thenable", so awaiting it from an
+  // observable would never settle.
+  const mockKeykeeperEnvironment = { getWebVaultUrl: jest.fn() };
   const mockActivatedRoute = {
     snapshot: {
       paramMap: {
@@ -162,6 +166,10 @@ describe("LockComponent", () => {
         { provide: EncryptedMigrator, useValue: mockEncryptedMigrator },
         { provide: KeykeeperMasterPasswordRecheck, useValue: mockKeykeeperRecheck },
         { provide: KeykeeperSigningKeyCheck, useValue: mockKeykeeperSigningKeyCheck },
+        {
+          provide: EnvironmentService,
+          useValue: { environment$: of(mockKeykeeperEnvironment) },
+        },
       ],
     })
       .overrideProvider(DialogService, { useValue: mockDialogService })
@@ -445,6 +453,46 @@ describe("LockComponent", () => {
 
       await expect(component.onPrfUnlockSuccess(mockUserKey)).rejects.toThrow("No active user.");
       expect(mockUnlockService.unlockWithDecryptedUserKey).not.toHaveBeenCalled();
+    });
+  });
+
+  // Keykeeper: "Forgot your master password?" signs out first, then opens its
+  // page with the account's email (DESIGN.md, "The recovery code (D47.1)",
+  // "Using it", step 1).
+  describe("Forgot your master password?", () => {
+    beforeEach(async () => {
+      component.activeAccount = await firstValueFrom(mockAccountService.activeAccount$);
+      mockKeykeeperEnvironment.getWebVaultUrl.mockReturnValue("https://vault.example.test");
+    });
+
+    it("in the web vault, opens the page, then signs out so the reload lands on it", async () => {
+      mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Web);
+      mockRouter.navigate.mockResolvedValue(true);
+
+      await (component as any).keykeeperForgotMasterPassword();
+
+      expect(mockRouter.navigate).toHaveBeenCalledWith(["/keykeeper-recovery"], {
+        queryParams: { email: component.activeAccount!.email },
+      });
+      expect(mockMessagingService.send).toHaveBeenCalledWith("logout", {
+        userId,
+        logoutReason: "userInitiated",
+        redirect: false,
+      });
+      expect(mockDialogService.openSimpleDialog).not.toHaveBeenCalled();
+    });
+
+    it("in the extension, signs out, then opens the web vault's page", async () => {
+      mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Browser);
+
+      await (component as any).keykeeperForgotMasterPassword();
+
+      expect(mockLogoutService.logout).toHaveBeenCalledWith(userId, "userInitiated");
+      expect(mockPlatformUtilsService.launchUri).toHaveBeenCalledWith(
+        `https://vault.example.test/#/keykeeper-recovery?email=${encodeURIComponent(
+          component.activeAccount!.email,
+        )}`,
+      );
     });
   });
 

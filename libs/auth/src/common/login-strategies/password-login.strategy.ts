@@ -27,6 +27,11 @@ import { UnlockService } from "@bitwarden/unlock";
 import { PasswordLoginCredentials } from "../models/domain/login-credentials";
 import { CacheData } from "../services/login-strategies/login-strategy.state";
 
+import {
+  keykeeperApplyRecoveryStep,
+  KeykeeperRecoveryStep,
+  keykeeperRecoveryStageResult,
+} from "./keykeeper-recovery-step";
 import { LoginStrategy, LoginStrategyData } from "./login.strategy";
 
 export class PasswordLoginStrategyData implements LoginStrategyData {
@@ -109,6 +114,14 @@ export class PasswordLoginStrategy extends LoginStrategy<PasswordLoginStrategyDa
       await this.buildTwoFactor(twoFactor, email),
       await this.buildDeviceRequest(),
     );
+    // Keykeeper: signing in once a lost second step's wait has ended sends
+    // the request's id and token, and no second step (DESIGN.md, "A lost
+    // second step (D47.4)").
+    if (credentials.keykeeperRecovery != null) {
+      tokenRequest.keykeeperRecoveryId = credentials.keykeeperRecovery.id;
+      tokenRequest.keykeeperRecoveryToken = credentials.keykeeperRecovery.token;
+      tokenRequest.setTwoFactor(undefined);
+    }
 
     this.cache.next(
       new PasswordLoginStrategyData({
@@ -120,11 +133,49 @@ export class PasswordLoginStrategy extends LoginStrategy<PasswordLoginStrategyDa
       }),
     );
 
-    const [authResult, identityResponse] = await this.startLogIn();
+    // Keykeeper: before a lost second step's wait ends, the server answers
+    // with the wait again: a step, not a sign-in.
+    const started = await this.startLogIn().catch((e: unknown) => {
+      const step = keykeeperRecoveryStageResult(e, tokenRequest);
+      if (step == null) {
+        throw e;
+      }
+      const data = this.getLoginStrategyDataOrThrow();
+      this.cache.next(new PasswordLoginStrategyData({ ...data, tokenRequest: step.next }));
+      return step.result;
+    });
+    if (started instanceof AuthResult) {
+      return started;
+    }
+    const [authResult, identityResponse] = started;
 
     await this.evaluateMasterPasswordIfRequired(identityResponse, credentials, authResult);
 
     return authResult;
+  }
+
+  /**
+   * Keykeeper: the next step of a lost second step's request (DESIGN.md, "A
+   * lost second step (D47.4)"): "I lost my second step" on the two-step
+   * screen sends this sign-in again without a second step, then the code from
+   * the email starts the wait. An account without two-step login just signs
+   * in.
+   */
+  async logInKeykeeperRecovery(step: KeykeeperRecoveryStep): Promise<AuthResult> {
+    const data = this.getLoginStrategyDataOrThrow();
+    const tokenRequest = keykeeperApplyRecoveryStep(data.tokenRequest, step);
+    this.cache.next(new PasswordLoginStrategyData({ ...data, tokenRequest }));
+    try {
+      const [authResult] = await this.startLogIn();
+      return authResult;
+    } catch (e) {
+      const recovery = keykeeperRecoveryStageResult(e, tokenRequest);
+      if (recovery == null) {
+        throw e;
+      }
+      this.cache.next(new PasswordLoginStrategyData({ ...data, tokenRequest: recovery.next }));
+      return recovery.result;
+    }
   }
 
   override async logInTwoFactor(twoFactor: TokenTwoFactorRequest): Promise<AuthResult> {

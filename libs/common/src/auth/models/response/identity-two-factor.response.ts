@@ -11,6 +11,12 @@ export class IdentityTwoFactorResponse extends BaseResponse {
   ssoEmail2faSessionToken: string;
   email?: string;
   masterPasswordPolicy?: MasterPasswordPolicyResponse;
+  /**
+   * Keykeeper: on the recovery code's grant, its second-step stage (whether
+   * "I lost my second step too" may be offered), as the server sent it
+   * (DESIGN.md, "The recovery code (D47.1)", "Using it", step 3).
+   */
+  keykeeperRecovery?: unknown;
 
   constructor(response: any) {
     super(response);
@@ -22,5 +28,9 @@ export class IdentityTwoFactorResponse extends BaseResponse {
 
     this.ssoEmail2faSessionToken = this.getResponseProperty("SsoEmail2faSessionToken");
     this.email = this.getResponseProperty("Email");
+    const recovery = this.getResponseProperty("KeykeeperRecovery");
+    if (recovery != null) {
+      this.keykeeperRecovery = recovery;
+    }
   }
 }

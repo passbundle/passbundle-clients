@@ -15,6 +15,7 @@ import {
   tap,
 } from "rxjs";
 
+import { keykeeperForgotMasterPasswordFromLock } from "@bitwarden/angular/auth/keykeeper/forgot-master-password";
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { LogoutService } from "@bitwarden/auth/common";
 import { InternalPolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
@@ -28,6 +29,7 @@ import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-mi
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { BroadcasterService } from "@bitwarden/common/platform/abstractions/broadcaster.service";
+import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { MessagingService } from "@bitwarden/common/platform/abstractions/messaging.service";
@@ -44,6 +46,7 @@ import {
   DialogService,
   FormFieldModule,
   IconButtonModule,
+  LinkModule,
   ToastService,
 } from "@bitwarden/components";
 import {
@@ -110,6 +113,8 @@ const BIOMETRIC_UNLOCK_TEMPORARY_UNAVAILABLE_STATUSES = [
     UnlockViaPrfComponent,
     MasterPasswordLockComponent,
     TooltipDirective,
+    // Keykeeper: "Forgot your master password?"
+    LinkModule,
   ],
 })
 export class LockComponent implements OnInit, OnDestroy {
@@ -165,6 +170,9 @@ export class LockComponent implements OnInit, OnDestroy {
   // Keykeeper: registers or compares the user key's signing key at every
   // unlock with the master password (DESIGN.md, "The user key's signing key").
   private readonly keykeeperSigningKeyCheck = inject(KeykeeperSigningKeyCheck, { optional: true });
+
+  // Keykeeper: for "Forgot your master password?", which opens the web vault's page.
+  private readonly keykeeperEnvironmentService = inject(EnvironmentService, { optional: true });
 
   constructor(
     private accountService: AccountService,
@@ -439,6 +447,28 @@ export class LockComponent implements OnInit, OnDestroy {
       // navigate to root so redirect guard can properly route next active user or null user to correct page
       await this.router.navigate(["/"]);
     }
+  }
+
+  /**
+   * Keykeeper: "Forgot your master password?" (DESIGN.md, "The recovery code
+   * (D47.1)", "Using it", step 1): signs out first, then opens its page with
+   * the account's email.
+   */
+  protected async keykeeperForgotMasterPassword(): Promise<void> {
+    if (this.activeAccount == null || this.keykeeperEnvironmentService == null) {
+      return;
+    }
+    await keykeeperForgotMasterPasswordFromLock(
+      { id: this.activeAccount.id, email: this.activeAccount.email },
+      {
+        clientType: this.platformUtilsService.getClientType(),
+        router: this.router,
+        platformUtilsService: this.platformUtilsService,
+        environmentService: this.keykeeperEnvironmentService,
+        messagingService: this.messagingService,
+        logOut: (userId) => this.logoutService.logout(userId, "userInitiated"),
+      },
+    );
   }
 
   async unlockViaBiometrics(): Promise<void> {

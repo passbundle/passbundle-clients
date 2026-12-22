@@ -4,6 +4,8 @@ import { AuthenticationType } from "@bitwarden/common/auth/enums/authentication-
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
 
+import { KeykeeperRecoveryStep } from "../login-strategies/keykeeper-recovery-step";
+import { KeykeeperRecoveryCodeLoginCredentials } from "../models/domain/keykeeper-recovery-code-login-credentials";
 import {
   UserApiLoginCredentials,
   PasswordLoginCredentials,
@@ -53,7 +55,9 @@ export abstract class LoginStrategyServiceAbstraction {
       | PasswordLoginCredentials
       | SsoLoginCredentials
       | AuthRequestLoginCredentials
-      | WebAuthnLoginCredentials,
+      | WebAuthnLoginCredentials
+      // Keykeeper: the recovery code's grant.
+      | KeykeeperRecoveryCodeLoginCredentials,
   ): Promise<AuthResult>;
   /**
    * Sends a token request to the server with the provided two factor token.
@@ -65,4 +69,12 @@ export abstract class LoginStrategyServiceAbstraction {
    * Sends a token request to the server with the provided device verification OTP.
    */
   abstract logInNewDeviceVerification(deviceVerificationOtp: string): Promise<AuthResult>;
+  /**
+   * Keykeeper: the next step of an account recovery on the token endpoint,
+   * from the sign-in in progress: the recovery code's, or a password
+   * sign-in's lost second step (DESIGN.md, "The recovery code (D47.1)" and "A
+   * lost second step (D47.4)"). The result carries the step the server
+   * answered (`keykeeperRecovery`), or is a sign-in.
+   */
+  abstract logInKeykeeperRecovery(step: KeykeeperRecoveryStep): Promise<AuthResult>;
 }

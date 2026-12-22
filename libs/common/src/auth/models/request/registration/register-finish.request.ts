@@ -13,6 +13,14 @@ export class RegisterFinishRequest {
   keykeeperKemPublicKey?: string;
   keykeeperKemPrivateKey?: string;
 
+  // Keykeeper: personal sign-up's choice from "If you forget your master
+  // password" (DESIGN.md, "Strict: no way back (D54)" and "The recovery code
+  // (D47.1)"): either the recovery code's proof hash and wrapped user key, or
+  // Strict with neither. Sent only when set.
+  keykeeperRecoveryCodeProofHash?: string;
+  keykeeperRecoveryCodeWrap?: string;
+  keykeeperStrict?: boolean;
+
   constructor(
     public email: string,
     public masterPasswordHint: string,

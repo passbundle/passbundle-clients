@@ -3162,5 +3162,159 @@
   },
   "keykeeperConfirmOrgPasskeyAskAgain": {
     "message": "Confirm it's you to change when this organization's people are asked again before signing in with a passkey."
+  },
+  "keykeeperSignUpRecoveryTitle": {
+    "message": "If you forget your master password"
+  },
+  "keykeeperSignUpRecoveryLead": {
+    "message": "Pick one. This decides whether you can ever get back into your vault."
+  },
+  "keykeeperSignUpKeepTitle": {
+    "message": "Keep a way back"
+  },
+  "keykeeperSignUpKeepTag": {
+    "message": "Most people pick this"
+  },
+  "keykeeperSignUpForgotQuestion": {
+    "message": "Forgot your master password?"
+  },
+  "keykeeperSignUpPathRecoveryCode": {
+    "message": "Recovery code"
+  },
+  "keykeeperSignUpPathEmailedCode": {
+    "message": "Emailed code"
+  },
+  "keykeeperSignUpPathThreeDayWait": {
+    "message": "3-day wait"
+  },
+  "keykeeperSignUpPathBackIn": {
+    "message": "You're back in"
+  },
+  "keykeeperSignUpKeepFact1": {
+    "message": "Next you get 12 words to write down or print, and keep somewhere safe."
+  },
+  "keykeeperSignUpKeepFact2": {
+    "message": "We still can't read your vault. The code opens it on your device, never on ours."
+  },
+  "keykeeperSignUpKeepFact3": {
+    "message": "The wait gives you time to cancel if it wasn't you."
+  },
+  "keykeeperSignUpStrictTitle": {
+    "message": "Strict: no way back"
+  },
+  "keykeeperSignUpStrictTag": {
+    "message": "For people who never forget"
+  },
+  "keykeeperSignUpPathVaultGone": {
+    "message": "Your vault is gone"
+  },
+  "keykeeperSignUpStrictFact1": {
+    "message": "Only your master password and your second step open your account."
+  },
+  "keykeeperSignUpStrictFact2": {
+    "message": "Nobody can get you back in: not us, not a code, not anyone."
+  },
+  "keykeeperSignUpStrictFact3": {
+    "message": "You can turn it off later in Settings. That takes 7 days, and every device is told first."
+  },
+  "keykeeperSignUpStrictWarningTitle": {
+    "message": "With Strict, forgetting your master password means losing everything in your vault."
+  },
+  "keykeeperSignUpStrictWarningBody": {
+    "message": "No recovery code is made. Keep your master password somewhere you'll always find it."
+  },
+  "keykeeperSignUpStrictAck": {
+    "message": "I understand nobody can get me back in"
+  },
+  "keykeeperSignUpHintPickOne": {
+    "message": "Pick one to continue."
+  },
+  "keykeeperSignUpHintNextRecoveryCode": {
+    "message": "Next: your 12-word recovery code."
+  },
+  "keykeeperSignUpHintTickStrict": {
+    "message": "Tick the box to continue with Strict."
+  },
+  "keykeeperSignUpHintNextStrict": {
+    "message": "Next: your second step. No recovery code is made."
+  },
+  "keykeeperSignUpContinue": {
+    "message": "Continue"
+  },
+  "keykeeperSignUpContinueToRecoveryCode": {
+    "message": "Continue to my recovery code"
+  },
+  "keykeeperSignUpTurnOnStrict": {
+    "message": "Turn on Strict"
+  },
+  "keykeeperSignUpChangeLater": {
+    "message": "You can change this later in Settings, under Getting back in."
+  },
+  "keykeeperSignUpBack": {
+    "message": "Back"
+  },
+  "keykeeperRecoveryCodeSheetTitle": {
+    "message": "PassBundle recovery code"
+  },
+  "keykeeperRecoveryCodeMakeFailed": {
+    "message": "PassBundle couldn't make your recovery code. Try again."
+  },
+  "keykeeperRecoveryCodeTryAgain": {
+    "message": "Try again"
+  },
+  "keykeeperRecoveryCodeSaveAsPdf": {
+    "message": "Save as PDF"
+  },
+  "keykeeperRecoveryCodePrint": {
+    "message": "Print"
+  },
+  "keykeeperRecoveryCodeCopy": {
+    "message": "Copy"
+  },
+  "keykeeperRecoveryCodeCopied": {
+    "message": "Copied"
+  },
+  "keykeeperRecoveryCodeAccountLabel": {
+    "message": "Account"
+  },
+  "keykeeperRecoveryCodeServerLabel": {
+    "message": "Server"
+  },
+  "keykeeperRecoveryCodeDateLabel": {
+    "message": "Date"
+  },
+  "keykeeperRecoveryCodeSheetBodyWithEmail": {
+    "message": "With your email, this sheet can open your vault. Your devices are told when it's used, and can cancel it until your recovery code wait ends (3 days unless you change it). Keep it somewhere safe, like with your passport, not on this device. A new sheet replaces this one."
+  },
+  "keykeeperRecoveryCodeSheetBodyNoEmail": {
+    "message": "This sheet can open your vault. Your devices are told when it's used, and can cancel it until your recovery code wait ends (3 days unless you change it). Keep it somewhere safe, like with your passport, not on this device. A new sheet replaces this one."
+  },
+  "keykeeperRecoveryCodeSavedAck": {
+    "message": "I saved my recovery code"
+  },
+  "keykeeperRecoveryCodeCheckPrompt": {
+    "message": "Type word $FIRST$ and word $SECOND$ from your sheet",
+    "placeholders": {
+      "first": {
+        "content": "$1",
+        "example": "3"
+      },
+      "second": {
+        "content": "$2",
+        "example": "9"
+      }
+    }
+  },
+  "keykeeperRecoveryCodeWordLabel": {
+    "message": "Word $POSITION$",
+    "placeholders": {
+      "position": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperRecoveryCodeWrongWord": {
+    "message": "One of those words wasn't right. Check your sheet and try again."
   }
 }

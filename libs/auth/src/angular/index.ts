@@ -38,6 +38,7 @@ export * from "./registration/registration-start/registration-start-secondary.co
 export * from "./registration/registration-env-selector/registration-env-selector.component";
 export * from "./registration/registration-finish/registration-finish.service";
 export * from "./registration/registration-finish/default-registration-finish.service";
+export * from "./registration/keykeeper-recovery-steps";
 
 // user verification
 export * from "./user-verification/user-verification-dialog.component";

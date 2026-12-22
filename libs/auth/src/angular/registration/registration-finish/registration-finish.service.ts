@@ -1,4 +1,21 @@
+import { UserKey } from "@bitwarden/common/types/key";
+// eslint-disable-next-line no-restricted-imports
+import { EncString } from "@bitwarden/legacy-crypto";
+
 import { PasswordInputResult } from "../../input-password/password-input-result";
+
+// Keykeeper: personal sign-up's recovery code and the user key made with it
+// (DESIGN.md, "The recovery code (D47.1)"), or Strict with no recovery code
+// (DESIGN.md, "Strict: no way back (D54)").
+export type KeykeeperRegistrationRecoveryCode = {
+  userKey: UserKey;
+  encryptedUserKey: EncString;
+  proofHash: string;
+  wrap: string;
+};
+
+export type KeykeeperRegistrationFinishOptions =
+  { recoveryCode: KeykeeperRegistrationRecoveryCode } | { strict: true };
 
 export abstract class RegistrationFinishService {
   /**
@@ -13,6 +30,7 @@ export abstract class RegistrationFinishService {
    * @param providerInviteToken The optional provider invite token.
    * @param providerUserId The optional provider user id which is required to validate the provider invite token.
    * @param salesAssistedToken The optional sales-assisted trial token. Only present in sales-assisted scenarios.
+   * @param keykeeper Keykeeper: personal sign-up's recovery code (with the user key it wraps) or Strict.
    * @returns a promise which resolves upon a successful account creation.
    */
   abstract finishRegistration(
@@ -25,5 +43,7 @@ export abstract class RegistrationFinishService {
     providerInviteToken?: string,
     providerUserId?: string,
     salesAssistedToken?: string,
+    // Keykeeper: personal sign-up's recovery code or Strict choice.
+    keykeeper?: KeykeeperRegistrationFinishOptions,
   ): Promise<void>;
 }

@@ -51,7 +51,7 @@ describe("RegistrationFinishComponent, when the new account's mark can't be writ
 
   beforeEach(() => {
     finish = mock<RegistrationFinishService>();
-    finish.finishRegistration.mockResolvedValue("made");
+    finish.finishRegistration.mockResolvedValue();
     login = mock<LoginStrategyServiceAbstraction>();
     toast = mock<ToastService>();
     router = mock<Router>();
@@ -111,6 +111,7 @@ describe("RegistrationFinishComponent, when the new account's mark can't be writ
   it("signs in to the account it made, and that sign-in asks", async () => {
     login.logIn.mockResolvedValue({ userId: ANA, masterPassword: GOOD } as never);
     await component.handlePasswordFormSubmit(unchecked);
+    await component.handleKeykeeperRecoveryComplete({ strict: true });
     expect(finish.finishRegistration).toHaveBeenCalledTimes(1);
     expect(toast.showToast).toHaveBeenCalledWith(
       expect.objectContaining({ variant: "success", message: "newAccountCreated2" }),
@@ -124,6 +125,7 @@ describe("RegistrationFinishComponent, when the new account's mark can't be writ
   it("goes on to two-step login, and the unlock after it asks once the disk takes it", async () => {
     login.logIn.mockResolvedValue({ requiresTwoFactor: true } as never);
     await component.handlePasswordFormSubmit(unchecked);
+    await component.handleKeykeeperRecoveryComplete({ strict: true });
     expect(finish.finishRegistration).toHaveBeenCalledTimes(1);
     expect(router.navigate).toHaveBeenCalledWith(["/2fa"]);
     // Two-step login's end passes no master password; the disk is back.

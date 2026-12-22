@@ -602,6 +602,67 @@ describe("WebRegistrationFinishService", () => {
       expect(registerCall.masterPasswordUnlock).toBeDefined();
       expect(registerCall).toMatchSnapshot(HYBRID_KEYS);
     });
+
+    it("forwards Keykeeper recovery code options and reuses the given user key", async () => {
+      const givenUserKey = new SymmetricCryptoKey(new Uint8Array(64).fill(9)) as UserKey;
+      const givenEncryptedUserKey = new EncString("2.webIv|webData|webMac");
+
+      await service.finishRegistration(
+        email,
+        passwordInputResult,
+        emailVerificationToken,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          recoveryCode: {
+            userKey: givenUserKey,
+            encryptedUserKey: givenEncryptedUserKey,
+            proofHash: "webProofHash=",
+            wrap: "2.webWrapIv==|webWrapData==|webWrapMac==",
+          },
+        },
+      );
+
+      const registerCall = accountApiService.registerFinish.mock
+        .calls[0][0] as RegisterFinishRequest;
+      expect(legacyCompatKeyService.makeUserKey).not.toHaveBeenCalled();
+      expect(masterPasswordService.makeMasterPasswordUnlockData).toHaveBeenCalledWith(
+        passwordInputResult.newPassword,
+        passwordInputResult.kdfConfig,
+        passwordInputResult.salt,
+        givenUserKey,
+      );
+      expect(registerCall.keykeeperRecoveryCodeProofHash).toBe("webProofHash=");
+      expect(registerCall.keykeeperRecoveryCodeWrap).toBe(
+        "2.webWrapIv==|webWrapData==|webWrapMac==",
+      );
+      expect("keykeeperStrict" in registerCall).toBe(false);
+    });
+
+    it("forwards Keykeeper Strict option without recovery code fields", async () => {
+      await service.finishRegistration(
+        email,
+        passwordInputResult,
+        emailVerificationToken,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { strict: true },
+      );
+
+      const registerCall = accountApiService.registerFinish.mock
+        .calls[0][0] as RegisterFinishRequest;
+      expect(registerCall.keykeeperStrict).toBe(true);
+      expect("keykeeperRecoveryCodeProofHash" in registerCall).toBe(false);
+      expect("keykeeperRecoveryCodeWrap" in registerCall).toBe(false);
+    });
   });
 
   describe("finishRegistration() — SDK flow only", () => {

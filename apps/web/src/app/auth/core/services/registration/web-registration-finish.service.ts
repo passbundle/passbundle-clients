@@ -2,6 +2,7 @@
 // @ts-strict-ignore
 import {
   DefaultRegistrationFinishService,
+  KeykeeperRegistrationFinishOptions,
   PasswordInputResult,
   RegistrationFinishService,
 } from "@bitwarden/auth/angular";
@@ -143,6 +144,8 @@ export class WebRegistrationFinishService
     providerInviteToken?: string,
     providerUserId?: string,
     salesAssistedToken?: string,
+    // Keykeeper: personal sign-up's recovery code or Strict choice.
+    keykeeper?: KeykeeperRegistrationFinishOptions,
   ): Promise<RegisterFinishRequest> {
     const registerRequest = await super.buildRegisterRequest(
       newUserKey,
@@ -150,6 +153,13 @@ export class WebRegistrationFinishService
       passwordInputResult,
       userAsymmetricKeys,
       emailVerificationToken,
+      orgSponsoredFreeFamilyPlanToken,
+      acceptEmergencyAccessInviteToken,
+      emergencyAccessId,
+      providerInviteToken,
+      providerUserId,
+      salesAssistedToken,
+      keykeeper,
     );
 
     // web specific logic

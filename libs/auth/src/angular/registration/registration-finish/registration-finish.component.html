@@ -25,15 +25,31 @@
       </button>
     }
   }
-  @case (RegistrationFinishViewState.PasswordForm) {
-    <auth-input-password
-      [email]="email"
-      [keykeeperAccount]="keykeeperAccount ?? undefined"
-      [flow]="inputPasswordFlow"
-      [masterPasswordPolicyOptions]="masterPasswordPolicyOptions"
-      [loading]="submitting"
-      [primaryButtonText]="{ key: 'createAccount' }"
-      (onPasswordFormSubmit)="handlePasswordFormSubmit($event)"
-    ></auth-input-password>
+  @default {
+    <!-- Keykeeper: keep the master password form mounted while the recovery
+         steps are shown so Back returns with what was typed intact. -->
+    <div [hidden]="viewState() !== RegistrationFinishViewState.PasswordForm">
+      <auth-input-password
+        [email]="email"
+        [keykeeperAccount]="keykeeperAccount ?? undefined"
+        [flow]="inputPasswordFlow"
+        [masterPasswordPolicyOptions]="masterPasswordPolicyOptions"
+        [loading]="submitting"
+        [primaryButtonText]="{ key: 'createAccount' }"
+        (onPasswordFormSubmit)="handlePasswordFormSubmit($event)"
+      ></auth-input-password>
+    </div>
+    @if (
+      viewState() === RegistrationFinishViewState.RecoverySteps &&
+      keykeeperPendingPasswordResult != null
+    ) {
+      <auth-keykeeper-recovery-steps
+        [email]="email"
+        [passwordInputResult]="keykeeperPendingPasswordResult"
+        [submitting]="submitting"
+        (back)="handleKeykeeperRecoveryBack()"
+        (complete)="handleKeykeeperRecoveryComplete($event)"
+      ></auth-keykeeper-recovery-steps>
+    }
   }
 }

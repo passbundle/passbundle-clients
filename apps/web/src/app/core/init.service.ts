@@ -1,6 +1,8 @@
-import { Inject, Injectable, DOCUMENT, inject } from "@angular/core";
+import { Inject, Injectable, DOCUMENT, inject, Injector } from "@angular/core";
+import { Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
+import { KeykeeperMasterPasswordLeakedNoticeService } from "@bitwarden/angular/auth/keykeeper/master-password-leaked/master-password-leaked-notice.service";
 import { KeykeeperNewDeviceApprovalsService } from "@bitwarden/angular/auth/keykeeper/new-device-approval/new-device-approvals.service";
 import { AbstractThemingService } from "@bitwarden/angular/platform/services/theming/theming.service.abstraction";
 import { WINDOW } from "@bitwarden/angular/services/injection-tokens";
@@ -49,6 +51,10 @@ export class InitService {
   private readonly keykeeperReloadKey = inject(KeykeeperReloadKeyService);
   // Keykeeper: prompts for the account's sign-ins on new devices.
   private readonly keykeeperNewDeviceApprovals = inject(KeykeeperNewDeviceApprovalsService);
+  // Keykeeper: says over the vault when a check at an unlock found the master
+  // password in a list of leaked passwords, with Change it.
+  private readonly keykeeperLeakedNotice = inject(KeykeeperMasterPasswordLeakedNoticeService);
+  private readonly keykeeperInjector = inject(Injector);
   // Keykeeper: the generator's settings, and the breach check's switch,
   // follow someone to each device.
   private readonly keykeeperGeneratorSettings = new KeykeeperGeneratorSettingsSync(
@@ -131,6 +137,13 @@ export class InitService {
       this.keykeeperMspWork.start();
       this.keykeeperRecoveryAtUnlock.start();
       this.keykeeperNewDeviceApprovals.start();
+      // The router only once Change it is pressed: it isn't ready while the
+      // app starts. Only for the account the notice was about, still shown.
+      this.keykeeperLeakedNotice.start(async (userId) => {
+        if (await this.keykeeperLeakedNotice.stillShown(userId)) {
+          await this.keykeeperInjector.get(Router).navigate(["/settings/security/password"]);
+        }
+      });
       this.keykeeperGeneratorSettings.start();
 
       // Opportunistic sweep of any sealed open-org-invite secrets whose TTL has expired

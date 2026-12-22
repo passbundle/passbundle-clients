@@ -18,20 +18,12 @@ import { LoginViaWebAuthnComponent } from "@bitwarden/angular/auth/login-via-web
 import { ChangePasswordComponent } from "@bitwarden/angular/auth/password-management/change-password";
 import { SetInitialPasswordComponent } from "@bitwarden/angular/auth/password-management/set-initial-password/set-initial-password.component";
 import { canAccessFeature } from "@bitwarden/angular/platform/guard/feature-flag.guard";
-import {
-  DevicesIcon,
-  ExpiredIcon,
-  UserLockIcon,
-  VaultIcon,
-  LockIcon,
-  DomainIcon,
-} from "@bitwarden/assets/svg";
+import { DevicesIcon, ExpiredIcon, VaultIcon, LockIcon, DomainIcon } from "@bitwarden/assets/svg";
 import {
   LoginComponent,
   LoginDecryptionOptionsComponent,
   LoginViaAuthRequestComponent,
   KeykeeperNewDeviceCheckComponent,
-  PasswordHintComponent,
   RegistrationFinishComponent,
   RegistrationStartComponent,
   RegistrationStartSecondaryComponent,
@@ -638,29 +630,8 @@ const routes: Routes = [
           },
         ],
       },
-      {
-        path: AuthRoute.PasswordHint,
-        canActivate: [unauthGuardFn(unauthRouteOverrides)],
-        data: {
-          pageTitle: {
-            key: "requestPasswordHint",
-          },
-          pageSubtitle: {
-            key: "enterYourAccountEmailAddressAndYourPasswordHintWillBeSentToYou",
-          },
-          pageIcon: UserLockIcon,
-          showBackButton: true,
-          elevation: 1,
-        } satisfies RouteDataProperties & ExtensionAnonLayoutWrapperData,
-        children: [
-          { path: "", component: PasswordHintComponent },
-          {
-            path: "",
-            component: EnvironmentSelectorComponent,
-            outlet: "environment-selector",
-          },
-        ],
-      },
+      // Keykeeper: no hint (DESIGN.md, "No master password hint (D64)"): its address goes to sign-in.
+      { path: AuthRoute.PasswordHint, pathMatch: "full", redirectTo: `/${AuthRoute.Login}` },
       {
         path: AuthRoute.AdminApprovalRequested,
         canActivate: [redirectToVaultIfUnlockedGuard()],

@@ -22,7 +22,6 @@ import {
   RegistrationUserAddIcon,
   ExpiredIcon,
   SecurityKeyIcon,
-  UserLockIcon,
   VaultIcon,
   SsoKeyIcon,
   LockIcon,
@@ -34,7 +33,6 @@ import {
   DomainIcon,
 } from "@bitwarden/assets/svg";
 import {
-  PasswordHintComponent,
   RegistrationFinishComponent,
   RegistrationStartComponent,
   RegistrationStartSecondaryComponent,
@@ -333,28 +331,8 @@ const routes: Routes = [
         } satisfies RouteDataProperties & AnonLayoutWrapperData,
         children: [{ path: "", component: LoginViaAuthRequestComponent }],
       },
-      {
-        path: AuthRoute.PasswordHint,
-        canActivate: [unauthGuardFn()],
-        data: {
-          pageTitle: {
-            key: "requestPasswordHint",
-          },
-          pageSubtitle: {
-            key: "enterYourAccountEmailAddressAndYourPasswordHintWillBeSentToYou",
-          },
-          pageIcon: UserLockIcon,
-          state: "hint",
-        },
-        children: [
-          { path: "", component: PasswordHintComponent },
-          {
-            path: "",
-            component: EnvironmentSelectorComponent,
-            outlet: "environment-selector",
-          },
-        ],
-      },
+      // Keykeeper: no hint (DESIGN.md, "No master password hint (D64)"): its address goes to sign-in.
+      { path: AuthRoute.PasswordHint, pathMatch: "full", redirectTo: `/${AuthRoute.Login}` },
       {
         path: AuthRoute.LoginInitiated,
         canActivate: [tdeDecryptionRequiredGuard()],

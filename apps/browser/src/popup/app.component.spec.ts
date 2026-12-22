@@ -4,6 +4,7 @@ import { Router } from "@angular/router";
 import { mock, MockProxy } from "jest-mock-extended";
 import { EMPTY, of } from "rxjs";
 
+import { KeykeeperMasterPasswordLeakedNoticeService } from "@bitwarden/angular/auth/keykeeper/master-password-leaked/master-password-leaked-notice.service";
 import { KeykeeperNewDeviceApprovalsService } from "@bitwarden/angular/auth/keykeeper/new-device-approval/new-device-approvals.service";
 import { DeviceTrustToastService } from "@bitwarden/angular/auth/services/device-trust-toast.service.abstraction";
 import { DocumentLangSetter } from "@bitwarden/angular/platform/i18n";
@@ -89,6 +90,11 @@ describe("AppComponent (browser popup)", () => {
         {
           provide: KeykeeperNewDeviceApprovalsService,
           useValue: mock<KeykeeperNewDeviceApprovalsService>(),
+        },
+        // Keykeeper: the leaked master password notice (not under test here).
+        {
+          provide: KeykeeperMasterPasswordLeakedNoticeService,
+          useValue: mock<KeykeeperMasterPasswordLeakedNoticeService>(),
         },
         { provide: SdkService, useValue: sdkService },
       ],

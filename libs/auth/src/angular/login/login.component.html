@@ -108,7 +108,7 @@
 
   <div [ngClass]="{ 'tw-hidden': loginUiState !== LoginUiState.MASTER_PASSWORD_ENTRY }">
     <!-- Master Password input -->
-    <bit-form-field class="!tw-mb-1">
+    <bit-form-field>
       <bit-label>{{ "masterPass" | i18n }}</bit-label>
       <input
         id="masterPassword"
@@ -122,10 +122,7 @@
       <button type="button" bitIconButton bitSuffix bitPasswordInputToggle></button>
     </bit-form-field>
 
-    <!-- Link to Password Hint page - doesn't use bit-hint so that it doesn't get hidden on input validation errors -->
-    <a bitLink routerLink="/hint" (click)="goToHint()" class="tw-inline-block tw-mb-4">
-      {{ "hint" | i18n }}
-    </a>
+    <!-- Keykeeper: no link to a hint (DESIGN.md, "No master password hint (D64)"). -->
 
     <div class="tw-grid tw-gap-3">
       <!-- Submit button to Login with Master Password -->

@@ -8,13 +8,23 @@ import { BehaviorSubject, of } from "rxjs";
 
 import { RegistrationFinishService } from "@bitwarden/auth/angular";
 import { LoginStrategyServiceAbstraction } from "@bitwarden/auth/common";
+import { AuditService } from "@bitwarden/common/abstractions/audit.service";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { OrganizationBillingServiceAbstraction } from "@bitwarden/common/billing/abstractions/organization-billing.service";
 import { InitiationPath, ProductTierType, ProductType } from "@bitwarden/common/billing/enums";
+import {
+  KEYKEEPER_MASTER_PASSWORD_NEW_ACCOUNTS,
+  KeykeeperMasterPasswordRecheck,
+} from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
+import {
+  Environment,
+  EnvironmentService,
+} from "@bitwarden/common/platform/abstractions/environment.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { ValidationService } from "@bitwarden/common/platform/abstractions/validation.service";
+import { FakeAccountService, FakeStateProvider, mockAccountInfoWith } from "@bitwarden/common/spec";
 import { ToastService } from "@bitwarden/components";
 import { UserId } from "@bitwarden/user-core";
 
@@ -180,6 +190,55 @@ describe("CompleteTrialInitiationComponent", () => {
         undefined,
         "sales-assisted-token-123",
       );
+    });
+  });
+
+  describe("Keykeeper: a new account's mark this device can't write", () => {
+    it("never stops the sign-in or the trial's next step, and that account's sign-in asks", async () => {
+      const registrationFinishService = TestBed.inject(
+        RegistrationFinishService,
+      ) as MockProxy<RegistrationFinishService>;
+      registrationFinishService.finishRegistration.mockResolvedValue("made");
+      const login = TestBed.inject(
+        LoginStrategyServiceAbstraction,
+      ) as MockProxy<LoginStrategyServiceAbstraction>;
+      const audit = mock<AuditService>();
+      audit.passwordLeaked.mockResolvedValue(0);
+      const user = "ana-user-id" as UserId;
+      const accounts = new FakeAccountService({
+        [user]: mockAccountInfoWith({ email: "ana@example.test" }),
+      });
+      const states = new FakeStateProvider(accounts);
+      const recheck = new KeykeeperMasterPasswordRecheck(states, audit, accounts, {
+        environment$: of({ getApiUrl: () => "https://vault.example.test/api" } as Environment),
+      } as unknown as EnvironmentService);
+      let diskFull = true;
+      const list = states.global.getFake(KEYKEEPER_MASTER_PASSWORD_NEW_ACCOUNTS);
+      const write = list.update.bind(list);
+      jest
+        .spyOn(list, "update")
+        .mockImplementation((...args) =>
+          diskFull ? Promise.reject(new Error("quota exceeded")) : write(...args),
+        );
+      (component as any).keykeeperRecheck = recheck;
+      component.email = "ana@example.test";
+      component.useTrialStepper = true;
+      const next = jest.fn();
+      component.verticalStepper = { next } as any;
+
+      await component.handlePasswordSubmit({
+        newPassword: "seven owls hum softly at dawn",
+        keykeeperBreachUnchecked: true,
+      } as any);
+
+      expect(registrationFinishService.finishRegistration).toHaveBeenCalledTimes(1);
+      expect(login.logIn).toHaveBeenCalledTimes(1);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(component.submitting).toBe(false);
+      // Its next unlock with the master password, once the disk is back.
+      diskFull = false;
+      expect(await recheck.recheck(user, "seven owls hum softly at dawn")).toBe("clean");
+      expect(audit.passwordLeaked).toHaveBeenCalledTimes(1);
     });
   });
 

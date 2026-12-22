@@ -10,6 +10,13 @@ export interface PasswordInputResult {
   salt?: MasterPasswordSalt;
   newPasswordHint?: string;
   rotateUserKey?: boolean;
+  /**
+   * Keykeeper: the new password couldn't be checked against known breaches (the
+   * service couldn't be reached), so it was taken and is asked about again at
+   * this device's next unlock (KeykeeperMasterPasswordRecheck). A flow that
+   * signs in to a new account marks it once it has the account's id.
+   */
+  keykeeperBreachUnchecked?: boolean;
 
   // ============================================================
   // PM-42990 — ROLLBACK NOTE

@@ -54,6 +54,17 @@ describe("keykeeperPlanFrom", () => {
     });
   });
 
+  it("reads a payment for Families under way only where the server says true", () => {
+    expect(keykeeperPlanFrom({ ...fromServer, familiesPending: true })).toMatchObject({
+      familiesPending: true,
+    });
+    for (const value of [false, "true", 1, null, undefined]) {
+      const plan = keykeeperPlanFrom({ ...fromServer, familiesPending: value });
+      expect(plan.enforced && plan.familiesPending).toBeFalsy();
+      expect("familiesPending" in plan).toBe(false);
+    }
+  });
+
   it("reads the end date and the button where the server says", () => {
     const plan = keykeeperPlanFrom({
       ...fromServer,

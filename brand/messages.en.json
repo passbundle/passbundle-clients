@@ -1887,6 +1887,18 @@
       }
     }
   },
+  "keykeeperPlanGivesPeopleHeld": {
+    "message": "Up to $PEOPLE$ people until the payment for Families is settled, so nobody past that can be added yet",
+    "placeholders": {
+      "people": {
+        "content": "$1",
+        "example": "6"
+      }
+    }
+  },
+  "keykeeperPlanFamiliesPending": {
+    "message": "A payment for Families is under way. This page changes once it's confirmed."
+  },
   "keykeeperPlanGivesAnyNumber": {
     "message": "Any number of people"
   },
@@ -1962,6 +1974,9 @@
   },
   "keykeeperPlanPay": {
     "message": "Set up payment"
+  },
+  "keykeeperPlanPayUnderWay": {
+    "message": "Open the payment page"
   },
   "keykeeperPlanManage": {
     "message": "Manage payment"

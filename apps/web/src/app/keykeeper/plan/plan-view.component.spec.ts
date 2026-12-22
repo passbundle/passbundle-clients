@@ -8,6 +8,7 @@ import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spe
 import { PlanWhose } from "@bitwarden/common/billing/keykeeper/plan-words";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
+import { SyncService } from "@bitwarden/common/platform/sync";
 import { ToastService } from "@bitwarden/components";
 
 import { KeykeeperPlanViewComponent } from "./plan-view.component";
@@ -43,17 +44,21 @@ describe("KeykeeperPlanViewComponent", () => {
   let api: MockProxy<ApiService>;
   let platformUtils: MockProxy<PlatformUtilsService>;
   let toastService: MockProxy<ToastService>;
+  let syncService: MockProxy<SyncService>;
 
   async function render(p: KeykeeperPlanEnforced, whose: PlanWhose = acme) {
     api = mock<ApiService>();
     platformUtils = mock<PlatformUtilsService>();
     toastService = mock<ToastService>();
+    syncService = mock<SyncService>();
+    syncService.fullSync.mockResolvedValue(true);
     await TestBed.configureTestingModule({
       imports: [KeykeeperPlanViewComponent],
       providers: [
         { provide: ApiService, useValue: api },
         { provide: PlatformUtilsService, useValue: platformUtils },
         { provide: ToastService, useValue: toastService },
+        { provide: SyncService, useValue: syncService },
         {
           provide: I18nService,
           useValue: {
@@ -116,6 +121,53 @@ describe("KeykeeperPlanViewComponent", () => {
       true,
     );
     expect(platformUtils.launchUri).toHaveBeenCalledWith("https://pay.example.test/session/1");
+  });
+
+  it("while a payment for Families is under way: says so, says why a seventh can't be added yet, and its button opens that payment's page again", async () => {
+    await render(
+      plan({
+        state: "trial",
+        freeUntil: DEC_15,
+        freeWhy: "trial",
+        canPay: true,
+        familiesPending: true,
+      }),
+    );
+    api.send.mockResolvedValue({ url: "https://pay.example.test/session/1" });
+
+    expect(text("keykeeper-plan-status")).toEqual([
+      "Trial until December 15, 2026",
+      "A payment for Families is under way. This page changes once it's confirmed.",
+    ]);
+    expect(fixture.nativeElement.textContent).toContain(
+      "Up to 6 people until the payment for Families is settled, so nobody past that can be added yet",
+    );
+    expect(fixture.nativeElement.textContent).not.toContain("Any number of people");
+    expect(button().nativeElement.textContent.trim()).toBe("Open the payment page");
+    button().nativeElement.click();
+    await fixture.whenStable();
+
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/plan/pay",
+      { organization: "org-1", plan: "families" },
+      true,
+      true,
+    );
+    expect(platformUtils.launchUri).toHaveBeenCalledWith("https://pay.example.test/session/1");
+    // The page asks for the plan as it is now.
+    expect(syncService.fullSync).toHaveBeenCalledWith(true);
+  });
+
+  it("syncs after opening a page to pay, never after one that couldn't be opened", async () => {
+    await render(plan({ plan: "families", state: "ended", people: 6, canPay: true }));
+    api.send.mockRejectedValue(
+      new Error("The payment provider can't be reached right now. Try again in a few minutes."),
+    );
+    button().nativeElement.click();
+    await fixture.whenStable();
+    expect(platformUtils.launchUri).not.toHaveBeenCalled();
+    expect(syncService.fullSync).not.toHaveBeenCalled();
   });
 
   it("adds a card for a Business organization billed by the day", async () => {
@@ -217,6 +269,7 @@ describe("KeykeeperPlanViewComponent", () => {
           { provide: ApiService, useValue: api },
           { provide: PlatformUtilsService, useValue: platformUtils },
           { provide: ToastService, useValue: toastService },
+          { provide: SyncService, useValue: mock<SyncService>() },
           {
             provide: I18nService,
             useValue: {

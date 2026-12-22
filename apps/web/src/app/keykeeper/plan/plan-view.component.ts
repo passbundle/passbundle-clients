@@ -25,6 +25,7 @@ import {
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
+import { SyncService } from "@bitwarden/common/platform/sync";
 import { ToastService } from "@bitwarden/components";
 
 import { SharedModule } from "../../shared";
@@ -162,6 +163,7 @@ export class KeykeeperPlanViewComponent {
   private readonly apiService = inject(ApiService);
   private readonly platformUtils = inject(PlatformUtilsService);
   private readonly toastService = inject(ToastService);
+  private readonly syncService = inject(SyncService);
 
   readonly plan = input.required<KeykeeperPlanEnforced>();
   readonly whose = input.required<PlanWhose>();
@@ -222,6 +224,15 @@ export class KeykeeperPlanViewComponent {
       this.platformUtils.launchUri(address);
     } catch (e) {
       this.toastService.showToast({ variant: "error", message: plainErrorMessage(e) });
+      return;
+    }
+    // Keykeeper: a page to pay can change what the plan says (a payment for
+    // Families under way holds the organization to six), so the page shows
+    // the plan as it is now.
+    if (action === "pay") {
+      void this.syncService.fullSync(true).catch((): void => {
+        // The page refreshes at the next sync.
+      });
     }
   };
 }

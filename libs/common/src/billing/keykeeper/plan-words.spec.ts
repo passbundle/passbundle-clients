@@ -382,6 +382,73 @@ describe("the Plan page's button", () => {
   });
 });
 
+describe("the Plan page while a payment for Families is under way", () => {
+  const PENDING = "A payment for Families is under way. This page changes once it's confirmed.";
+  const HELD =
+    "Up to 6 people until the payment for Families is settled, so nobody past that can be added yet";
+
+  it("a Business trial: says so, holds it to six with why, and its button opens the payment page for Families", () => {
+    const pending = plan({
+      state: "trial",
+      freeUntil: DEC_15,
+      freeWhy: "trial",
+      canPay: true,
+      familiesPending: true,
+    });
+    const w = words(pending, acme);
+    expect(w.status).toEqual(["Trial until December 15, 2026", PENDING]);
+    expect(w.gives).toContain(HELD);
+    expect(w.gives).not.toContain("Any number of people");
+    expect(w.action).toEqual({ action: "pay", label: "Open the payment page" });
+    expect(planToPayFor(pending)).toBe("families");
+  });
+
+  it("a family on Families' trial: says so, and its button opens the same page", () => {
+    const pending = plan({
+      plan: "families",
+      state: "trial",
+      freeUntil: DEC_15,
+      freeWhy: "trial",
+      people: 6,
+      canPay: true,
+      familiesPending: true,
+    });
+    const w = words(pending, acme);
+    expect(w.status).toEqual(["Trial until December 15, 2026", PENDING]);
+    expect(w.gives).toContain(HELD);
+    expect(w.action?.label).toBe("Open the payment page");
+  });
+
+  it("once it's settled: as before, with no line about it", () => {
+    const settled = plan({
+      plan: "families",
+      state: "active",
+      until: DEC_15,
+      renews: true,
+      people: 6,
+      canPay: true,
+    });
+    const w = words(settled, acme);
+    expect(w.status).toEqual(["Renews on December 15, 2026"]);
+    expect(w.gives).toContain("Up to 6 people");
+    expect(w.action).toEqual({ action: "manage", label: "Manage payment" });
+  });
+
+  it("to someone who can't pay: says so, with no button", () => {
+    const w = words(
+      plan({ state: "trial", freeUntil: DEC_15, freeWhy: "trial", familiesPending: true }),
+      acme,
+    );
+    expect(w.status).toContain(PENDING);
+    expect(w.action).toBeNull();
+  });
+
+  it("is only an organization's", () => {
+    const pending = plan({ plan: "premium", familiesPending: true, storageGb: 5 });
+    expect(words(pending, person).status).not.toContain(PENDING);
+  });
+});
+
 describe("dateInWords", () => {
   it("says a date in words in the locale and time zone given", () => {
     expect(dateInWords("en-US", "UTC")(DEC_15)).toBe("December 15, 2026");

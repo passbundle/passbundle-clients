@@ -47,6 +47,21 @@ export async function poolPlan(apiService: ApiService, mspId: string): Promise<K
   return keykeeperPlanFrom(answer);
 }
 
+/** An organization's plan as the server has it now, for whoever manages it. */
+export async function organizationPlan(
+  apiService: ApiService,
+  orgId: string,
+): Promise<KeykeeperPlan> {
+  const answer = await apiService.send(
+    "GET",
+    `/keykeeper/plan?organization=${encodeURIComponent(orgId)}`,
+    null,
+    true,
+    true,
+  );
+  return keykeeperPlanFrom(answer);
+}
+
 /**
  * The provider's page to pay or put a card on file for this plan, or to
  * manage it. Only an https address is opened.

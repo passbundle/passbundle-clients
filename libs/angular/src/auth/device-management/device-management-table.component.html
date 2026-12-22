@@ -12,6 +12,11 @@
     >
       {{ column.title }}
     </th>
+    @if (showSignOut) {
+      <th bitCell class="tw-w-1/6" scope="col" role="columnheader">
+        <span class="tw-sr-only">{{ "keykeeperSignOutDevice" | i18n }}</span>
+      </th>
+    }
   </ng-container>
 
   <!-- Table Rows -->
@@ -57,5 +62,26 @@
 
     <!-- Column: First Login -->
     <td bitCell>{{ device.firstLogin | date: "medium" }}</td>
+
+    <!-- Keykeeper: Column: Sign out, for each device signed in now -->
+    @if (showSignOut) {
+      <td bitCell data-testid="keykeeper-device-sign-out">
+        @if (device.canSignOut) {
+          @if (device.isCurrentDevice) {
+            <span class="tw-text-sm tw-text-muted">{{ "keykeeperSignOutUseLogOut" | i18n }}</span>
+          } @else {
+            <button
+              type="button"
+              bitButton
+              buttonType="secondary"
+              size="small"
+              (click)="onSignOut.emit(device)"
+            >
+              {{ "keykeeperSignOutDevice" | i18n }}
+            </button>
+          }
+        }
+      </td>
+    }
   </ng-template>
 </bit-table-scroll>

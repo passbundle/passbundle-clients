@@ -1,6 +1,13 @@
+// bit-dialog uses IntersectionObserver, which isn't available in jsdom.
+global.IntersectionObserver = jest.fn().mockImplementation(() => ({
+  observe: jest.fn(),
+  unobserve: jest.fn(),
+  disconnect: jest.fn(),
+})) as any;
+
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { mock, MockProxy } from "jest-mock-extended";
-import { of } from "rxjs";
+import { Observable, of, Subject } from "rxjs";
 
 import { CollectionAdminService } from "@bitwarden/admin-console/common";
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
@@ -11,6 +18,11 @@ import { ProductTierType } from "@bitwarden/common/billing/enums";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { DIALOG_DATA, DialogRef, ToastService } from "@bitwarden/components";
+import { Vfo1TerminologyService } from "@bitwarden/vault";
+import {
+  FamilyLinkView,
+  KeykeeperFamilyLinkService,
+} from "@bitwarden/web-vault/app/keykeeper/family/family-link.service";
 
 import { GroupApiService } from "../../../core";
 import { MemberActionsService } from "../../services";
@@ -29,7 +41,35 @@ interface Harness {
   memberActionsService: MockProxy<MemberActionsService>;
 }
 
-async function createComponent(): Promise<Harness> {
+/** A shared folder the person inviting may give access to. */
+function folder(id: string, name: string) {
+  return { id, name, canEditUserAccess: () => true };
+}
+
+/** The family's link as the server answers its owners and admins. */
+function familyLink(collectionId: string | null): FamilyLinkView {
+  return {
+    on: false,
+    live: false,
+    automatic: false,
+    expiresAt: null,
+    madeAt: null,
+    madeBy: null,
+    collectionId,
+    sealed: null,
+    joins: [],
+  };
+}
+
+async function createComponent(
+  options: {
+    // The server's answer to the family link question: null for an organization that isn't a family.
+    familyLink?: FamilyLinkView | null;
+    folders?: ReturnType<typeof folder>[];
+    /** The shared folders as they load, when they come after the dialog opens. */
+    folders$?: Observable<ReturnType<typeof folder>[]>;
+  } = {},
+): Promise<Harness> {
   const organization = Object.assign(new Organization(), {
     id: ORG_ID,
     seats: 100,
@@ -45,7 +85,12 @@ async function createComponent(): Promise<Harness> {
   accountService.activeAccount$ = of({ id: USER_ID } as any);
 
   const collectionAdminService = mock<CollectionAdminService>();
-  collectionAdminService.collectionAdminViews$.mockReturnValue(of([]));
+  collectionAdminService.collectionAdminViews$.mockReturnValue(
+    (options.folders$ ?? of(options.folders ?? [])) as any,
+  );
+
+  const familyLinks = mock<KeykeeperFamilyLinkService>();
+  familyLinks.get.mockResolvedValue(options.familyLink ?? null);
 
   const i18nService = mock<I18nService>();
   i18nService.t.mockImplementation((key) => key);
@@ -72,6 +117,11 @@ async function createComponent(): Promise<Harness> {
       { provide: OrganizationService, useValue: organizationService },
       { provide: ToastService, useValue: mock<ToastService>() },
       { provide: MemberActionsService, useValue: memberActionsService },
+      { provide: KeykeeperFamilyLinkService, useValue: familyLinks },
+      {
+        provide: Vfo1TerminologyService,
+        useValue: { enabled: () => true, iconClass: (icon: string) => icon },
+      },
     ],
   }).compileComponents();
 
@@ -163,6 +213,129 @@ describe("InviteMembersDialogComponent", () => {
       await component.submit();
 
       expect(memberActionsService.invite).not.toHaveBeenCalled();
+    });
+  });
+
+  // Keykeeper: someone invited to a family by email gets the family's shared
+  // folder, Can edit, as someone who joins with its invite link does
+  // (DESIGN.md, "A family's invite link"). A business's dialog is upstream's.
+  describe("a family's shared folder", () => {
+    function sentFolders(memberActionsService: MockProxy<MemberActionsService>) {
+      return memberActionsService.invite.mock.calls[0][1].collections.map((c: any) => ({
+        id: c.id,
+        readOnly: c.readOnly,
+        hidePasswords: c.hidePasswords,
+        manage: c.manage,
+      }));
+    }
+
+    it("gives the family's folder, Can edit, when nothing else is chosen", async () => {
+      const { component, memberActionsService } = await createComponent({
+        familyLink: familyLink(null),
+        folders: [folder("col-1", "Default shared folder")],
+      });
+
+      setEmails(component, "maria@rivera-home.test");
+      await component.submit();
+
+      expect(sentFolders(memberActionsService)).toEqual([
+        { id: "col-1", readOnly: false, hidePasswords: false, manage: false },
+      ]);
+    });
+
+    it("gives the folder the family's link names, or else its first by name", async () => {
+      const named = await createComponent({
+        familyLink: familyLink("col-2"),
+        folders: [folder("col-1", "Alpha"), folder("col-2", "Rivera Family")],
+      });
+      setEmails(named.component, "maria@rivera-home.test");
+      await named.component.submit();
+      expect(sentFolders(named.memberActionsService).map((f: any) => f.id)).toEqual(["col-2"]);
+
+      TestBed.resetTestingModule();
+      const first = await createComponent({
+        familyLink: familyLink("gone"),
+        folders: [folder("col-2", "Zoo"), folder("col-1", "Alpha")],
+      });
+      setEmails(first.component, "maria@rivera-home.test");
+      await first.component.submit();
+      expect(sentFolders(first.memberActionsService).map((f: any) => f.id)).toEqual(["col-1"]);
+    });
+
+    it("shows the folder outside More settings, with nothing left there to open", async () => {
+      const { fixture } = await createComponent({
+        familyLink: familyLink(null),
+        folders: [folder("col-1", "Default shared folder")],
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const element: HTMLElement = fixture.nativeElement;
+      expect(element.querySelectorAll("bit-access-selector")).toHaveLength(1);
+      expect(element.querySelector("bit-disclosure")).toBeNull();
+      expect(element.textContent).not.toContain("moreSettings");
+    });
+
+    // The dialog opens before the family's folders load, as it does in the
+    // web vault: the folder chosen once they load stays chosen in the dialog.
+    it("keeps the folder chosen when the folders load after the dialog opens", async () => {
+      const folders = new Subject<ReturnType<typeof folder>[]>();
+      const { fixture, component, memberActionsService } = await createComponent({
+        familyLink: familyLink(null),
+        folders$: folders,
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      folders.next([folder("col-1", "Default shared folder")]);
+      await (component as any).familyFolderChosen;
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).toContain("Default shared folder");
+      setEmails(component, "maria@rivera-home.test");
+      await component.submit();
+
+      expect(sentFolders(memberActionsService)).toEqual([
+        { id: "col-1", readOnly: false, hidePasswords: false, manage: false },
+      ]);
+    });
+
+    it("leaves the folder out when the inviter takes it out", async () => {
+      const { component, memberActionsService } = await createComponent({
+        familyLink: familyLink(null),
+        folders: [folder("col-1", "Default shared folder")],
+      });
+      await (component as any).familyFolderChosen;
+      const access = (component as any).formGroup.controls.access;
+      access.setValue([]);
+      access.markAsDirty();
+
+      setEmails(component, "maria@rivera-home.test");
+      await component.submit();
+
+      expect(sentFolders(memberActionsService)).toEqual([]);
+    });
+
+    it("keeps a business's dialog as it was: no folder chosen, and the folders under More settings", async () => {
+      const { fixture, component, memberActionsService } = await createComponent({
+        familyLink: null,
+        folders: [folder("col-1", "Everyone")],
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const element: HTMLElement = fixture.nativeElement;
+      expect(element.querySelector("bit-disclosure bit-access-selector")).not.toBeNull();
+      expect(element.textContent).toContain("moreSettings");
+
+      setEmails(component, "dana@lakeside.test");
+      await component.submit();
+
+      expect(sentFolders(memberActionsService)).toEqual([]);
     });
   });
 });

@@ -20,6 +20,7 @@ import {
   InlineMenuPasswordGenerator,
 } from "../../../../content/components/inline-menu";
 import { InlineMenuFillType } from "../../../../enums/autofill-overlay.enum";
+import { codePeriod, onlyCodesChanged, shownCode } from "../../../../keykeeper/inline-menu-codes";
 import { buildKeykeeperTile } from "../../../../keykeeper/inline-menu-tile";
 import { buildSvgDomElement, specialCharacterToKeyMap, throttle } from "../../../../utils";
 import { EventSecurity } from "../../../../utils/event-security";
@@ -55,6 +56,8 @@ export class AutofillInlineMenuList extends AutofillInlineMenuPageElement {
   private resizeObserver: ResizeObserver;
   private eventHandlersMemo: { [key: string]: EventListener } = {};
   private ciphers: InlineMenuCipherData[] = [];
+  /** Keykeeper: the one-time code countdowns of the rows drawn, stopped when they're drawn again. */
+  private keykeeperCountdowns: ReturnType<typeof setInterval>[] = [];
   /** Non-null asserted. Set in buildInlineMenuList before any read. */
   private ciphersList!: HTMLUListElement;
   private cipherListScrollIsDebounced = false;
@@ -665,6 +668,11 @@ export class AutofillInlineMenuList extends AutofillInlineMenuPageElement {
       return;
     }
 
+    // Keykeeper: only the one-time codes changed (keykeeper/inline-menu-codes.ts).
+    if (this.keykeeperShowNewCodes(ciphers, showInlineMenuAccountCreation)) {
+      return;
+    }
+
     this.ciphers = this.getFilteredCiphersForTotpField(ciphers);
     this.currentCipherIndex = 0;
     this.showInlineMenuAccountCreation = showInlineMenuAccountCreation;
@@ -805,10 +813,63 @@ export class AutofillInlineMenuList extends AutofillInlineMenuPageElement {
   };
 
   /**
+   * Keykeeper: when the items sent again differ from the rows drawn only in
+   * their one-time codes, as when a code runs out, shows the new codes in
+   * those rows, so the button the keyboard is on, or the one being clicked,
+   * stays where it is (keykeeper/inline-menu-codes.ts). False when the list
+   * has to be drawn again.
+   */
+  private keykeeperShowNewCodes(
+    ciphers: InlineMenuCipherData[],
+    showInlineMenuAccountCreation: boolean,
+  ): boolean {
+    if (
+      this.useLitComponents ||
+      !this.ciphersList?.isConnected ||
+      showInlineMenuAccountCreation !== this.showInlineMenuAccountCreation
+    ) {
+      return false;
+    }
+    const sent = this.getFilteredCiphersForTotpField(ciphers);
+    if (!onlyCodesChanged(this.ciphers, sent)) {
+      return false;
+    }
+    const rows = Array.from(this.ciphersList.children).filter(
+      (row) =>
+        row.classList.contains("inline-menu-list-actions-item") &&
+        !row.classList.contains("keykeeper-suggestion-item"),
+    );
+    if (rows.length !== this.currentCipherIndex) {
+      return false;
+    }
+    const codes = rows.map((row) => row.querySelector<HTMLElement>('[data-testid="totp-code"]'));
+    // Every code shown, and only those, gets its new code.
+    if (
+      codes.some(
+        (code, i) => (code != null) !== !!(sent[i].login?.totpField && sent[i].login?.totp),
+      )
+    ) {
+      return false;
+    }
+    codes.forEach((code, i) => {
+      const totp = sent[i].login?.totp;
+      if (code != null && totp) {
+        code.textContent = shownCode(totp, !!sent[i].reprompt);
+      }
+    });
+    this.ciphers = sent;
+    return true;
+  }
+
+  /**
    * Clears and resets the inline menu list container.
    * Disconnect Lit first so ref cleanups run before the host
    */
   private resetInlineMenuContainer() {
+    // Keykeeper: the countdowns of the rows about to go, each of which would
+    // otherwise ask for the items again every time a code runs out.
+    this.keykeeperCountdowns.forEach((countdown) => clearInterval(countdown));
+    this.keykeeperCountdowns = [];
     if (this.inlineMenuListContainer) {
       if (this.litCipherListScrollElement) {
         this.litCipherListScrollElement.removeEventListener(
@@ -1708,6 +1769,8 @@ export class AutofillInlineMenuList extends AutofillInlineMenuPageElement {
       cipherIcon.appendChild(totpContainer);
 
       const intervalSeconds = cipher.login.totpCodeTimeInterval ?? 30;
+      // Keykeeper: the code's period when the row was drawn (see below).
+      let keykeeperPeriod = codePeriod(Date.now(), intervalSeconds);
 
       const updateCountdown = () => {
         const epoch = Math.round(Date.now() / 1000);
@@ -1727,13 +1790,20 @@ export class AutofillInlineMenuList extends AutofillInlineMenuPageElement {
 
         innerCircleElement.style.strokeDashoffset = `${((intervalSeconds - totpSeconds) / intervalSeconds) * (2 * Math.PI * 12.5)}`;
 
-        if (mod === 0) {
+        // Keykeeper: asks for the next code once its period has begun. Upstream
+        // asked when the second, rounded, was the last one's: up to half a
+        // second early, so it got back the code that was running out (and drew
+        // the list again, and asked again) (keykeeper/inline-menu-codes.ts).
+        const period = codePeriod(Date.now(), intervalSeconds);
+        if (period !== keykeeperPeriod) {
+          keykeeperPeriod = period;
           this.postMessageToParent({ command: "refreshOverlayCiphers" });
         }
       };
 
       updateCountdown();
-      setInterval(updateCountdown, 1000);
+      // Keykeeper: kept, to stop when the row goes (resetInlineMenuContainer).
+      this.keykeeperCountdowns.push(setInterval(updateCountdown, 1000));
 
       return cipherIcon;
     }

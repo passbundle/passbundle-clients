@@ -1,4 +1,4 @@
-import { Injectable } from "@angular/core";
+import { Injectable, Optional } from "@angular/core";
 import { firstValueFrom } from "rxjs";
 
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
@@ -7,9 +7,11 @@ import { EventCollectionService, EventType } from "@bitwarden/common/dirt/event-
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { uuidAsString } from "@bitwarden/common/platform/abstractions/sdk/sdk.service";
+import { StateProvider } from "@bitwarden/common/platform/state";
 import { TotpService } from "@bitwarden/common/vault/abstractions/totp.service";
 import { CipherRepromptType } from "@bitwarden/common/vault/enums";
 import { mayCopy } from "@bitwarden/common/vault/keykeeper/hidden-secrets";
+import { noteKeykeeperUse } from "@bitwarden/common/vault/keykeeper/last-used-state";
 import {
   CipherViewLike,
   CipherViewLikeUtils,
@@ -81,7 +83,14 @@ const CopyActions: Record<CopyAction, CopyActionInfo> = {
     protected: true,
     event: EventType.Cipher_ClientCopiedPassword,
   },
-  totp: { typeI18nKey: "verificationCode", protected: true },
+  // Keykeeper: a copied one-time code goes to an organization's event log as
+  // a copied hidden field, as the web vault's lists report it, so every way to
+  // copy one counts as a use there (DESIGN.md, "When a login was last used").
+  totp: {
+    typeI18nKey: "verificationCode",
+    protected: true,
+    event: EventType.Cipher_ClientCopiedHiddenField,
+  },
   cardNumber: { typeI18nKey: "number", protected: true },
   securityCode: {
     typeI18nKey: "securityCode",
@@ -150,6 +159,9 @@ export class CopyCipherFieldService {
     private i18nService: I18nService,
     private billingAccountProfileStateService: BillingAccountProfileStateService,
     private accountService: AccountService,
+    // Keykeeper: for the account's last-used days (copying a code is a use).
+    // Optional, so anything made without it still copies.
+    @Optional() private keykeeperStateProvider?: StateProvider,
   ) {}
 
   /**
@@ -203,6 +215,14 @@ export class CopyCipherFieldService {
       message: this.i18nService.t("valueCopied", this.i18nService.t(action.typeI18nKey)),
       title: "",
     });
+
+    // Keykeeper: copying a login's one-time code is a use of the login
+    // (DESIGN.md, "When a login was last used"). Its password reports a copy
+    // event, which notes it (EventCollectionService).
+    if (actionType === "totp" && cipher.id) {
+      const account = await firstValueFrom(this.accountService.activeAccount$);
+      await noteKeykeeperUse(this.keykeeperStateProvider, account?.id, uuidAsString(cipher.id));
+    }
 
     if (action.event !== undefined) {
       await this.eventCollectionService.collect(

@@ -14,7 +14,7 @@ import {
   GENERATE_PASSWORD_ID,
   NOOP_COMMAND_SUFFIX,
 } from "@bitwarden/common/autofill/constants";
-import { EventCollectionService } from "@bitwarden/common/dirt/event-logs";
+import { EventCollectionService, EventType } from "@bitwarden/common/dirt/event-logs";
 import { IntraprocessMessageSender } from "@bitwarden/common/platform/messaging";
 import { FakeAccountService, mockAccountServiceWith } from "@bitwarden/common/spec";
 import { UserId } from "@bitwarden/common/types/guid";
@@ -317,6 +317,11 @@ describe("ContextMenuClickedHandler", () => {
         text: "123456",
         tab: { url: "https://test.com" },
       });
+      // Keykeeper: as the web vault's lists report a copied code.
+      expect(eventCollectionService.collect).toHaveBeenCalledWith(
+        EventType.Cipher_ClientCopiedHiddenField,
+        "1",
+      );
     });
 
     it("Keykeeper: copies neither the password nor a code of an item whose shared folders hide them", async () => {
@@ -334,6 +339,7 @@ describe("ContextMenuClickedHandler", () => {
 
       expect(copyToClipboard).not.toHaveBeenCalled();
       expect(totpService.getCode$).not.toHaveBeenCalled();
+      expect(eventCollectionService.collect).not.toHaveBeenCalled();
     });
 
     it("attempts to find a cipher when noop but unlocked", async () => {

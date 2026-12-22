@@ -51,6 +51,7 @@ import { CipherType } from "../enums/cipher-type";
 import { decryptedCacheIsCurrent } from "../keykeeper/decrypted-cache";
 import { withCardExpirations } from "../keykeeper/expiration";
 import { keepHiddenItemWebsites } from "../keykeeper/hidden-websites";
+import { noteKeykeeperUse } from "../keykeeper/last-used-state";
 import { CipherData } from "../models/data/cipher.data";
 import { LocalData } from "../models/data/local.data";
 import { Cipher } from "../models/domain/cipher";
@@ -853,6 +854,10 @@ export class CipherService implements CipherServiceAbstraction {
   }
 
   async updateLastLaunchedDate(id: string, userId: UserId): Promise<void> {
+    // Keykeeper: opening a login's website from it is a use of the login, for
+    // the account's last-used days (DESIGN.md, "When a login was last used").
+    await noteKeykeeperUse(this.stateProvider, userId, id).catch((): boolean => false);
+
     let ciphersLocalData = await firstValueFrom(this.localData$(userId));
 
     if (!ciphersLocalData) {

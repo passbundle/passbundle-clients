@@ -2,7 +2,7 @@ import { DebugElement } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { mock } from "jest-mock-extended";
-import { BehaviorSubject, NEVER } from "rxjs";
+import { BehaviorSubject, NEVER, of } from "rxjs";
 
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { BillingAccountProfileStateService } from "@bitwarden/common/billing/abstractions";
@@ -289,6 +289,26 @@ describe("LoginCredentialsViewComponent", () => {
       expect(find("[bitTotpCountdown]")).toHaveLength(1);
       expect(find('[data-testid="copy-totp"]')).toHaveLength(1);
       expect(find('[data-testid="keykeeper-totp-needs-premium"]')).toHaveLength(0);
+    });
+
+    it("reports a copied code as a copied hidden field, as the web vault's lists do", async () => {
+      const shared = { ...withKey(true), organizationId: "acme" } as CipherView;
+      show(shared, true);
+      // A plain observable: jest-mock-extended wraps one given to mock() in a
+      // proxy that RxJS can't subscribe to.
+      Object.assign(component, { keykeeperAccountService: { activeAccount$: of(mockAccount) } });
+      // No code yet: nothing was copied.
+      await component.keykeeperCodeCopied();
+      expect(collect).not.toHaveBeenCalled();
+
+      component.setTotpCopyCode({ totpCode: "123456", totpCodeFormatted: "123 456" });
+      await component.keykeeperCodeCopied();
+      expect(collect).toHaveBeenCalledWith(
+        EventType.Cipher_ClientCopiedHiddenField,
+        "cipher-id",
+        false,
+        "acme",
+      );
     });
   });
 });

@@ -3117,5 +3117,178 @@
   },
   "keykeeperConfirmOrgPasskeyAskAgain": {
     "message": "Confirm it's you to change when this organization's people are asked again before signing in with a passkey."
+  },
+  "keykeeperLastUsed": {
+    "message": "Last used"
+  },
+  "keykeeperLastUsedToday": {
+    "message": "Today"
+  },
+  "keykeeperLastUsedYesterday": {
+    "message": "Yesterday"
+  },
+  "keykeeperLastUsedDaysAgo": {
+    "message": "$DAYS$ days ago",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperLastUsedNotYet": {
+    "message": "Not used yet"
+  },
+  "keykeeperLastUsedByAnyone": {
+    "message": "Last used by anyone"
+  },
+  "keykeeperLastUsedByAnyoneBy": {
+    "message": "$WHEN$, by $NAME$",
+    "placeholders": {
+      "when": {
+        "content": "$1",
+        "example": "3 days ago"
+      },
+      "name": {
+        "content": "$2",
+        "example": "Ana Diaz"
+      }
+    }
+  },
+  "keykeeperLastUsedByAnyoneByFormer": {
+    "message": "$WHEN$, by someone no longer in the organization",
+    "placeholders": {
+      "when": {
+        "content": "$1",
+        "example": "March 2026"
+      }
+    }
+  },
+  "keykeeperLastUsedByAnyoneNotInLog": {
+    "message": "Not in the event log, which starts on $DATE$",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "March 3, 2026"
+      }
+    }
+  },
+  "keykeeperLastUsedByAnyoneEmptyLog": {
+    "message": "Not in the event log, which has nothing in it yet"
+  },
+  "keykeeperLastUsedByAnyoneNoLog": {
+    "message": "This organization has no event log"
+  },
+  "keykeeperNotUsedReport": {
+    "message": "Not used in the last 30, 90 or 180 days"
+  },
+  "keykeeperNotUsedReportDesc": {
+    "message": "Logins you haven't used in the time you pick. Using a login means filling it, signing in with its passkey, copying its password or code, or opening its website from it."
+  },
+  "keykeeperNotUsedReportOrgDesc": {
+    "message": "The organization's logins nobody has used in the time you pick, by its event log: nobody filled one, copied its password, or viewed it."
+  },
+  "keykeeperNotUsedNone": {
+    "message": "Every login has been used in that time."
+  },
+  "keykeeperNotUsedFoundDesc": {
+    "message": "Remove the ones that aren't needed anymore, or change their passwords."
+  },
+  "keykeeperNotUsedNotCounting": {
+    "message": "Nothing has been counted yet. Counting starts when this vault next syncs."
+  },
+  "keykeeperNotUsedLogEmpty": {
+    "message": "The event log has nothing in it yet."
+  },
+  "keykeeperNotUsedLogKeptDays": {
+    "message": "This server keeps the event log for $DAYS$ days.",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "30"
+      }
+    }
+  },
+  "keykeeperNotUsedNoLog": {
+    "message": "This organization has no event log."
+  },
+  "keykeeperNotUsedWhere": {
+    "message": "Where"
+  },
+  "keykeeperNotUsedPersonal": {
+    "message": "Personal"
+  },
+  "keykeeperNotUsedFolders": {
+    "message": "Shared folders"
+  },
+  "keykeeperNotUsedReach": {
+    "message": "Who can reach it"
+  },
+  "keykeeperNotUsedNoFolder": {
+    "message": "Not in a shared folder"
+  },
+  "keykeeperNotUsedOwnersOnly": {
+    "message": "Only owners and admins"
+  },
+  "keykeeperNotUsedGroup": {
+    "message": "$NAME$ (group)",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Finance"
+      }
+    }
+  },
+  "keykeeperNotUsedMore": {
+    "message": "$COUNT$ more",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "4"
+      }
+    }
+  },
+  "keykeeperNotUsedHeadingFull": {
+    "message": "Not used in the last $DAYS$ days",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "90"
+      }
+    }
+  },
+  "keykeeperNotUsedHeadingDays": {
+    "message": "Not used since $DATE$ ($DAYS$ days)",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 17, 2026"
+      },
+      "days": {
+        "content": "$2",
+        "example": "12"
+      }
+    }
+  },
+  "keykeeperNotUsedSettling": {
+    "message": "Counting started on $DATE$. This list fills in after a week.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 17"
+      }
+    }
+  },
+  "keykeeperNotUsedSpanLabel": {
+    "message": "Not used in the last"
+  },
+  "keykeeperNotUsedSpanDays": {
+    "message": "$DAYS$ days",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "90"
+      }
+    }
   }
 }

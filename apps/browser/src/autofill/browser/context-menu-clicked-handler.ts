@@ -23,11 +23,13 @@ import {
 } from "@bitwarden/common/autofill/constants";
 import { EventCollectionService, EventType } from "@bitwarden/common/dirt/event-logs";
 import { IntraprocessMessageSender } from "@bitwarden/common/platform/messaging";
+import { StateProvider } from "@bitwarden/common/platform/state";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { TotpService } from "@bitwarden/common/vault/abstractions/totp.service";
 import { CipherType } from "@bitwarden/common/vault/enums";
 import { CipherRepromptType } from "@bitwarden/common/vault/enums/cipher-reprompt-type";
 import { maySeeSecrets } from "@bitwarden/common/vault/keykeeper/hidden-secrets";
+import { noteKeykeeperUse } from "@bitwarden/common/vault/keykeeper/last-used-state";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 
 // FIXME (PM-22628): Popup imports are forbidden in background
@@ -126,6 +128,8 @@ export class ContextMenuClickedHandler {
     private triageService: AutofillTriageService,
     private webmapperDrafts: WebmapperDraftService,
     private intraprocessMessageSender: IntraprocessMessageSender,
+    // Keykeeper: for the account's last-used days (copying a code is a use).
+    private keykeeperStateProvider?: StateProvider,
   ) {}
 
   async run(info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab) {
@@ -335,6 +339,15 @@ export class ContextMenuClickedHandler {
             text: totpResponse.code,
             tab: tab,
           });
+          // Keykeeper: copying a login's code is a use of it (DESIGN.md, "When
+          // a login was last used"); its password's copy event notes that one.
+          // It goes to an organization's event log as a copied hidden field,
+          // as the web vault's lists report it.
+          await noteKeykeeperUse(this.keykeeperStateProvider, activeUserId, cipher.id);
+          void this.eventCollectionService.collect(
+            EventType.Cipher_ClientCopiedHiddenField,
+            cipher.id,
+          );
         }
 
         break;

@@ -11,6 +11,8 @@ import { getUserId } from "../../../auth/services/account.service";
 import { StateProvider } from "../../../platform/state";
 import { UserId } from "../../../types/guid";
 import { CipherService } from "../../../vault/abstractions/cipher.service";
+import { CipherType } from "../../../vault/enums";
+import { noteKeykeeperUse } from "../../../vault/keykeeper/last-used-state";
 import { CipherView } from "../../../vault/models/view/cipher.view";
 import { EventCollectionService as EventCollectionServiceAbstraction } from "../abstractions/event-collection.service";
 import { EventUploadService } from "../abstractions/event-upload.service";
@@ -45,6 +47,11 @@ export class EventCollectionService implements EventCollectionServiceAbstraction
   ): Promise<any> {
     const userId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
     const eventStore = this.stateProvider.getUser(userId, EVENT_COLLECTION);
+
+    // Keykeeper: each a use, as `collect` notes one.
+    for (const cipher of ciphers ?? []) {
+      await this.keykeeperNoteUse(userId, eventType, cipher?.id ?? null, cipher?.type);
+    }
 
     if (!(await this.shouldUpdate(userId, null, eventType, ciphers))) {
       return;
@@ -91,6 +98,10 @@ export class EventCollectionService implements EventCollectionServiceAbstraction
     const userId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
     const eventStore = this.stateProvider.getUser(userId, EVENT_COLLECTION);
 
+    // Keykeeper: a fill or a copied password is a use of the login, whoever's
+    // item it is (DESIGN.md, "When a login was last used").
+    await this.keykeeperNoteUse(userId, eventType, cipherId);
+
     if (!(await this.shouldUpdate(userId, organizationId, eventType, undefined, cipherId))) {
       return;
     }
@@ -109,6 +120,36 @@ export class EventCollectionService implements EventCollectionServiceAbstraction
 
     if (uploadImmediately) {
       await this.eventUploadService.uploadEvents();
+    }
+  }
+
+  /**
+   * Keykeeper: every way to fill a login or copy its password reports it
+   * here, so this is where those uses are noted, on this device only, for the
+   * account's last-used days (`noteKeykeeperUse`). A fill of a card or an
+   * identity isn't a login's use. Never stops the event itself. `type` is
+   * the item's, where the caller has it.
+   */
+  private async keykeeperNoteUse(
+    userId: UserId,
+    eventType: EventType,
+    cipherId: string | null,
+    type?: CipherType,
+  ) {
+    if (cipherId == null) {
+      return;
+    }
+    try {
+      if (eventType === EventType.Cipher_ClientCopiedPassword) {
+        await noteKeykeeperUse(this.stateProvider, userId, cipherId);
+      } else if (eventType === EventType.Cipher_ClientAutofilled) {
+        const itsType = type ?? (await this.cipherService.get(cipherId, userId))?.type;
+        if (itsType === CipherType.Login) {
+          await noteKeykeeperUse(this.stateProvider, userId, cipherId);
+        }
+      }
+    } catch {
+      // The use goes unnoted; the event is what matters here.
     }
   }
 

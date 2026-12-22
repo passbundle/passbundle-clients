@@ -44,10 +44,20 @@ export abstract class LockService {
   abstract registerOnLockAction(
     action: (userId: UserId, source: LockSource) => Promise<void>,
   ): void;
+  /**
+   * Keykeeper: registers an action to be run before a user is locked through
+   * this service, while their keys are still in memory (or before they're
+   * signed out where they can't lock). Each must finish quickly: the lock
+   * waits for it. Its failure never stops the lock.
+   *
+   * @param action Callback invoked before a lock with the user id.
+   */
+  abstract registerBeforeLockAction(action: (userId: UserId) => Promise<void>): void;
 }
 
 export class DefaultLockService implements LockService {
   private onLockActions: Array<(userId: UserId, source: LockSource) => Promise<void>> = [];
+  private beforeLockActions: Array<(userId: UserId) => Promise<void>> = [];
 
   constructor(
     private readonly accountService: AccountService,
@@ -67,6 +77,10 @@ export class DefaultLockService implements LockService {
 
   registerOnLockAction(action: (userId: UserId, source: LockSource) => Promise<void>): void {
     this.onLockActions.push(action);
+  }
+
+  registerBeforeLockAction(action: (userId: UserId) => Promise<void>): void {
+    this.beforeLockActions.push(action);
   }
 
   async lockAll(source: LockSource) {
@@ -124,6 +138,15 @@ export class DefaultLockService implements LockService {
       AuthenticationStatus.LoggedOut
     ) {
       return;
+    }
+
+    // Keykeeper: what must happen while the user's keys are still here.
+    for (const action of this.beforeLockActions) {
+      try {
+        await action(userId);
+      } catch (e) {
+        this.logService.warning(`[LockService] Before lock: ${String(e)}`);
+      }
     }
 
     // If user cannot lock, then logout instead

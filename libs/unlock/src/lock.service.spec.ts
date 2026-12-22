@@ -140,5 +140,74 @@ describe("DefaultLockService", () => {
       expect(logoutService.logout).not.toHaveBeenCalled();
       expect(stateEventRunnerService.handleEvent).toHaveBeenCalledWith("lock", userId);
     });
+
+    it("runs what must happen before the lock while the keys are still there, and locks even if it fails", async () => {
+      const locking = new DefaultLockService(
+        accountService,
+        biometricsService,
+        vaultTimeoutSettingsService,
+        logoutService,
+        messagingService,
+        folderService,
+        stateEventRunnerService,
+        cipherService,
+        authService,
+        systemService,
+        processReloadService,
+        logService,
+        keyService,
+      );
+      const order: string[] = [];
+      locking.registerBeforeLockAction(async (who) => {
+        order.push(`first ${who}`);
+        throw new Error("the server isn't there");
+      });
+      locking.registerBeforeLockAction(async (who) => {
+        order.push(`second ${who}`);
+      });
+      stateEventRunnerService.handleEvent.mockImplementation(async (event) => {
+        order.push(event);
+      });
+      authService.authStatusFor$.mockReturnValue(of(AuthenticationStatus.Locked));
+      vaultTimeoutSettingsService.canLock.mockResolvedValue(true);
+
+      await locking.lock(userId, LockSource.Manual);
+
+      expect(order).toEqual([`first ${userId}`, `second ${userId}`, "lock"]);
+      stateEventRunnerService.handleEvent.mockReset();
+    });
+
+    it("runs them before signing out someone who can't lock", async () => {
+      const locking = new DefaultLockService(
+        accountService,
+        biometricsService,
+        vaultTimeoutSettingsService,
+        logoutService,
+        messagingService,
+        folderService,
+        stateEventRunnerService,
+        cipherService,
+        authService,
+        systemService,
+        processReloadService,
+        logService,
+        keyService,
+      );
+      const order: string[] = [];
+      locking.registerBeforeLockAction(async () => {
+        order.push("before");
+      });
+      logoutService.logout.mockImplementation(async () => {
+        order.push("logout");
+        return undefined as unknown as Awaited<ReturnType<LogoutService["logout"]>>;
+      });
+      authService.authStatusFor$.mockReturnValue(of(AuthenticationStatus.Unlocked));
+      vaultTimeoutSettingsService.canLock.mockResolvedValue(false);
+
+      await locking.lock(userId, LockSource.Manual);
+
+      expect(order).toEqual(["before", "logout"]);
+      logoutService.logout.mockReset();
+    });
   });
 });

@@ -14,14 +14,17 @@ import {
   ViewChild,
 } from "@angular/core";
 import { toObservable } from "@angular/core/rxjs-interop";
-import { Observable, switchMap } from "rxjs";
+import { firstValueFrom, Observable, switchMap } from "rxjs";
 
 import { JslibModule } from "@bitwarden/angular/jslib.module";
+import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { BillingAccountProfileStateService } from "@bitwarden/common/billing/abstractions";
 import { EventCollectionService, EventType } from "@bitwarden/common/dirt/event-logs";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { StateProvider } from "@bitwarden/common/platform/state";
 import { UserId } from "@bitwarden/common/types/guid";
 import { maySeeSecrets } from "@bitwarden/common/vault/keykeeper/hidden-secrets";
+import { noteKeykeeperUse } from "@bitwarden/common/vault/keykeeper/last-used-state";
 import { showsTwoStepCode } from "@bitwarden/common/vault/keykeeper/two-step-codes";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import {
@@ -98,6 +101,9 @@ export class LoginCredentialsViewComponent implements OnChanges {
   totpCodeCopyObj: TotpCodeValues;
 
   private datePipe = inject(DatePipe);
+  // Keykeeper: for the account's last-used days.
+  private readonly keykeeperStateProvider = inject(StateProvider, { optional: true });
+  private readonly keykeeperAccountService = inject(AccountService, { optional: true });
 
   constructor(
     private billingAccountProfileStateService: BillingAccountProfileStateService,
@@ -153,6 +159,30 @@ export class LoginCredentialsViewComponent implements OnChanges {
   setTotpCopyCode(e: TotpCodeValues) {
     // Keykeeper: no codes for someone who can't see the item's passwords.
     this.totpCodeCopyObj = maySeeSecrets(this.cipher) ? e : undefined;
+  }
+
+  /**
+   * Keykeeper: copying the login's one-time code is a use of the login
+   * (DESIGN.md, "When a login was last used"), and goes to an organization's
+   * event log as a copied hidden field, as the web vault's lists report it.
+   * Copying its password reports an event, which notes it
+   * (EventCollectionService).
+   */
+  async keykeeperCodeCopied() {
+    if (!this.totpCodeCopyObj?.totpCode) {
+      return;
+    }
+    await this.eventCollectionService.collect(
+      EventType.Cipher_ClientCopiedHiddenField,
+      this.cipher.id,
+      false,
+      this.cipher.organizationId,
+    );
+    if (this.keykeeperAccountService == null) {
+      return;
+    }
+    const account = await firstValueFrom(this.keykeeperAccountService.activeAccount$);
+    await noteKeykeeperUse(this.keykeeperStateProvider, account?.id, this.cipher?.id);
   }
 
   async logCopyEvent() {

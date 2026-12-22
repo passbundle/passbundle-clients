@@ -47,6 +47,7 @@ import {
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 import { Vfo1I18nPipe } from "@bitwarden/vault";
+import { KeykeeperFamilyLinkService } from "@bitwarden/web-vault/app/keykeeper/family/family-link.service";
 import {
   customRoleForm,
   customRolePermissions,
@@ -60,6 +61,7 @@ import {
   AccessItemValue,
   AccessItemView,
   AccessSelectorModule,
+  CollectionPermission,
   convertToSelectionView,
   PermissionMode,
 } from "../../../shared/components/access-selector";
@@ -134,6 +136,7 @@ export class InviteMembersDialogComponent {
   private readonly organizationService = inject(OrganizationService);
   private readonly toastService = inject(ToastService);
   private readonly memberActionsService = inject(MemberActionsService);
+  private readonly familyLinks = inject(KeykeeperFamilyLinkService);
 
   private readonly byLinkTab = viewChild(ByLinkTabComponent);
 
@@ -252,7 +255,15 @@ export class InviteMembersDialogComponent {
         .map((c) => mapCollectionToAccessItemView(c, organization))
         .filter((item) => !item.readonly),
     ),
+    // Keykeeper: one list for the dialog, so the shared folders the selector
+    // shows are the ones a family's folder was chosen from, already there
+    // when it appears (chooseFamilyFolder). A list that loaded again for it
+    // would start empty, and the selector would drop the choice.
+    shareReplay({ refCount: true, bufferSize: 1 }),
   );
+  protected readonly collectionAccessItems = toSignal(this.collectionAccessItems$, {
+    initialValue: [] as AccessItemView[],
+  });
 
   private readonly formTypeValue = toSignal(this.formGroup.controls.type.valueChanges, {
     initialValue: this.formGroup.value.type ?? OrganizationUserType.User,
@@ -261,10 +272,48 @@ export class InviteMembersDialogComponent {
     () => this.formTypeValue() === OrganizationUserType.Custom,
   );
 
+  /**
+   * Keykeeper: a family's shared folder, the one its invite link gives (the
+   * folder the link names, or else its first by name, as the link's card
+   * picks), chosen with Can edit and shown outside "More settings", so someone
+   * invited by email gets what someone who joins with the link gets. Null for
+   * an organization that isn't a family, whose dialog stays as upstream's.
+   * See DESIGN.md, "A family's invite link".
+   */
+  protected readonly familyFolder = signal<AccessItemView | null>(null);
+  private readonly familyFolderChosen: Promise<void>;
+
   constructor() {
     this.organization$.pipe(takeUntilDestroyed()).subscribe((organization) => {
       this.setFormValidators(organization);
     });
+    this.familyFolderChosen = this.chooseFamilyFolder();
+  }
+
+  private async chooseFamilyFolder(): Promise<void> {
+    try {
+      // The server answers null for an organization that isn't a family.
+      const link = await this.familyLinks.get(this.params.organizationId);
+      if (link == null) {
+        return;
+      }
+      const folders = await firstValueFrom(this.collectionAccessItems$);
+      const folder =
+        folders.find((f) => f.id === link.collectionId) ??
+        [...folders].sort((a, b) => a.labelName.localeCompare(b.labelName))[0];
+      if (folder == null) {
+        return;
+      }
+      this.familyFolder.set(folder);
+      const access = this.formGroup.controls.access;
+      if (!access.dirty && (access.value ?? []).length === 0) {
+        access.setValue([
+          { id: folder.id, type: AccessItemType.Collection, permission: CollectionPermission.Edit },
+        ]);
+      }
+    } catch {
+      // Without the family's folder, the dialog is upstream's.
+    }
   }
 
   private setFormValidators(organization: Organization) {
@@ -345,6 +394,8 @@ export class InviteMembersDialogComponent {
     if (this.formGroup.invalid) {
       return;
     }
+    // Keykeeper: a family's folder is chosen before anything is sent.
+    await this.familyFolderChosen;
 
     const organization = await firstValueFrom(this.organization$);
 

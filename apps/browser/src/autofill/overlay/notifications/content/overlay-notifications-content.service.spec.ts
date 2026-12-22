@@ -183,7 +183,11 @@ describe("OverlayNotificationsContentService", () => {
       ).toBe("");
     });
 
-    it("sends an initialization message to the notification bar iframe", async () => {
+    // Keykeeper: the background tells the bar what to show over the bar's own port; this script
+    // sends the bar nothing, listens to no window message for it, and puts nothing about the
+    // page in the bar's address (keykeeper-bar-port.ts; DESIGN.md, "What a web page learns from
+    // the extension").
+    it("sends the bar nothing and puts nothing about the page in its address", async () => {
       const addEventListenerSpy = jest.spyOn(globalThis, "addEventListener");
 
       sendMockExtensionMessage({
@@ -194,13 +198,6 @@ describe("OverlayNotificationsContentService", () => {
         },
       });
       await flushPromises();
-      expect(addEventListenerSpy).toHaveBeenCalledWith("message", expect.any(Function));
-
-      globalThis.dispatchEvent(
-        new MessageEvent("message", {
-          data: { command: "someOtherMessage" },
-        }),
-      );
       globalThis.dispatchEvent(
         new MessageEvent("message", {
           data: { command: "initNotificationBar" },
@@ -209,17 +206,14 @@ describe("OverlayNotificationsContentService", () => {
       );
       await flushPromises();
 
-      expect(postMessageSpy).toHaveBeenCalledWith(
-        {
-          command: "initNotificationBar",
-          initData: expect.any(Object),
-          parentOrigin: expect.any(String),
-        },
-        overlayNotificationsContentService["extensionOrigin"],
+      expect(addEventListenerSpy).not.toHaveBeenCalledWith("message", expect.any(Function));
+      expect(postMessageSpy).not.toHaveBeenCalled();
+      expect(overlayNotificationsContentService["notificationBarIframeElement"]?.src).toBe(
+        "chrome-extension://id/notification/bar.html",
       );
     });
 
-    it("re-initializes an already open notification bar with fresh init data", async () => {
+    it("keeps an already open notification bar for fresh init data, which the background sends it", async () => {
       const openChangeNotificationBar = (cipherId: string) =>
         sendMockExtensionMessage({
           command: "openNotificationBar",
@@ -232,21 +226,13 @@ describe("OverlayNotificationsContentService", () => {
 
       openChangeNotificationBar("site-a-cipher");
       await flushPromises();
-
-      postMessageSpy.mockClear();
+      const iframe = overlayNotificationsContentService["notificationBarIframeElement"];
 
       openChangeNotificationBar("site-b-cipher");
       await flushPromises();
 
-      expect(postMessageSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          command: "initNotificationBar",
-          initData: expect.objectContaining({
-            params: expect.objectContaining({ cipherId: "site-b-cipher" }),
-          }),
-        }),
-        overlayNotificationsContentService["extensionOrigin"],
-      );
+      expect(overlayNotificationsContentService["notificationBarIframeElement"]).toBe(iframe);
+      expect(postMessageSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -351,16 +337,14 @@ describe("OverlayNotificationsContentService", () => {
       await flushPromises();
     });
 
-    it("sends a message to the notification bar iframe indicating that the save attempt completed", () => {
+    // Keykeeper: the background tells the bar how the save went (keykeeper-bar-port.ts).
+    it("passes nothing to the bar about the save", () => {
       sendMockExtensionMessage({
         command: "saveCipherAttemptCompleted",
         data: { error: undefined },
       });
 
-      expect(postMessageSpy).toHaveBeenCalledWith(
-        { command: "saveCipherAttemptCompleted", error: undefined },
-        overlayNotificationsContentService["extensionOrigin"],
-      );
+      expect(postMessageSpy).not.toHaveBeenCalled();
     });
   });
 

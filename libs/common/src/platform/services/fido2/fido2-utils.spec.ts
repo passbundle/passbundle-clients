@@ -32,6 +32,23 @@ describe("Fido2 Utils", () => {
       const out = Fido2Utils.bufferSourceToUint8Array(input);
       expect(out).toEqual(new Uint8Array([114]));
     });
+    // Keykeeper: as WebAuthn does; upstream turned these into no bytes at all.
+    it.each([
+      ["a string", "not-a-buffer"],
+      ["a number", 5],
+      ["an object", {}],
+      ["an array", [1, 2]],
+    ])("throws a TypeError for %s", (_name, value) => {
+      expect(() => Fido2Utils.bufferSourceToUint8Array(value as unknown as BufferSource)).toThrow(
+        TypeError,
+      );
+    });
+    it("throws a TypeError for an object that only says it's an ArrayBuffer", () => {
+      const fake = { [Symbol.toStringTag]: "ArrayBuffer", byteLength: 4 };
+      expect(() => Fido2Utils.bufferSourceToUint8Array(fake as unknown as BufferSource)).toThrow(
+        TypeError,
+      );
+    });
     it("should convert different TypedArrays", () => {
       const buffer = new Uint8Array(asciiHelloWorldArray).buffer;
       const input = new Uint16Array(buffer, 8, 1);

@@ -1,7 +1,7 @@
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 
 import { Message } from "./message";
-import { Channel, MessageWithMetadata, Messenger } from "./messenger";
+import { Channel, KEYKEEPER_CHANNEL_HANDSHAKE, MessageWithMetadata, Messenger } from "./messenger";
 
 describe("Messenger", () => {
   let messengerA: Messenger;
@@ -150,6 +150,135 @@ describe("Messenger", () => {
       listener(event);
 
       expect(handlerB.receive()).toHaveLength(0);
+    });
+  });
+
+  // Keykeeper: one window message at document_start hands the content script a private channel,
+  // and nothing else goes over the window, so the page never hears PassBundle's passkey messages
+  // (DESIGN.md, "What a web page learns from the extension").
+  describe("the private channel between the page script and the content script", () => {
+    const origin = "https://bitwarden.com";
+    type Listener = (event: any) => void;
+    const fakePort = () => {
+      const listeners: Listener[] = [];
+      return {
+        listeners,
+        addEventListener: jest.fn((_type: string, l: Listener) => listeners.push(l)),
+        removeEventListener: jest.fn(),
+        postMessage: jest.fn(),
+        start: jest.fn(),
+        close: jest.fn(),
+      };
+    };
+    const fakeWindow = () => {
+      const listeners: { listener: Listener; options: unknown }[] = [];
+      const win: any = {
+        location: { origin },
+        postMessage: jest.fn(),
+        addEventListener: jest.fn((_type: string, listener: Listener, options: unknown) =>
+          listeners.push({ listener, options }),
+        ),
+        removeEventListener: jest.fn(),
+      };
+      win.listeners = listeners;
+      return win;
+    };
+    const handshake = (win: any, port: unknown, overrides: Record<string, unknown> = {}) => {
+      const event = {
+        source: win,
+        origin,
+        data: { SENDER: "bitwarden-webauthn", type: KEYKEEPER_CHANNEL_HANDSHAKE },
+        ports: [port],
+        stopImmediatePropagation: jest.fn(),
+        ...overrides,
+      };
+      win.listeners.forEach(({ listener }: { listener: Listener }) => listener(event));
+      return event;
+    };
+
+    it("the page script hands the content script one end of a channel, in one window message", async () => {
+      const win = fakeWindow();
+      const pagePort = fakePort();
+      const otherPort = fakePort();
+      (window as any).MessageChannel = jest
+        .fn()
+        .mockReturnValueOnce({ port1: pagePort, port2: otherPort })
+        .mockImplementation(() => new MockMessageChannel());
+
+      const messenger = Messenger.forDOMCommunication(win, "page");
+      void messenger.request(createRequest());
+
+      expect(win.postMessage).toHaveBeenCalledTimes(1);
+      expect(win.postMessage).toHaveBeenCalledWith(
+        { SENDER: "bitwarden-webauthn", type: KEYKEEPER_CHANNEL_HANDSHAKE },
+        origin,
+        [otherPort],
+      );
+      expect(pagePort.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ SENDER: "bitwarden-webauthn" }),
+        [expect.anything()],
+      );
+      (window as any).MessageChannel = MockMessageChannel;
+    });
+
+    it("the content script listens first, takes the first channel, and keeps every handshake from the page", () => {
+      const win = fakeWindow();
+      const first = fakePort();
+      const second = fakePort();
+      const messenger = Messenger.forDOMCommunication(win, "content");
+      messenger.handler = jest.fn();
+
+      expect(win.addEventListener).toHaveBeenCalledWith("message", expect.any(Function), {
+        capture: true,
+      });
+      const one = handshake(win, first);
+      const two = handshake(win, second);
+
+      expect(one.stopImmediatePropagation).toHaveBeenCalled();
+      expect(two.stopImmediatePropagation).toHaveBeenCalled();
+      expect(first.addEventListener).toHaveBeenCalledWith("message", expect.any(Function));
+      expect(first.start).toHaveBeenCalled();
+      expect(second.addEventListener).not.toHaveBeenCalled();
+      expect(win.postMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["another window", (win: any) => ({ source: {} })],
+      ["another origin", () => ({ origin: "https://elsewhere.test" })],
+      ["another kind of message", () => ({ data: { SENDER: "bitwarden-webauthn", type: 0 } })],
+    ])("the content script takes no channel from %s", (_name, overrides) => {
+      const win = fakeWindow();
+      const port = fakePort();
+      Messenger.forDOMCommunication(win, "content");
+
+      handshake(win, port, overrides(win));
+
+      expect(port.addEventListener).not.toHaveBeenCalled();
+    });
+
+    it("the content script's request fails at once before it has a channel", async () => {
+      const messenger = Messenger.forDOMCommunication(fakeWindow(), "content");
+
+      await expect(messenger.request(createRequest())).rejects.toThrow("Not connected");
+    });
+
+    it("takes a request on the private channel, which has no origin", async () => {
+      const win = fakeWindow();
+      const port = fakePort();
+      const messenger = Messenger.forDOMCommunication(win, "content");
+      const handler = jest.fn().mockResolvedValue(undefined);
+      messenger.handler = handler;
+      handshake(win, port);
+      const reply = { postMessage: jest.fn(), close: jest.fn(), onmessage: null as unknown };
+
+      await port.listeners[0]({
+        isTrusted: true,
+        origin: "",
+        data: { ...createRequest(), SENDER: "bitwarden-webauthn", senderId: "page" },
+        ports: [reply],
+      });
+
+      expect(handler).toHaveBeenCalled();
     });
   });
 

@@ -13,9 +13,9 @@ import { AutofillFieldQualifier } from "../enums/autofill-field.enums";
 import {
   AutofillOverlayElement,
   InlineMenuFillTypes,
-  MAX_SUB_FRAME_DEPTH,
   RedirectFocusDirection,
 } from "../enums/autofill-overlay.enum";
+import { dispatchOwnFillEvent } from "../keykeeper/own-fill-events";
 import AutofillField from "../models/autofill-field";
 import AutofillForm from "../models/autofill-form";
 import AutofillPageDetails from "../models/autofill-page-details";
@@ -82,6 +82,9 @@ describe("AutofillOverlayContentService", () => {
     autofillInit.init();
     autofillOverlayContentService["showInlineMenuCards"] = true;
     autofillOverlayContentService["showInlineMenuIdentities"] = true;
+    // Keykeeper: upstream's tests are of a frame where the person is clicking or pressing a key
+    // as things happen; "before the person acts" below covers a frame where they aren't.
+    jest.spyOn(autofillOverlayContentService as any, "keykeeperGestureNow").mockReturnValue(true);
     sendExtensionMessageSpy = jest
       .spyOn(autofillOverlayContentService as any, "sendExtensionMessage")
       .mockResolvedValue(undefined);
@@ -1790,6 +1793,234 @@ describe("AutofillOverlayContentService", () => {
       });
     });
 
+    // Keykeeper: a page that only scripts a focus, an input event, or a submit learns nothing:
+    // the menu adds nothing to the page unless the person is acting in the frame right then
+    // (transient user activation, or a trusted key or pointer in the last second), and the save
+    // prompts take only what the person typed or pasted, or PassBundle filled (DESIGN.md, "What
+    // a web page learns from the extension").
+    describe("before the person acts", () => {
+      const menuMessages = [
+        "openAutofillInlineMenu",
+        "updateFocusedFieldData",
+        "updateIsFieldCurrentlyFocused",
+      ];
+      const menuWasAsked = () =>
+        sendExtensionMessageSpy.mock.calls.some(([command]) => menuMessages.includes(command));
+      const setActivation = (isActive: boolean | undefined) =>
+        Object.defineProperty(globalThis.navigator, "userActivation", {
+          value: isActive === undefined ? undefined : { isActive },
+          configurable: true,
+        });
+      let passwordElement: ElementWithOpId<FormFieldElement>;
+
+      beforeEach(async () => {
+        jest.spyOn(globalThis.customElements, "define").mockImplementation();
+        jest
+          .spyOn(autofillOverlayContentService as any, "isFieldCurrentlyFilling")
+          .mockResolvedValue(false);
+        (autofillOverlayContentService as any).keykeeperGestureNow.mockRestore();
+        autofillOverlayContentService["keykeeperLastGesture"] = 0;
+        setActivation(false);
+        await autofillOverlayContentService.setupOverlayListeners(
+          autofillFieldElement,
+          autofillFieldData,
+          pageDetailsMock,
+        );
+        passwordElement = document.getElementById(
+          "password-field",
+        ) as ElementWithOpId<FormFieldElement>;
+        await autofillOverlayContentService.setupOverlayListeners(
+          passwordElement,
+          createAutofillFieldMock({
+            opid: "password-field",
+            form: "validFormId",
+            elementNumber: 2,
+            autoCompleteType: "current-password",
+            type: "password",
+          }),
+          pageDetailsMock,
+        );
+        sendExtensionMessageSpy.mockClear();
+      });
+
+      afterEach(() => {
+        setActivation(undefined);
+      });
+
+      it("opens nothing, and reports no field, for a focus with no activation", async () => {
+        autofillFieldElement.dispatchEvent(new Event("focus"));
+        autofillFieldElement.dispatchEvent(new Event("click"));
+        await flushPromises();
+
+        expect(menuWasAsked()).toBe(false);
+      });
+
+      it("opens nothing for a timer's focus once the person's activation has run out", async () => {
+        setActivation(true);
+        globalThis.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowDown" }));
+        setActivation(false);
+
+        autofillFieldElement.dispatchEvent(new Event("focus"));
+        await flushPromises();
+
+        expect(menuWasAsked()).toBe(false);
+      });
+
+      it("opens the menu on a focus while the person is acting (a click or Tab)", async () => {
+        setActivation(true);
+
+        autofillFieldElement.dispatchEvent(new Event("focus"));
+        await flushPromises();
+
+        expect(sendExtensionMessageSpy).toHaveBeenCalledWith("openAutofillInlineMenu");
+        expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+          "updateFocusedFieldData",
+          expect.anything(),
+        );
+      });
+
+      describe("without navigator.userActivation", () => {
+        beforeEach(() => setActivation(undefined));
+
+        it.each([["pointerdown"], ["keydown"], ["touchstart"], ["mousedown"]])(
+          "opens the menu on a focus just after a trusted %s",
+          async (type) => {
+            globalThis.dispatchEvent(new Event(type));
+
+            autofillFieldElement.dispatchEvent(new Event("focus"));
+            await flushPromises();
+
+            expect(sendExtensionMessageSpy).toHaveBeenCalledWith("openAutofillInlineMenu");
+          },
+        );
+
+        it("opens nothing for a focus a second after the last trusted key or pointer", async () => {
+          const now = Date.now();
+          const clock = jest.spyOn(Date, "now").mockReturnValue(now);
+          globalThis.dispatchEvent(new Event("pointerdown"));
+          clock.mockReturnValue(now + 1500);
+
+          autofillFieldElement.dispatchEvent(new Event("focus"));
+          await flushPromises();
+          clock.mockRestore();
+
+          expect(menuWasAsked()).toBe(false);
+        });
+
+        it("opens nothing after a key or pointer the page made up", async () => {
+          jest.spyOn(EventSecurity, "isEventTrusted").mockReturnValue(false);
+          globalThis.dispatchEvent(new Event("pointerdown"));
+
+          autofillFieldElement.dispatchEvent(new Event("focus"));
+          await flushPromises();
+
+          expect(menuWasAsked()).toBe(false);
+        });
+      });
+
+      it("keeps nothing, and opens nothing, for a page's own input events", async () => {
+        jest.spyOn(EventSecurity, "isEventTrusted").mockReturnValue(false);
+        (autofillFieldElement as HTMLInputElement).value = "";
+        autofillFieldElement.dispatchEvent(new Event("input"));
+        (passwordElement as HTMLInputElement).value = "a-page-put-this-here";
+        passwordElement.dispatchEvent(new Event("input"));
+        await flushPromises();
+        await new Promise((resolve) => setTimeout(resolve, 150));
+
+        expect(menuWasAsked()).toBe(false);
+        expect(autofillOverlayContentService["userFilledFields"]).toEqual({});
+      });
+
+      it("offers the prompts the person's own typing, never a value a page's script put in another field", async () => {
+        const isTrusted = jest.spyOn(EventSecurity, "isEventTrusted");
+        isTrusted.mockReturnValue(true);
+        (autofillFieldElement as HTMLInputElement).value = "alice@example.test";
+        autofillFieldElement.dispatchEvent(new Event("input"));
+        isTrusted.mockReturnValue(false);
+        (passwordElement as HTMLInputElement).value = "a-page-put-this-here";
+        passwordElement.dispatchEvent(new Event("input"));
+        await flushPromises();
+
+        sendMockExtensionMessage(
+          { command: "getInlineMenuFormFieldData", ignoreFieldFocus: true },
+          mock<chrome.runtime.MessageSender>(),
+          sendResponseSpy,
+        );
+        const form = document.getElementById("validFormId") as HTMLFormElement;
+        form.dispatchEvent(new Event("submit"));
+        await flushPromises();
+
+        const offered = {
+          uri: globalThis.document.URL,
+          username: "alice@example.test",
+          password: "",
+          newPassword: "",
+        };
+        expect(sendResponseSpy).toHaveBeenCalledWith(offered);
+        expect(sendExtensionMessageSpy).toHaveBeenCalledWith("formFieldSubmitted", offered);
+      });
+
+      it("offers the prompts what PassBundle's own fill put in a field", async () => {
+        jest.spyOn(EventSecurity, "isEventTrusted").mockReturnValue(false);
+        (passwordElement as HTMLInputElement).value = "a-generated-password";
+
+        dispatchOwnFillEvent(passwordElement, new Event("input", { bubbles: true }));
+        sendMockExtensionMessage(
+          { command: "getInlineMenuFormFieldData", ignoreFieldFocus: true },
+          mock<chrome.runtime.MessageSender>(),
+          sendResponseSpy,
+        );
+        await flushPromises();
+
+        expect(sendResponseSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ password: "a-generated-password" }),
+        );
+      });
+
+      it("offers a username the page already had there, never a password it already had there", async () => {
+        document.body.innerHTML = `
+          <form id="prefilled">
+            <input type="text" id="remembered" value="remembered@example.test" />
+            <input type="password" id="prefilled-password" value="a-page-put-this-here" />
+          </form>`;
+        const username = document.getElementById("remembered") as ElementWithOpId<FormFieldElement>;
+        const password = document.getElementById(
+          "prefilled-password",
+        ) as ElementWithOpId<FormFieldElement>;
+        await autofillOverlayContentService.setupOverlayListeners(
+          username,
+          createAutofillFieldMock({
+            opid: "remembered",
+            form: "prefilled",
+            placeholder: "username",
+          }),
+          pageDetailsMock,
+        );
+        await autofillOverlayContentService.setupOverlayListeners(
+          password,
+          createAutofillFieldMock({
+            opid: "prefilled-password",
+            form: "prefilled",
+            autoCompleteType: "current-password",
+            type: "password",
+          }),
+          pageDetailsMock,
+        );
+
+        sendMockExtensionMessage(
+          { command: "getInlineMenuFormFieldData", ignoreFieldFocus: true },
+          mock<chrome.runtime.MessageSender>(),
+          sendResponseSpy,
+        );
+        await flushPromises();
+
+        expect(sendResponseSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ username: "remembered@example.test", password: "" }),
+        );
+        expect(menuWasAsked()).toBe(false);
+      });
+    });
+
     describe("sets up form submission event listeners", () => {
       describe("listeners set up on a fields with a form", () => {
         let form: HTMLFormElement;
@@ -2718,249 +2949,156 @@ describe("AutofillOverlayContentService", () => {
       });
     });
 
+    // Keykeeper: the message carries only the background's token, no position, goes only to the
+    // parent's exact origin while the person is acting in the frame, and each frame above measures
+    // the frame element the message came from and reports it to the background, which adds the
+    // offsets up (DESIGN.md, "What a web page learns from the extension").
     describe("getSubFrameOffsetsFromWindowMessage", () => {
-      it("sends a message to the parent to calculate the sub frame positioning without leaking the frame url", () => {
+      const parentOrigin = "https://parent.example.test";
+      const keykeeperToken = "token-from-the-background";
+
+      it("posts only the token to the parent, at its exact origin", () => {
         jest.spyOn(globalThis.parent, "postMessage").mockImplementation();
-        const subFrameId = 10;
 
         sendMockExtensionMessage({
           command: "getSubFrameOffsetsFromWindowMessage",
-          subFrameId,
+          subFrameId: 10,
+          keykeeperToken,
+          keykeeperParentOrigin: parentOrigin,
         });
 
         expect(globalThis.parent.postMessage).toHaveBeenCalledWith(
-          {
-            command: "calculateSubFramePositioning",
-            subFrameData: {
-              frameId: subFrameId,
-              left: 0,
-              top: 0,
-              parentFrameIds: [0],
-              subFrameDepth: 0,
-            },
-          },
-          "*",
-        );
-        expect(globalThis.parent.postMessage).not.toHaveBeenCalledWith(
-          expect.objectContaining({
-            subFrameData: expect.objectContaining({ url: expect.anything() }),
-          }),
-          expect.anything(),
+          { command: "calculateSubFramePositioning", keykeeperToken },
+          parentOrigin,
         );
       });
 
+      it.each([
+        [
+          "while the person isn't acting in the frame",
+          { keykeeperToken, keykeeperParentOrigin: parentOrigin },
+          false,
+        ],
+        ["without the parent's origin", { keykeeperToken }, true],
+        ["to any origin", { keykeeperToken, keykeeperParentOrigin: "*" }, true],
+        ["without the background's token", { keykeeperParentOrigin: parentOrigin }, true],
+      ])("posts nothing %s", (_name, extra, acting) => {
+        jest.spyOn(globalThis.parent, "postMessage").mockImplementation();
+        (autofillOverlayContentService as any).keykeeperGestureNow.mockReturnValue(acting);
+
+        sendMockExtensionMessage({
+          command: "getSubFrameOffsetsFromWindowMessage",
+          subFrameId: 10,
+          ...(extra as object),
+        });
+
+        expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
+      });
+
       describe("calculateSubFramePositioning", () => {
+        let iframe: HTMLIFrameElement;
+
         beforeEach(() => {
           autofillOverlayContentService.startMonitoring();
-          // Stub the relay so a forwarded message is recorded but not actually
-          // re-dispatched; calling through would cascade window messages into
-          // sibling tests via the shared (mutated) subFrameData object.
           jest.spyOn(globalThis.parent, "postMessage").mockImplementation();
-          document.body.innerHTML = ``;
-        });
-
-        it("destroys the inline menu listeners on the origin frame if the depth exceeds the threshold", async () => {
           document.body.innerHTML = `<iframe id="subframe" src="https://example.com/"></iframe>`;
-          const iframe = document.querySelector("iframe") as HTMLIFrameElement;
-          const subFrameData = {
-            frameId: 10,
-            left: 0,
-            top: 0,
-            parentFrameIds: [1, 2, 3],
-            subFrameDepth: MAX_SUB_FRAME_DEPTH,
-          };
-          sendExtensionMessageSpy.mockResolvedValue(4);
-
-          postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
-            "*",
-            iframe.contentWindow as any,
-          );
-          await flushPromises();
-
-          expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
-        });
-
-        it("calculates the sub frame offset for the current frame and sends those values to the parent if not in the top frame", async () => {
-          Object.defineProperty(window, "top", {
-            value: null,
-            writable: true,
-          });
-          document.body.innerHTML = `<iframe id="subframe" src="https://example.com/"></iframe>`;
-          const iframe = document.querySelector("iframe") as HTMLIFrameElement;
-          jest
-            .spyOn(iframe, "getBoundingClientRect")
-            .mockReturnValue(mockRect({ width: 1, height: 1, left: 2, top: 2 }));
-          const subFrameData = {
-            frameId: 10,
-            left: 0,
-            top: 0,
-            parentFrameIds: [1, 2, 3],
-            subFrameDepth: 0,
-          };
-
-          postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
-            "*",
-            iframe.contentWindow as any,
-          );
-          await flushPromises();
-
-          expect(globalThis.parent.postMessage).toHaveBeenCalledWith(
-            {
-              command: "calculateSubFramePositioning",
-              subFrameData: {
-                frameId: 10,
-                left: expect.any(Number),
-                parentFrameIds: [1, 2, 3],
-                top: expect.any(Number),
-                subFrameDepth: expect.any(Number),
-              },
-            },
-            "*",
-          );
-        });
-
-        it("drops an incoming message that carries a url instead of relaying it", async () => {
-          Object.defineProperty(window, "top", {
-            value: null,
-            writable: true,
-          });
-          document.body.innerHTML = `<iframe id="subframe" src="https://example.com/"></iframe>`;
-          const iframe = document.querySelector("iframe") as HTMLIFrameElement;
-          jest
-            .spyOn(iframe, "getBoundingClientRect")
-            .mockReturnValue(mockRect({ width: 1, height: 1, left: 2, top: 2 }));
-          // A stale (pre-fix) or hostile descendant frame includes its url in the message.
-          const subFrameData = {
-            url: "https://example.com/secret?token=should-not-leak",
-            frameId: 10,
-            left: 0,
-            top: 0,
-            parentFrameIds: [1, 2, 3],
-            subFrameDepth: 0,
-          };
-
-          postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
-            "*",
-            iframe.contentWindow as any,
-          );
-          await flushPromises();
-
-          expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
-          expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
-            "updateSubFrameData",
-            expect.anything(),
-          );
-        });
-
-        it("drops an incoming message whose subFrameData fails the type guard", async () => {
-          // window.top is null and the iframe has a non-zero rect, so a message
-          // that passed the guard would be relayed; only the guard stops this one.
-          Object.defineProperty(window, "top", { value: null, writable: true });
-          document.body.innerHTML = `<iframe id="subframe" src="https://example.com/"></iframe>`;
-          const iframe = document.querySelector("iframe") as HTMLIFrameElement;
-          jest
-            .spyOn(iframe, "getBoundingClientRect")
-            .mockReturnValue(mockRect({ width: 1, height: 1, left: 2, top: 2 }));
-          // Missing the required top/left/subFrameDepth numbers.
-          const subFrameData = { frameId: 10 };
-
-          postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
-            "*",
-            iframe.contentWindow as any,
-          );
-          await flushPromises();
-
-          expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
-          expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
-            "updateSubFrameData",
-            expect.anything(),
-          );
-        });
-
-        it("adds the iframe offset to the running position and posts the result to the background", async () => {
-          document.body.innerHTML = `<iframe id="subframe" src="https://example.com/"></iframe>`;
-          const iframe = document.querySelector("iframe") as HTMLIFrameElement;
-          // Distinct, non-zero left/top so the assertion catches an axis swap and
-          // proves the offset is accumulated onto the incoming values (not assigned).
+          iframe = document.querySelector("iframe") as HTMLIFrameElement;
           jest
             .spyOn(iframe, "getBoundingClientRect")
             .mockReturnValue(mockRect({ width: 1, height: 1, left: 5, top: 7 }));
-          // Zero padding/border so the offset is exactly the iframe's rect position.
           jest
             .spyOn(globalThis, "getComputedStyle")
             .mockReturnValue({ getPropertyValue: () => "0" } as unknown as CSSStyleDeclaration);
-          // getCurrentTabFrameId resolves to the parent frame id appended to the chain.
-          sendExtensionMessageSpy.mockResolvedValue(4);
-          const subFrameData = {
-            frameId: 10,
-            left: 20,
-            top: 10,
-            parentFrameIds: [1, 2, 3],
-            subFrameDepth: 0,
-          };
-
-          postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
-            "*",
-            iframe.contentWindow as any,
-          );
-          await flushPromises();
-
-          expect(sendExtensionMessageSpy).toHaveBeenCalledWith("updateSubFrameData", {
-            subFrameData: {
-              frameId: 10,
-              left: 25, // 20 + iframe left 5
-              top: 17, // 10 + iframe top 7
-              parentFrameIds: [1, 2, 3, 4],
-              subFrameDepth: 1,
-            },
-          });
+          sendExtensionMessageSpy.mockResolvedValue({ frameId: 4, parentOrigin });
         });
 
-        it("re-dispatches each relayed message back through the handler until the max depth is reached", async () => {
-          // This frame is not the top frame, so each hop relays to the parent.
+        it("reports the child frame's offset to the background and posts the token on, to the parent's origin", async () => {
           Object.defineProperty(window, "top", { value: null, writable: true });
-          // Re-dispatch the relayed message back into the window so the handler
-          // genuinely re-processes it (exercising the cascade), rather than the
-          // no-op stub which would swallow the relay after a single call. (jsdom's
-          // real postMessage delivery is not driven by a single flushPromises.)
-          const postMessageSpy = jest
-            .spyOn(globalThis.parent, "postMessage")
-            .mockImplementation((message: any) => {
-              globalThis.dispatchEvent(new MessageEvent("message", { data: message }));
-            });
-          document.body.innerHTML = `<iframe id="subframe" src="https://example.com/"></iframe>`;
-          const iframe = document.querySelector("iframe") as HTMLIFrameElement;
-          jest
-            .spyOn(iframe, "getBoundingClientRect")
-            .mockReturnValue(mockRect({ width: 1, height: 1, left: 2, top: 2 }));
-          const subFrameData = {
-            frameId: 10,
-            left: 0,
-            top: 0,
-            parentFrameIds: [1, 2, 3],
-            subFrameDepth: 0,
-          };
 
           postWindowMessage(
-            { command: "calculateSubFramePositioning", subFrameData },
+            { command: "calculateSubFramePositioning", keykeeperToken },
             "*",
             iframe.contentWindow as any,
           );
           await flushPromises();
 
-          // The relay was re-dispatched and re-handled on each hop, incrementing the
-          // shared depth until the guard tore the listeners down at the top frame.
-          expect(postMessageSpy.mock.calls.length).toBeGreaterThan(1);
-          expect(subFrameData.subFrameDepth).toBeGreaterThanOrEqual(MAX_SUB_FRAME_DEPTH);
+          expect(sendExtensionMessageSpy).toHaveBeenCalledWith("keykeeperSubFramePositioning", {
+            keykeeperToken,
+            top: 7,
+            left: 5,
+          });
+          expect(globalThis.parent.postMessage).toHaveBeenCalledWith(
+            { command: "calculateSubFramePositioning", keykeeperToken },
+            parentOrigin,
+          );
+        });
+
+        it("posts nothing on from the top frame, where the background has the whole position", async () => {
+          sendExtensionMessageSpy.mockResolvedValue({ frameId: 0, parentOrigin: null });
+
+          postWindowMessage(
+            { command: "calculateSubFramePositioning", keykeeperToken },
+            "*",
+            iframe.contentWindow as any,
+          );
+          await flushPromises();
+
           expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+            "keykeeperSubFramePositioning",
+            expect.objectContaining({ keykeeperToken }),
+          );
+          expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
+          expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+            "updateSubFrameData",
+            expect.anything(),
+          );
+        });
+
+        it.each([
+          ["no token", (): undefined => undefined, () => iframe.contentWindow],
+          ["a source that isn't one of its frames", () => keykeeperToken, () => window],
+          ["no source", () => keykeeperToken, (): null => null],
+        ])("measures and passes on nothing for a message with %s", async (_name, token, source) => {
+          Object.defineProperty(window, "top", { value: null, writable: true });
+
+          postWindowMessage(
+            {
+              command: "calculateSubFramePositioning",
+              keykeeperToken: token(),
+              subFrameData: { frameId: 0, left: -300, top: -400, subFrameDepth: 0 },
+            },
+            "*",
+            source() as any,
+          );
+          await flushPromises();
+
+          expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+            "keykeeperSubFramePositioning",
+            expect.anything(),
+          );
+          expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+            "updateSubFrameData",
+            expect.anything(),
+          );
+          expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
             "destroyAutofillInlineMenuListeners",
             expect.anything(),
           );
+          expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
+        });
+
+        it("passes nothing on when the background didn't ask for it", async () => {
+          Object.defineProperty(window, "top", { value: null, writable: true });
+          sendExtensionMessageSpy.mockResolvedValue(null);
+
+          postWindowMessage(
+            { command: "calculateSubFramePositioning", keykeeperToken: "made-up" },
+            "*",
+            iframe.contentWindow as any,
+          );
+          await flushPromises();
+
+          expect(globalThis.parent.postMessage).not.toHaveBeenCalled();
         });
       });
     });

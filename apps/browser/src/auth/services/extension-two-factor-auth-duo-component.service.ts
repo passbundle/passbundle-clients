@@ -10,8 +10,8 @@ import { Message } from "@bitwarden/common/platform/messaging";
 // FIXME (PM-22628): Popup imports are forbidden in background
 // eslint-disable-next-line no-restricted-imports
 import { openTwoFactorAuthDuoPopout } from "../../auth/popup/utils/auth-popout-window";
+import { isSignInWebVaultOrigin } from "../../keykeeper/web-vault-sender";
 import { ZonedMessageListenerService } from "../../platform/browser/zoned-message-listener.service";
-import { isValidVaultReferrer } from "../../platform/utils/valid-vault-referrer";
 
 type DuoResultMessage = Message<{
   code: string;
@@ -21,6 +21,11 @@ type DuoResultMessage = Message<{
    * message that never passed through that relay.
    */
   referrer?: string;
+  /**
+   * Keykeeper: the posting page's origin, as the browser gave it to the relaying content script
+   * (which runs only in a tab's top frame).
+   */
+  origin?: string;
 }>;
 
 export class ExtensionTwoFactorAuthDuoComponentService implements TwoFactorAuthDuoComponentService {
@@ -41,7 +46,10 @@ export class ExtensionTwoFactorAuthDuoComponentService implements TwoFactorAuthD
       concatMap(async (msg: DuoResultMessage) => {
         let originIsKnown = false;
         try {
-          originIsKnown = await isValidVaultReferrer(this.environmentService, msg.referrer);
+          // Keykeeper: the web vault being signed into, by its exact origin, not a host name
+          // (upstream's region hosts included) that another port or plain http could share
+          // (DESIGN.md, "What a web page learns from the extension").
+          originIsKnown = await isSignInWebVaultOrigin(this.environmentService, msg.origin);
         } catch (e) {
           // Contain the failure: letting it reach the subscriber would terminate this stream and
           // leave the Duo screen deaf to every later result.

@@ -10,15 +10,17 @@ import { LogService } from "@bitwarden/common/platform/abstractions/log.service"
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { awaitAsync } from "@bitwarden/common/spec";
 
+import { isSignInWebVaultOrigin } from "../../keykeeper/web-vault-sender";
 import { ZonedMessageListenerService } from "../../platform/browser/zoned-message-listener.service";
 import I18nService from "../../platform/services/i18n.service";
-import { isValidVaultReferrer } from "../../platform/utils/valid-vault-referrer";
 
 import { ExtensionTwoFactorAuthDuoComponentService } from "./extension-two-factor-auth-duo-component.service";
 
-jest.mock("../../platform/utils/valid-vault-referrer");
+// Keykeeper: the check is the web vault's exact origin (keykeeper/web-vault-sender.ts, tested
+// there); here it's stood in for, to test what the Duo screen does with its answer.
+jest.mock("../../keykeeper/web-vault-sender");
 
-const isValidVaultReferrerMock = jest.mocked(isValidVaultReferrer);
+const webVaultOriginCheckMock = jest.mocked(isSignInWebVaultOrigin);
 
 /** A promise whose settlement the test drives, so message overlap can be staged deterministically. */
 const deferred = () => {
@@ -28,7 +30,7 @@ const deferred = () => {
 };
 
 describe("ExtensionTwoFactorAuthDuoComponentService", () => {
-  const vaultHostname = "vault.bitwarden.com";
+  const vaultOrigin = "https://vault.example.test";
 
   let extensionTwoFactorAuthDuoComponentService: ExtensionTwoFactorAuthDuoComponentService;
   let browserMessagingApi: MockProxy<ZonedMessageListenerService>;
@@ -41,7 +43,8 @@ describe("ExtensionTwoFactorAuthDuoComponentService", () => {
     command: "duoResult",
     code: "123456",
     state: "abcdef",
-    referrer: vaultHostname,
+    referrer: "vault.example.test",
+    origin: vaultOrigin,
     ...overrides,
   });
 
@@ -54,7 +57,7 @@ describe("ExtensionTwoFactorAuthDuoComponentService", () => {
     platformUtilsService = mock<PlatformUtilsService>();
     logService = mock<LogService>();
 
-    isValidVaultReferrerMock.mockResolvedValue(true);
+    webVaultOriginCheckMock.mockResolvedValue(true);
 
     extensionTwoFactorAuthDuoComponentService = new ExtensionTwoFactorAuthDuoComponentService(
       browserMessagingApi,
@@ -85,10 +88,10 @@ describe("ExtensionTwoFactorAuthDuoComponentService", () => {
       return emitted;
     };
 
-    it("validates the referrer the content script attached against the known vault hostnames", async () => {
+    it("checks the origin the content script attached against the web vault's", async () => {
       await collectEmissions([duoResultMessage()]);
 
-      expect(isValidVaultReferrerMock).toHaveBeenCalledWith(environmentService, vaultHostname);
+      expect(webVaultOriginCheckMock).toHaveBeenCalledWith(environmentService, vaultOrigin);
     });
 
     it("emits a duo 2FA result when the referrer is a known vault", async () => {
@@ -109,43 +112,45 @@ describe("ExtensionTwoFactorAuthDuoComponentService", () => {
     });
 
     it("emits nothing and logs a warning when the referrer is not a known vault", async () => {
-      isValidVaultReferrerMock.mockResolvedValue(false);
+      webVaultOriginCheckMock.mockResolvedValue(false);
 
-      const emitted = await collectEmissions([duoResultMessage({ referrer: "attacker.test" })]);
+      const emitted = await collectEmissions([
+        duoResultMessage({ origin: "https://attacker.test" }),
+      ]);
 
       expect(emitted).toEqual([]);
       expect(logService.warning).toHaveBeenCalled();
     });
 
     it("does not name the rejected origin in the log, to keep browsing context out of the logs", async () => {
-      isValidVaultReferrerMock.mockResolvedValue(false);
+      webVaultOriginCheckMock.mockResolvedValue(false);
 
-      await collectEmissions([duoResultMessage({ referrer: "attacker.test" })]);
+      await collectEmissions([duoResultMessage({ origin: "https://attacker.test" })]);
 
       const logged = logService.warning.mock.calls.flat().join(" ");
       expect(logged).not.toContain("attacker.test");
     });
 
-    it("hands an absent referrer to the validator rather than short-circuiting", async () => {
-      isValidVaultReferrerMock.mockResolvedValue(false);
+    it("hands an absent origin to the validator rather than short-circuiting", async () => {
+      webVaultOriginCheckMock.mockResolvedValue(false);
 
-      const emitted = await collectEmissions([duoResultMessage({ referrer: undefined })]);
+      const emitted = await collectEmissions([duoResultMessage({ origin: undefined })]);
 
-      expect(isValidVaultReferrerMock).toHaveBeenCalledWith(environmentService, undefined);
+      expect(webVaultOriginCheckMock).toHaveBeenCalledWith(environmentService, undefined);
       expect(emitted).toEqual([]);
     });
 
     it("ignores messages for other commands without validating them", async () => {
-      const emitted = await collectEmissions([{ command: "authResult", referrer: vaultHostname }]);
+      const emitted = await collectEmissions([{ command: "authResult", origin: vaultOrigin }]);
 
       expect(emitted).toEqual([]);
-      expect(isValidVaultReferrerMock).not.toHaveBeenCalled();
+      expect(webVaultOriginCheckMock).not.toHaveBeenCalled();
     });
 
     it("does not drop an in-flight validation when a second message arrives", async () => {
       const first = deferred();
       const second = deferred();
-      isValidVaultReferrerMock
+      webVaultOriginCheckMock
         .mockReturnValueOnce(first.promise)
         .mockReturnValueOnce(second.promise);
 
@@ -171,7 +176,7 @@ describe("ExtensionTwoFactorAuthDuoComponentService", () => {
     });
 
     it("keeps listening when the validator cannot complete", async () => {
-      isValidVaultReferrerMock
+      webVaultOriginCheckMock
         .mockRejectedValueOnce(new Error("environment unavailable"))
         .mockResolvedValue(true);
 
@@ -199,7 +204,7 @@ describe("ExtensionTwoFactorAuthDuoComponentService", () => {
     });
 
     it("drops the message and logs an error when the validator cannot complete", async () => {
-      isValidVaultReferrerMock.mockRejectedValue(new Error("environment unavailable"));
+      webVaultOriginCheckMock.mockRejectedValue(new Error("environment unavailable"));
 
       const emitted = await collectEmissions([duoResultMessage()]);
 
@@ -208,10 +213,10 @@ describe("ExtensionTwoFactorAuthDuoComponentService", () => {
     });
 
     it("still emits a valid result that follows a rejected one", async () => {
-      isValidVaultReferrerMock.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      webVaultOriginCheckMock.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
 
       const emitted = await collectEmissions([
-        duoResultMessage({ code: "rejected", referrer: "attacker.test" }),
+        duoResultMessage({ code: "rejected", origin: "https://attacker.test" }),
         duoResultMessage({ code: "accepted" }),
       ]);
 

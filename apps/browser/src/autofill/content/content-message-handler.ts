@@ -18,8 +18,8 @@ const windowMessageHandlers: ContentMessageWindowEventHandlers = {
   webAuthnResult: ({ data, referrer }: { data: any; referrer: string }) =>
     handleWebAuthnResultMessage(data, referrer),
   [VaultMessages.checkBwInstalled]: () => handleExtensionInstallCheck(),
-  duoResult: ({ data, referrer }: { data: any; referrer: string }) =>
-    handleDuoResultMessage(data, referrer),
+  duoResult: ({ data, referrer, origin }: { data: any; referrer: string; origin: string }) =>
+    handleDuoResultMessage(data, referrer, origin),
   [VaultMessages.OpenAtRiskPasswords]: () => handleOpenAtRiskPasswordsMessage(),
   [VaultMessages.OpenBrowserExtensionToUrl]: ({ data }) =>
     handleOpenBrowserExtensionToUrlMessage(data),
@@ -40,9 +40,23 @@ setupExtensionDisconnectAction(() => {
 
 /**
  * Handles the post to the web vault showing the extension has been installed
+ *
+ * Keykeeper: this script runs in every page, so it asks the background, which answers only the
+ * top frame of the account's own web vault, by its exact origin. Any other page, and every page
+ * with no one signed in, gets no reply at all (DESIGN.md, "What a web page learns from the
+ * extension").
  */
 function handleExtensionInstallCheck() {
-  window.postMessage({ command: VaultMessages.HasBwInstalled });
+  chrome.runtime.sendMessage(
+    { command: VaultMessages.checkBwInstalled },
+    (response?: { result?: unknown }) => {
+      void chrome.runtime.lastError;
+      if (response?.result !== true) {
+        return;
+      }
+      window.postMessage({ command: VaultMessages.HasBwInstalled }, window.location.origin);
+    },
+  );
 }
 
 /**
@@ -62,9 +76,15 @@ function handleAuthResultMessage(data: ContentMessageWindowData, referrer: strin
  * @param data - Data from the window message
  * @param referrer - The referrer of the window
  */
-async function handleDuoResultMessage(data: ContentMessageWindowData, referrer: string) {
+async function handleDuoResultMessage(
+  data: ContentMessageWindowData,
+  referrer: string,
+  origin: string,
+) {
   const { command, code, state } = data;
-  sendExtensionRuntimeMessage({ command, code, state, referrer });
+  // Keykeeper: with the page's exact origin, as the browser gave it to this script, which the
+  // Duo screen checks against the web vault's (ExtensionTwoFactorAuthDuoComponentService).
+  sendExtensionRuntimeMessage({ command, code, state, referrer, origin });
 }
 
 /**
@@ -117,7 +137,7 @@ function handleWindowMessageEvent(event: MessageEvent) {
 
   const handler = windowMessageHandlers[data.command];
   if (handler) {
-    handler({ data, referrer });
+    handler({ data, referrer, origin });
   }
 }
 

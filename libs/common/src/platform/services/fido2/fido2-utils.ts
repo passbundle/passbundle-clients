@@ -6,6 +6,14 @@ import type {
 } from "../../abstractions/fido2/fido2-client.service.abstraction";
 
 // @ts-strict-ignore
+// Keykeeper: taken when this loads, before a page's own scripts can replace them
+// (bufferSourceToUint8Array).
+const arrayBufferByteLength = Object.getOwnPropertyDescriptor(
+  ArrayBuffer.prototype,
+  "byteLength",
+)!.get!;
+const isView = ArrayBuffer.isView;
+
 export class Fido2Utils {
   static createResultToJson(result: CreateCredentialResult): any {
     return {
@@ -52,17 +60,38 @@ export class Fido2Utils {
     return Fido2Utils.fromB64ToArray(Fido2Utils.fromUrlB64ToB64(str));
   }
 
+  /**
+   * Keykeeper: anything but an ArrayBuffer or a view of one throws a TypeError, as WebAuthn does.
+   * Upstream took anything without a `buffer` for an ArrayBuffer, so a page's string came out
+   * as no bytes at all, and a request the browser refuses went on to PassBundle's window.
+   */
   static bufferSourceToUint8Array(bufferSource: BufferSource): Uint8Array<ArrayBuffer> {
     if (Fido2Utils.isArrayBuffer(bufferSource)) {
       return new Uint8Array(bufferSource);
-    } else {
-      return new Uint8Array(bufferSource.buffer, bufferSource.byteOffset, bufferSource.byteLength);
     }
+    if (isView(bufferSource)) {
+      return new Uint8Array(
+        bufferSource.buffer as ArrayBuffer,
+        bufferSource.byteOffset,
+        bufferSource.byteLength,
+      );
+    }
+    throw new TypeError("Not an ArrayBuffer or a view of one");
   }
 
-  /** Utility function to identify type of bufferSource. Necessary because of differences between runtimes */
-  private static isArrayBuffer(bufferSource: BufferSource): bufferSource is ArrayBuffer {
-    return bufferSource instanceof ArrayBuffer || bufferSource.buffer === undefined;
+  /**
+   * Utility function to identify type of bufferSource. Necessary because of differences between runtimes
+   *
+   * Keykeeper: by the ArrayBuffer's own byteLength getter, which works on one from another realm
+   * (where `instanceof` doesn't) and throws for anything else.
+   */
+  private static isArrayBuffer(bufferSource: unknown): bufferSource is ArrayBuffer {
+    try {
+      arrayBufferByteLength.call(bufferSource);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   static fromB64toUrlB64(b64Str: string) {

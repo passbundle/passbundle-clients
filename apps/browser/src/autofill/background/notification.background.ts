@@ -67,6 +67,13 @@ import { CollectionView } from "../content/components/common-types";
 import { NotificationType } from "../enums/notification-type.enum";
 import { Fido2Background } from "../fido2/background/abstractions/fido2.background";
 import { isHiddenPassword, lastFillHides } from "../keykeeper/hidden-fills";
+import { NotificationBarWindowMessage } from "../notification/abstractions/notification-bar";
+import {
+  isNotificationBarPage,
+  NOTIFICATION_BAR_PORT,
+  NotificationBarOpening,
+  notificationBarInitData,
+} from "../notification/keykeeper-bar-port";
 import { AutofillService } from "../services/abstractions/autofill.service";
 
 import {
@@ -124,15 +131,34 @@ export default class NotificationBackground {
     ExtensionCommand.AutofillIdentity,
   ]);
   private unlockPopoutTabId?: number;
+  /**
+   * Keykeeper: the bars open in tabs, by tab: what each was asked to show, in order, for which
+   * site, and until when. A bar gets what to show, and its buttons act, only while its tab has
+   * one (keykeeper-bar-port.ts).
+   */
+  private keykeeperBars = new Map<
+    number,
+    { messages: NotificationBarWindowMessage[]; domain: string | null; expires: number }
+  >();
+  /** Keykeeper: the ports of the bar pages open in each tab. */
+  private keykeeperBarPorts = new Map<number, Set<chrome.runtime.Port>>();
   private readonly extensionMessageHandlers: NotificationBackgroundExtensionMessageHandlers = {
+    // Keykeeper: the bar's buttons act only from the bar page, while a prompt is open for its
+    // tab (keykeeperFromOpenBar).
     bgAdjustNotificationBar: ({ message, sender }) =>
-      this.handleAdjustNotificationBarMessage(message, sender),
+      this.keykeeperFromOpenBar(sender, () =>
+        this.handleAdjustNotificationBarMessage(message, sender),
+      ),
     bgCloseNotificationBar: ({ message, sender }) =>
       this.handleCloseNotificationBarMessage(message, sender),
     bgOpenAtRiskPasswords: ({ message, sender }) =>
-      this.handleOpenAtRiskPasswordsMessage(message, sender),
+      this.keykeeperFromOpenBar(sender, () =>
+        this.handleOpenAtRiskPasswordsMessage(message, sender),
+      ),
     bgOpenChangePasswordUrl: ({ message, sender }) =>
-      this.handleOpenChangePasswordUrlMessage(message, sender),
+      this.keykeeperFromOpenBar(sender, () =>
+        this.handleOpenChangePasswordUrlMessage(message, sender),
+      ),
     bgGetActiveUserServerConfig: () => this.getActiveUserServerConfig(),
     bgGetDecryptedCiphers: () => this.getNotificationCipherData(),
     bgGetEnableChangedPasswordPrompt: () => this.getEnableChangedPasswordPrompt(),
@@ -141,16 +167,29 @@ export default class NotificationBackground {
     bgGetFolderData: () => this.getFolderData(),
     bgGetCollectionData: ({ message }) => this.getCollectionData(message),
     bgGetOrgData: () => this.getOrgData(),
-    bgNeverSave: ({ sender }) => this.withSenderTab(sender, (tab) => this.saveNever(tab)),
+    bgNeverSave: ({ sender }) =>
+      this.keykeeperFromOpenBar(sender, () =>
+        this.withSenderTab(sender, (tab) => this.saveNever(tab)),
+      ),
     bgOpenAddEditVaultItemPopout: ({ message, sender }) =>
-      this.withSenderTab(sender, (tab) => this.openAddEditVaultItem(message, tab)),
+      this.keykeeperFromOpenBar(sender, () =>
+        this.withSenderTab(sender, (tab) => this.openAddEditVaultItem(message, tab)),
+      ),
     bgOpenViewVaultItemPopout: ({ message, sender }) =>
-      this.withSenderTab(sender, (tab) => this.viewItem(message, tab)),
+      this.keykeeperFromOpenBar(sender, () =>
+        this.withSenderTab(sender, (tab) => this.viewItem(message, tab)),
+      ),
     bgRemoveTabFromNotificationQueue: ({ sender }) =>
-      this.withSenderTab(sender, (tab) => this.removeTabFromNotificationQueue(tab)),
+      this.withSenderTab(sender, (tab) => {
+        this.removeTabFromNotificationQueue(tab);
+        this.keykeeperCloseBar(tab);
+      }),
     bgReopenUnlockPopout: ({ sender }) =>
-      this.withSenderTab(sender, (tab) => this.openUnlockPopout(tab)),
-    bgSaveCipher: ({ message, sender }) => this.handleSaveCipherMessage(message, sender),
+      this.keykeeperFromOpenBar(sender, () =>
+        this.withSenderTab(sender, (tab) => this.openUnlockPopout(tab)),
+      ),
+    bgSaveCipher: ({ message, sender }) =>
+      this.keykeeperFromOpenBar(sender, () => this.handleSaveCipherMessage(message, sender)),
     bgHandleReprompt: ({ message, sender }: any) =>
       this.handleCipherUpdateRepromptResponse(message),
     checkNotificationQueue: ({ sender }) => this.checkNotificationQueue(sender.tab ?? null),
@@ -191,6 +230,7 @@ export default class NotificationBackground {
     this.setupExtensionMessageListener();
     this.setupUnlockCompletedListener();
     this.setupUnlockPopoutCloseListener();
+    BrowserApi.addListener(chrome.runtime.onConnect, this.keykeeperBarConnected);
 
     this.cleanupNotificationQueue();
   }
@@ -206,6 +246,151 @@ export default class NotificationBackground {
     }
     await action(sender.tab);
   }
+
+  /**
+   * Keykeeper: the tab of a message from the bar page, or null for any other sender (a content
+   * script, another extension page).
+   */
+  private keykeeperBarPageTab(
+    sender: chrome.runtime.MessageSender | undefined,
+  ): chrome.tabs.Tab | null {
+    const tab = sender?.tab;
+    if (
+      sender == null ||
+      sender.id !== chrome.runtime.id ||
+      tab?.id == null ||
+      !isNotificationBarPage(sender.url)
+    ) {
+      return null;
+    }
+    return tab;
+  }
+
+  /**
+   * Keykeeper: the tab of a message from the bar page, while a prompt is open for that tab and
+   * the tab is still at the site it was for; otherwise null.
+   */
+  private keykeeperBarTab(
+    sender: chrome.runtime.MessageSender | undefined,
+  ): chrome.tabs.Tab | null {
+    const tab = this.keykeeperBarPageTab(sender);
+    if (tab == null) {
+      return null;
+    }
+    const bar = this.keykeeperOpenBar(tab.id);
+    if (bar == null || bar.domain !== Utils.getDomain(tab.url)) {
+      return null;
+    }
+    return tab;
+  }
+
+  /** Keykeeper: what a tab's bar was asked to show, while it's open. */
+  private keykeeperOpenBar(tabId: number) {
+    const bar = this.keykeeperBars.get(tabId);
+    if (bar != null && bar.expires < Date.now()) {
+      this.keykeeperBars.delete(tabId);
+      return undefined;
+    }
+    return bar;
+  }
+
+  /**
+   * Keykeeper: runs one of the bar's buttons only when it comes from the bar page, in a tab with
+   * a prompt open. Nothing opens (an unlock window, the popup, an item) for a bar no prompt
+   * asked for (DESIGN.md, "What a web page learns from the extension").
+   */
+  private async keykeeperFromOpenBar(
+    sender: chrome.runtime.MessageSender,
+    action: () => void | Promise<void>,
+  ): Promise<void> {
+    if (this.keykeeperBarTab(sender) == null) {
+      return;
+    }
+    await action();
+  }
+
+  /**
+   * Keykeeper: tells a tab's bar what to show, now if it's open and when it opens otherwise.
+   * A new prompt starts the bar over; a save's result is added after the prompt.
+   */
+  private keykeeperShowInBar(
+    tab: chrome.tabs.Tab,
+    message: NotificationBarWindowMessage,
+    startOver: boolean,
+  ) {
+    if (tab.id == null) {
+      return;
+    }
+    const open = startOver ? undefined : this.keykeeperOpenBar(tab.id);
+    this.keykeeperBars.set(tab.id, {
+      messages: [...(open?.messages ?? []), message],
+      domain: open?.domain ?? Utils.getDomain(tab.url),
+      expires: Date.now() + NOTIFICATION_BAR_LIFESPAN_MS,
+    });
+    for (const port of this.keykeeperBarPorts.get(tab.id) ?? []) {
+      this.keykeeperPostToBar(port, message);
+    }
+  }
+
+  /** Keykeeper: tells a tab's bar how a save went (upstream sent this through the page). */
+  private async keykeeperShowSavedInBar(
+    tab: chrome.tabs.Tab,
+    result: { error?: string; [key: string]: unknown },
+  ) {
+    const { error, ...otherData } = result;
+    this.keykeeperShowInBar(
+      tab,
+      {
+        command: "saveCipherAttemptCompleted",
+        data: Object.keys(otherData).length ? otherData : undefined,
+        error,
+      },
+      false,
+    );
+  }
+
+  /** Keykeeper: a tab's bar was closed. */
+  private keykeeperCloseBar(tab: chrome.tabs.Tab) {
+    if (tab.id != null) {
+      this.keykeeperBars.delete(tab.id);
+    }
+  }
+
+  private keykeeperPostToBar(port: chrome.runtime.Port, message: NotificationBarWindowMessage) {
+    try {
+      port.postMessage(message);
+    } catch (error) {
+      this.logService.error(error);
+    }
+  }
+
+  /**
+   * Keykeeper: a bar page opened its port. Only the bar page, in a tab with a prompt open, gets
+   * what to show; any other is let go.
+   */
+  private keykeeperBarConnected = (port: chrome.runtime.Port) => {
+    if (port.name !== NOTIFICATION_BAR_PORT) {
+      return;
+    }
+    const tab = this.keykeeperBarTab(port.sender);
+    const bar = tab == null ? undefined : this.keykeeperOpenBar(tab.id);
+    if (tab == null || bar == null) {
+      port.disconnect();
+      return;
+    }
+    const ports = this.keykeeperBarPorts.get(tab.id) ?? new Set<chrome.runtime.Port>();
+    ports.add(port);
+    this.keykeeperBarPorts.set(tab.id, ports);
+    port.onDisconnect.addListener(() => {
+      ports.delete(port);
+      if (ports.size === 0 && this.keykeeperBarPorts.get(tab.id) === ports) {
+        this.keykeeperBarPorts.delete(tab.id);
+      }
+    });
+    for (const message of bar.messages) {
+      this.keykeeperPostToBar(port, message);
+    }
+  };
 
   useUndeterminedCipherScenarioTriggeringLogic$ = this.configService.getFeatureFlag$(
     FeatureFlag.UseUndeterminedCipherScenarioTriggeringLogic,
@@ -509,14 +694,21 @@ export default class NotificationBackground {
         break;
     }
 
-    await BrowserApi.tabSendMessageData(tab, "openNotificationBar", {
+    const opening: NotificationBarOpening = {
       type: notificationType,
       typeData,
       // `data` carries the type-specific payload from the queue message, with an arbitrary shape.
       // `rest` carries metadata resolved by the autofill subsystem. `rest` spreads last so these
       // trusted system fields always win on key collision.
       params: { ...data, ...rest },
-    });
+    };
+    // Keykeeper: the bar gets what to show from here, not through the page.
+    this.keykeeperShowInBar(
+      tab,
+      { command: "initNotificationBar", initData: notificationBarInitData(opening) },
+      true,
+    );
+    await BrowserApi.tabSendMessageData(tab, "openNotificationBar", opening);
   }
 
   /**
@@ -610,7 +802,7 @@ export default class NotificationBackground {
     const showAnimations =
       (await firstValueFrom(this.autofillService.enableNotificationAnimation$)) ?? true;
 
-    await BrowserApi.tabSendMessageData(tab, "openNotificationBar", {
+    const opening: NotificationBarOpening = {
       type: "add",
       typeData: {
         isVaultLocked: false,
@@ -621,7 +813,14 @@ export default class NotificationBackground {
       params: {},
       isConfirmation: true,
       confirmationData: { cipherId, itemName: cipherName },
-    });
+    };
+    // Keykeeper: the bar gets what to show from here, not through the page.
+    this.keykeeperShowInBar(
+      tab,
+      { command: "initNotificationBar", initData: notificationBarInitData(opening) },
+      true,
+    );
+    await BrowserApi.tabSendMessageData(tab, "openNotificationBar", opening);
   }
 
   private async handleShowLoginSavedNotification(
@@ -829,13 +1028,32 @@ export default class NotificationBackground {
      * if an update has been made.
      */
     if (authStatus === AuthenticationStatus.Locked) {
-      if (!newPasswordFieldHasValue) {
-        return false;
-      }
-      // This needs to be the call that includes the full form data
-      await this.pushChangePasswordToQueue(null, loginDomain, newPasswordFieldValue, tab, true);
+      if (newPasswordFieldHasValue) {
+        // This needs to be the call that includes the full form data
+        await this.pushChangePasswordToQueue(null, loginDomain, newPasswordFieldValue, tab, true);
 
-      return true;
+        return true;
+      }
+      // Keykeeper: a username and password, or a password alone, offers "unlock to save" when
+      // saving is on, as triggerAddLoginNotification does: unlocked, those offer to save on a
+      // site with nothing saved, so a page could tell locked from unlocked when that showed
+      // nothing (DESIGN.md, "What a web page learns from the extension"). After the unlock, a
+      // login for the site with that username, or with that password when there's no username,
+      // is updated rather than saved again (saveOrUpdateCredentials).
+      if (newLoginNotificationIsEnabled && currentPasswordFieldHasValue) {
+        await this.pushAddLoginToQueue(
+          loginDomain,
+          {
+            username: usernameFieldValue ?? "",
+            url: data.uri,
+            password: currentPasswordFieldValue,
+          },
+          tab,
+          true,
+        );
+        return true;
+      }
+      return false;
     }
 
     const ciphersForURL: CipherView[] = await this.cipherService.getAllDecryptedForUrl(
@@ -1005,6 +1223,15 @@ export default class NotificationBackground {
       return true;
     }
 
+    // Keykeeper: locked with no new password, there's nothing to compare against: the vault's
+    // items wait for the unlock, which held this here until then and kept the add prompt from
+    // offering "unlock to save" (triggerAddLoginNotification), while unlocked offers to save on
+    // a site with nothing saved. So locked and unlocked looked different to the page (DESIGN.md,
+    // "What a web page learns from the extension").
+    if (authStatus === AuthenticationStatus.Locked) {
+      return false;
+    }
+
     let ciphers: CipherView[] = await this.cipherService.getAllDecryptedForUrl(
       data.uri,
       activeUserId,
@@ -1077,6 +1304,21 @@ export default class NotificationBackground {
           ciphers.map((cipher) => cipher.id),
           loginDomain,
           newPasswordFieldValue,
+          tab,
+        );
+
+        return true;
+      }
+
+      // Keykeeper: a new password with no username, on a site with nothing saved, offers to
+      // save it as a new login when saving is on, as the newer logic does
+      // (handleInputMatchScenario). Locked, this form offers "unlock to update" above; with
+      // nothing here unlocked, the page could tell the two apart. With a username, the add
+      // prompt takes it next (triggerAddLoginNotification).
+      if (!shouldMatchUsername && (await this.getEnableAddedLoginPrompt())) {
+        await this.pushAddLoginToQueue(
+          loginDomain,
+          { username: "", url: data.uri, password: newPasswordFieldValue },
           tab,
         );
 
@@ -1427,7 +1669,7 @@ export default class NotificationBackground {
     if (message.success) {
       await this.saveOrUpdateCredentials(tab, message.cipherId, false, undefined, true);
     } else {
-      await BrowserApi.tabSendMessageData(tab, "saveCipherAttemptCompleted", {
+      await this.keykeeperShowSavedInBar(tab, {
         error: "Password reprompt failed",
       });
     }
@@ -1500,8 +1742,13 @@ export default class NotificationBackground {
         );
         const existingCipher = allCiphers.find(
           (c) =>
-            c.login?.username != null &&
-            c.login.username.toLowerCase() === queueMessage.data.username,
+            (c.login?.username != null &&
+              c.login.username.toLowerCase() === queueMessage.data.username) ||
+            // Keykeeper: a password alone (a page asking for the password again, while locked)
+            // that a login for the site already has is that login, not a new one.
+            (!queueMessage.data.username &&
+              c.login?.password != null &&
+              c.login.password === queueMessage.data.password),
         );
 
         if (existingCipher != null) {
@@ -1528,13 +1775,13 @@ export default class NotificationBackground {
 
       try {
         const resultCipher = await this.cipherService.createWithServer(newCipher, activeUserId);
-        await BrowserApi.tabSendMessageData(tab, "saveCipherAttemptCompleted", {
+        await this.keykeeperShowSavedInBar(tab, {
           itemName: newCipher?.name && String(newCipher?.name),
           cipherId: resultCipher?.id && String(resultCipher?.id),
         });
         await BrowserApi.tabSendMessage(tab, { command: "addedCipher" });
       } catch (error) {
-        await BrowserApi.tabSendMessageData(tab, "saveCipherAttemptCompleted", {
+        await this.keykeeperShowSavedInBar(tab, {
           error: error instanceof Error ? error.message : String(error),
         });
       }
@@ -1598,7 +1845,7 @@ export default class NotificationBackground {
 
       await this.cipherService.updateWithServer(cipherView, userId);
 
-      await BrowserApi.tabSendMessageData(tab, "saveCipherAttemptCompleted", {
+      await this.keykeeperShowSavedInBar(tab, {
         itemName: cipherView?.name && String(cipherView?.name),
         cipherId: cipherView?.id && String(cipherView.id),
         task: taskData,
@@ -1616,7 +1863,7 @@ export default class NotificationBackground {
         );
       }
     } catch (error) {
-      await BrowserApi.tabSendMessageData(tab, "saveCipherAttemptCompleted", {
+      await this.keykeeperShowSavedInBar(tab, {
         error: error instanceof Error ? error.message : String(error),
       });
     }
@@ -1891,11 +2138,15 @@ export default class NotificationBackground {
     message: NotificationBackgroundExtensionMessage,
     sender: chrome.runtime.MessageSender,
   ) {
-    await this.withSenderTab(sender, (tab) =>
-      BrowserApi.tabSendMessageData(tab, "closeNotificationBar", {
+    await this.withSenderTab(sender, (tab) => {
+      // Keykeeper: only the bar page closes its prompt (keykeeperBarPageTab).
+      if (this.keykeeperBarPageTab(sender) != null) {
+        this.keykeeperCloseBar(tab);
+      }
+      return BrowserApi.tabSendMessageData(tab, "closeNotificationBar", {
         fadeOutNotification: !!message.fadeOutNotification,
-      }),
-    );
+      });
+    });
   }
 
   /**

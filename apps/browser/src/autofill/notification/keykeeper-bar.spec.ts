@@ -2,7 +2,10 @@
 // opened the prompt again just before it (bar.ts, keykeeperShown).
 import { render } from "lit";
 
-import { postWindowMessage } from "../spec/testing-utils";
+import { createPortSpyMock } from "../spec/autofill-mocks";
+import { sendPortMessage } from "../spec/testing-utils";
+
+import { NOTIFICATION_BAR_PORT } from "./keykeeper-bar-port";
 
 jest.mock("lit", () => ({ render: jest.fn() }));
 jest.mock("@lit-labs/signals", () => ({
@@ -16,18 +19,14 @@ jest.mock("../content/components/notification/confirmation/container", () => ({
 }));
 
 describe("the save prompt after a save", () => {
-  const parentOrigin = "https://saved.example.test";
   /** The background's answers the prompt is waiting for, in the order it asked. */
   let unanswered: Array<() => void>;
+  /** The bar's port to the background, which sends it what to show (keykeeper-bar-port.ts). */
+  let port: chrome.runtime.Port;
 
   beforeEach(() => {
-    // The bar reads its parent's origin from its own address when it loads, so
-    // it's loaded once that address is set.
-    Object.defineProperty(globalThis, "location", {
-      value: { search: `?parentOrigin=${encodeURIComponent(parentOrigin)}` },
-      writable: true,
-      configurable: true,
-    });
+    port = createPortSpyMock(NOTIFICATION_BAR_PORT);
+    jest.mocked(chrome.runtime.connect).mockReturnValue(port);
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("./bar");
     unanswered = [];
@@ -47,20 +46,15 @@ describe("the save prompt after a save", () => {
 
   /** The background opens the save prompt, as it does again each time the tab changes. */
   const openPrompt = () =>
-    postWindowMessage(
-      {
-        command: "initNotificationBar",
-        initData: { type: "add", isVaultLocked: false, removeIndividualVault: false },
-      },
-      parentOrigin,
-      globalThis.parent,
-    );
+    sendPortMessage(port, {
+      command: "initNotificationBar",
+      initData: { type: "add", isVaultLocked: false, removeIndividualVault: false },
+    });
   const saveDone = () =>
-    postWindowMessage(
-      { command: "saveCipherAttemptCompleted", data: { itemName: "saved.example.test" } },
-      parentOrigin,
-      globalThis.parent,
-    );
+    sendPortMessage(port, {
+      command: "saveCipherAttemptCompleted",
+      data: { itemName: "saved.example.test" },
+    });
   const backgroundAnswers = async () => {
     unanswered.splice(0).forEach((answer) => answer());
     await new Promise((resolve) => setTimeout(resolve, 0));

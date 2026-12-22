@@ -16,6 +16,7 @@ import { Message, IntraprocessMessageSender } from "@bitwarden/common/platform/m
 import { UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { CipherType } from "@bitwarden/common/vault/enums";
+import { VaultMessages } from "@bitwarden/common/vault/enums/vault-messages.enum";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 
 // FIXME (PM-22628): Popup imports are forbidden in background
@@ -41,6 +42,7 @@ import { BrowserApi } from "../platform/browser/browser-api";
 import BrowserPopupUtils from "../platform/browser/browser-popup-utils";
 import { BrowserEnvironmentService } from "../platform/services/browser-environment.service";
 import { BrowserPlatformUtilsService } from "../platform/services/platform-utils/browser-platform-utils.service";
+import { stampWebExtSender } from "../platform/utils/web-ext-sender";
 
 import MainBackground from "./main.background";
 import RuntimeBackground from "./runtime.background";
@@ -580,25 +582,67 @@ describe("RuntimeBackground logout dispatch", () => {
   });
 });
 
-describe("RuntimeBackground vault referrer gating", () => {
+// Keykeeper: a web page reaches the background only through the page script, and only the
+// web vault's own top frame, by its exact origin, gets an answer or opens anything (DESIGN.md,
+// "What a web page learns from the extension"). Upstream took a host name the page script
+// passed along, its own region hosts included, and any page when no one was signed in.
+describe("RuntimeBackground web vault origin gating", () => {
   const environmentWebVaultUrl = "https://vault.selfhosted.test";
   const regionWebVaultUrl = "https://vault.bitwarden.com";
+  const userId = "user-1" as UserId;
 
   let runtimeBackground: RuntimeBackground;
   let environmentService: MockProxy<BrowserEnvironmentService>;
+  let accountService: MockProxy<AccountService>;
+  let main: MockProxy<MainBackground>;
+
+  const page = (url: string, extra: Partial<chrome.runtime.MessageSender> = {}) =>
+    ({
+      id: chrome.runtime.id,
+      tab: { id: 7, windowId: 1 },
+      frameId: 0,
+      url,
+      ...extra,
+    }) as chrome.runtime.MessageSender;
+
+  // What a page can't be: the same host over http, on another port, upstream's region host, a
+  // sibling, the web vault in a frame.
+  const notTheVault = [
+    page("http://vault.selfhosted.test/sso-connector.html"),
+    page("https://vault.selfhosted.test:8443/sso-connector.html"),
+    page(`${regionWebVaultUrl}/sso-connector.html`),
+    page("https://attacker.test/"),
+    page(`${environmentWebVaultUrl}/sso-connector.html`, { frameId: 4 }),
+  ];
+
+  /** A message as it arrives from another context: tagged, with the browser's sender. */
+  const fromPage = <T extends Record<string, unknown>>(
+    message: T,
+    sender: chrome.runtime.MessageSender,
+  ) => {
+    stampWebExtSender(message, sender);
+    return tagAsExternalMessage(message as any);
+  };
 
   beforeEach(() => {
     (chrome.runtime as any).onInstalled = { addListener: jest.fn() };
 
+    const environment = { getWebVaultUrl: () => environmentWebVaultUrl } as Environment;
     environmentService = mock<BrowserEnvironmentService>();
-    environmentService.environment$ = new BehaviorSubject({
-      getWebVaultUrl: () => environmentWebVaultUrl,
-    } as Environment);
+    environmentService.environment$ = new BehaviorSubject(environment);
+    environmentService.getEnvironment$.mockReturnValue(new BehaviorSubject(environment));
     environmentService.availableRegions.mockReturnValue([
       { key: Region.US, domain: "bitwarden.com", urls: { webVault: regionWebVaultUrl } },
     ] as RegionConfig[]);
 
+    accountService = mock<AccountService>();
+    accountService.activeAccount$ = new BehaviorSubject({ id: userId } as any);
+    accountService.accounts$ = new BehaviorSubject({ [userId]: {} } as any);
+
+    main = mock<MainBackground>();
     runtimeBackground = createRuntimeBackground({
+      main,
+      accountService,
       environmentService,
       messagingService: mock<MessagingService>(),
     });
@@ -608,85 +652,169 @@ describe("RuntimeBackground vault referrer gating", () => {
     jest.resetAllMocks();
   });
 
+  describe("the install check", () => {
+    const check = { command: VaultMessages.checkBwInstalled };
+
+    it("answers the account's own web vault, locked or not", async () => {
+      await expect(
+        runtimeBackground.processMessageWithSender(
+          check,
+          page(`${environmentWebVaultUrl}/#/vault`),
+        ),
+      ).resolves.toBe(true);
+    });
+
+    it("answers no other page", async () => {
+      for (const sender of notTheVault) {
+        await expect(runtimeBackground.processMessageWithSender(check, sender)).resolves.toBe(
+          false,
+        );
+      }
+    });
+
+    it("answers no page, the web vault included, without an account", async () => {
+      accountService.activeAccount$ = new BehaviorSubject(null);
+
+      await expect(
+        runtimeBackground.processMessageWithSender(check, page(`${environmentWebVaultUrl}/`)),
+      ).resolves.toBe(false);
+    });
+  });
+
+  describe.each([
+    [VaultMessages.OpenAtRiskPasswords, () => main.openAtRisksPasswordsPage],
+    [VaultMessages.OpenBrowserExtensionToUrl, () => main.openTheExtensionToPage],
+  ])("%s", (command, action) => {
+    it("opens the extension for the account's own web vault", async () => {
+      await runtimeBackground.processMessage(
+        fromPage({ command }, page(`${environmentWebVaultUrl}/#/reports`)),
+      );
+
+      expect(action()).toHaveBeenCalled();
+    });
+
+    it("opens nothing for any other page", async () => {
+      for (const sender of notTheVault) {
+        await runtimeBackground.processMessage(fromPage({ command }, sender));
+      }
+
+      expect(action()).not.toHaveBeenCalled();
+      expect(main.openPopup).not.toHaveBeenCalled();
+    });
+
+    it("opens nothing for any page, the web vault included, with no one signed in", async () => {
+      accountService.activeAccount$ = new BehaviorSubject(null);
+      accountService.accounts$ = new BehaviorSubject({});
+
+      await runtimeBackground.processMessage(
+        fromPage({ command }, page(`${environmentWebVaultUrl}/#/reports`)),
+      );
+      await runtimeBackground.processMessage(fromPage({ command }, page("https://attacker.test/")));
+
+      expect(action()).not.toHaveBeenCalled();
+      expect(main.openPopup).not.toHaveBeenCalled();
+    });
+
+    it("still opens the extension when the extension itself asks", async () => {
+      await runtimeBackground.processMessage({ command });
+
+      expect(action()).toHaveBeenCalled();
+    });
+  });
+
   describe("authResult", () => {
-    const message = (referrer: string) => ({
-      command: "authResult",
-      code: "code",
-      state: "state",
-      referrer,
-    });
+    const message = { command: "authResult", code: "code", state: "state" };
 
-    it("opens the SSO popout when the referrer is the configured web vault", async () => {
+    it("opens the SSO popout for the top frame of the web vault being signed into", async () => {
       await runtimeBackground.processMessageWithSender(
-        message("vault.selfhosted.test"),
-        {} as chrome.runtime.MessageSender,
+        { ...message, referrer: "vault.selfhosted.test" },
+        page(`${environmentWebVaultUrl}/sso-connector.html?code=code&state=state`),
       );
 
       expect(openSsoAuthResultPopout).toHaveBeenCalled();
     });
 
-    it("opens the SSO popout when the referrer is a known region's web vault", async () => {
+    it("takes it with no one signed in, as signing in has it", async () => {
+      accountService.activeAccount$ = new BehaviorSubject(null);
+
       await runtimeBackground.processMessageWithSender(
-        message("vault.bitwarden.com"),
-        {} as chrome.runtime.MessageSender,
+        message,
+        page(`${environmentWebVaultUrl}/sso-connector.html`),
       );
 
       expect(openSsoAuthResultPopout).toHaveBeenCalled();
     });
 
-    it("ignores a referrer that is not a known vault", async () => {
-      await runtimeBackground.processMessageWithSender(
-        message("attacker.test"),
-        {} as chrome.runtime.MessageSender,
-      );
+    it("ignores any other page, whatever host name the message names, and closes no tab", async () => {
+      const closeTab = jest.spyOn(BrowserApi, "closeTab").mockResolvedValue(undefined);
+
+      for (const sender of notTheVault) {
+        await runtimeBackground.processMessageWithSender(
+          { ...message, referrer: "vault.selfhosted.test" },
+          sender,
+        );
+      }
 
       expect(openSsoAuthResultPopout).not.toHaveBeenCalled();
-    });
-
-    it("ignores a message with no referrer", async () => {
-      await runtimeBackground.processMessageWithSender(
-        { command: "authResult", code: "code", state: "state" },
-        {} as chrome.runtime.MessageSender,
-      );
-
-      expect(openSsoAuthResultPopout).not.toHaveBeenCalled();
+      expect(closeTab).not.toHaveBeenCalled();
+      expect(main.openPopup).not.toHaveBeenCalled();
     });
   });
 
   describe("webAuthnResult", () => {
-    const message = (referrer: string) => ({
-      command: "webAuthnResult",
-      data: "data",
-      remember: true,
-      referrer,
-    });
+    const message = () => ({ command: "webAuthnResult", data: "data", remember: true });
 
-    it("opens the WebAuthn popout when the referrer is the configured web vault", async () => {
-      await runtimeBackground.processMessage(message("vault.selfhosted.test"));
+    it("opens the WebAuthn popout for the top frame of the web vault being signed into", async () => {
+      await runtimeBackground.processMessage(
+        fromPage(message(), page(`${environmentWebVaultUrl}/webauthn-connector.html`)),
+      );
 
       expect(openTwoFactorAuthWebAuthnPopout).toHaveBeenCalled();
     });
 
-    it("opens the WebAuthn popout when the referrer is a known region's web vault", async () => {
-      await runtimeBackground.processMessage(message("vault.bitwarden.com"));
-
-      expect(openTwoFactorAuthWebAuthnPopout).toHaveBeenCalled();
-    });
-
-    it("ignores a referrer that is not a known vault", async () => {
-      await runtimeBackground.processMessage(message("attacker.test"));
+    it("ignores any other page, whatever host name the message names", async () => {
+      for (const sender of notTheVault) {
+        await runtimeBackground.processMessage(
+          fromPage({ ...message(), referrer: "vault.selfhosted.test" }, sender),
+        );
+      }
 
       expect(openTwoFactorAuthWebAuthnPopout).not.toHaveBeenCalled();
     });
 
-    it("ignores a message with no referrer", async () => {
-      await runtimeBackground.processMessage({
-        command: "webAuthnResult",
-        data: "data",
-        remember: true,
-      });
+    it("ignores a message with no sender the browser vouches for", async () => {
+      await runtimeBackground.processMessage({ ...message(), referrer: "vault.selfhosted.test" });
 
       expect(openTwoFactorAuthWebAuthnPopout).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("telling web vault tabs the extension is installed", () => {
+    it("tells only tabs at the account's own web vault, by exact origin", async () => {
+      jest.spyOn(BrowserApi, "tabsQuery").mockResolvedValue([
+        { id: 1, url: `${environmentWebVaultUrl}/#/vault` },
+        { id: 2, url: "https://vault.selfhosted.test:8443/" },
+        { id: 3, url: "http://vault.selfhosted.test/" },
+      ] as chrome.tabs.Tab[]);
+      const executeScript = jest
+        .spyOn(BrowserApi, "executeScriptInTab")
+        .mockResolvedValue(undefined);
+
+      await runtimeBackground.sendBwInstalledMessageToVault();
+
+      expect(executeScript).toHaveBeenCalledTimes(1);
+      expect(executeScript).toHaveBeenCalledWith(1, expect.anything());
+    });
+
+    it("tells no tab without an account", async () => {
+      accountService.activeAccount$ = new BehaviorSubject(null);
+      const tabsQuery = jest.spyOn(BrowserApi, "tabsQuery");
+      const executeScript = jest.spyOn(BrowserApi, "executeScriptInTab");
+
+      await runtimeBackground.sendBwInstalledMessageToVault();
+
+      expect(tabsQuery).not.toHaveBeenCalled();
+      expect(executeScript).not.toHaveBeenCalled();
     });
   });
 });

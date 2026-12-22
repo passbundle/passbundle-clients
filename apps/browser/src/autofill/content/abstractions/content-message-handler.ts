@@ -13,6 +13,8 @@ type ContentMessageWindowData = {
 type ContentMessageWindowEventParams = {
   data: ContentMessageWindowData;
   referrer: string;
+  // Keykeeper: the page's origin, as the browser reports it in the message event.
+  origin: string;
 };
 
 type ContentMessageWindowEventHandlers = {

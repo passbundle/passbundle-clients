@@ -1,5 +1,6 @@
 import { EVENTS, TYPE_CHECK } from "@bitwarden/common/autofill/constants";
 
+import { dispatchOwnFillEvent } from "../keykeeper/own-fill-events";
 import AutofillScript, {
   AutofillInsertActions,
   FillScript,
@@ -375,7 +376,8 @@ class InsertAutofillContentService implements InsertAutofillContentServiceInterf
   private simulateInputElementChangedEvent(element: FormFieldElement): void {
     const simulatedInputEvents = [EVENTS.INPUT, EVENTS.CHANGE];
     for (let index = 0; index < simulatedInputEvents.length; index++) {
-      element.dispatchEvent(new Event(simulatedInputEvents[index], { bubbles: true }));
+      // Keykeeper: marked as PassBundle's own fill (keykeeper/own-fill-events.ts).
+      dispatchOwnFillEvent(element, new Event(simulatedInputEvents[index], { bubbles: true }));
     }
   }
 }

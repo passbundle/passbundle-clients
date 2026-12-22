@@ -74,6 +74,7 @@ import { GeneratorHistoryService } from "@bitwarden/generator-history";
 // FIXME (PM-22628): Popup imports are forbidden in background
 // eslint-disable-next-line no-restricted-imports
 import { openUnlockPopout } from "../../auth/popup/utils/auth-popout-window";
+import { originOf } from "../../keykeeper/web-vault-sender";
 import { BrowserApi } from "../../platform/browser/browser-api";
 // FIXME (PM-22628): Popup imports are forbidden in background
 // eslint-disable-next-line no-restricted-imports
@@ -183,6 +184,24 @@ export class OverlayBackground implements OverlayBackgroundInterface {
   private credentialPipelineSubscription: Subscription | undefined;
   private pageDetailsForTab: PageDetailsForTab = {};
   private subFrameOffsetsForTab: SubFrameOffsetsForTab = {};
+  /**
+   * Keykeeper: the sub-frame positionings this asked frames for by window message, by token: the
+   * tab and the frame asked, the frame that must report next (the one above the last), the offsets
+   * reported so far, and when it was asked (keykeeperAskSubFrameByWindowMessage).
+   */
+  private keykeeperSubFramePositionings = new Map<
+    string,
+    {
+      tabId: number;
+      frameId: number;
+      nextFrameId: number;
+      top: number;
+      left: number;
+      parentFrameIds: number[];
+      hops: number;
+      asked: number;
+    }
+  >();
   private portKeyForTab: Record<number, string> = {};
   private expiredPorts: chrome.runtime.Port[] = [];
   private inlineMenuButtonPort: chrome.runtime.Port | null = null;
@@ -249,13 +268,20 @@ export class OverlayBackground implements OverlayBackgroundInterface {
     checkIsAutofillInlineMenuButtonVisible: () => this.checkIsInlineMenuButtonVisible(),
     checkIsAutofillInlineMenuListVisible: () => this.checkIsInlineMenuListVisible(),
     getCurrentTabFrameId: ({ sender }) => this.getSenderFrameId(sender),
+    keykeeperSubFramePositioning: ({ message, sender }) =>
+      this.keykeeperContinueSubFramePositioning(message, sender),
     updateSubFrameData: ({ message, sender }) => this.updateSubFrameData(message, sender),
     triggerSubFrameFocusInRebuild: ({ sender }) =>
       void this.withSenderTab(sender, () => this.triggerSubFrameFocusInRebuild(sender)),
+    // Keykeeper: only for a positioning this asked for, and for the frame it asked about, never
+    // a frame the message names (keykeeperSubFramePositionings).
     destroyAutofillInlineMenuListeners: ({ message, sender }) =>
-      void this.withSenderTab(sender, (tab) =>
-        this.triggerDestroyInlineMenuListeners(tab, message.subFrameData?.frameId),
-      ),
+      void this.withSenderTab(sender, (tab) => {
+        const asked = this.keykeeperTakeSubFramePositioning(message, tab);
+        if (asked != null) {
+          this.triggerDestroyInlineMenuListeners(tab, asked.frameId);
+        }
+      }),
     collectPageDetailsResponse: ({ message, sender }) => this.storePageDetails(message, sender),
     doFullSync: () => this.updateOverlayCiphers(),
     addedCipher: () => this.updateOverlayCiphers(),
@@ -1323,13 +1349,166 @@ export class OverlayBackground implements OverlayBackgroundInterface {
     ) {
       return;
     }
-    const frameId = message.subFrameData.frameId;
+    // Keykeeper: only for a positioning this asked for, from the top frame, and for the frame it
+    // asked, whatever frame the message names (keykeeperAskSubFrameByWindowMessage). The frames'
+    // own scripts no longer send this: the background adds the offsets up itself
+    // (keykeeperContinueSubFramePositioning).
+    if (sender.frameId !== 0) {
+      return;
+    }
+    const asked = this.keykeeperTakeSubFramePositioning(message, sender.tab);
+    if (asked == null) {
+      return;
+    }
+    const frameId = asked.frameId;
     if (frameId !== null && frameId !== undefined) {
       const subFrameOffsetsForTab = this.subFrameOffsetsForTab[sender.tab.id];
       if (subFrameOffsetsForTab) {
-        subFrameOffsetsForTab.set(frameId, message.subFrameData);
+        subFrameOffsetsForTab.set(frameId, { ...message.subFrameData, frameId });
       }
     }
+  }
+
+  /**
+   * Keykeeper: asks a frame to find its place by window message, when its parent can't find it
+   * by address, and only the frame with the field the person is in. The page around the frame
+   * sees that message, so it carries only a token, goes only to the parent's exact origin, as the
+   * browser reports it, and is sent only while the person is acting in that frame
+   * (autofill-overlay-content.service.ts). Each frame above measures the frame the message came
+   * from and reports it here (keykeeperContinueSubFramePositioning). With no origin to send to (an
+   * opaque or blank parent), nothing is asked (DESIGN.md, "What a web page learns from the
+   * extension").
+   */
+  private async keykeeperAskSubFrameByWindowMessage(tab: chrome.tabs.Tab, frameId: number) {
+    const tabId = tab.id;
+    if (
+      tabId == null ||
+      this.focusedFieldData?.tabId !== tabId ||
+      this.focusedFieldData?.frameId !== frameId
+    ) {
+      return;
+    }
+    const frame = await BrowserApi.getFrameDetails({ tabId, frameId });
+    if (frame == null || frame.parentFrameId == null || frame.parentFrameId < 0) {
+      return;
+    }
+    const parentOrigin = await this.keykeeperFrameOrigin(tabId, frame.parentFrameId);
+    if (parentOrigin == null) {
+      return;
+    }
+    const now = Date.now();
+    for (const [token, asked] of this.keykeeperSubFramePositionings) {
+      if (now - asked.asked > 60_000) {
+        this.keykeeperSubFramePositionings.delete(token);
+      }
+    }
+    const token = Utils.newGuid();
+    this.keykeeperSubFramePositionings.set(token, {
+      tabId,
+      frameId,
+      nextFrameId: frame.parentFrameId,
+      top: 0,
+      left: 0,
+      parentFrameIds: [0],
+      hops: 0,
+      asked: now,
+    });
+    await BrowserApi.tabSendMessage(
+      tab,
+      {
+        command: "getSubFrameOffsetsFromWindowMessage",
+        subFrameId: frameId,
+        keykeeperToken: token,
+        keykeeperParentOrigin: parentOrigin,
+      },
+      { frameId },
+    );
+  }
+
+  /** Keykeeper: the exact origin of a frame, or null when it has none. */
+  private async keykeeperFrameOrigin(tabId: number, frameId: number) {
+    const frame = await BrowserApi.getFrameDetails({ tabId, frameId });
+    return originOf(frame?.url);
+  }
+
+  /** Keykeeper: a positioning this asked for in this tab, by the message's token, taken once. */
+  private keykeeperTakeSubFramePositioning(
+    message: OverlayBackgroundExtensionMessage,
+    tab: chrome.tabs.Tab,
+  ) {
+    const token = message.keykeeperToken;
+    const asked =
+      typeof token === "string" ? this.keykeeperSubFramePositionings.get(token) : undefined;
+    if (asked == null || asked.tabId !== tab.id) {
+      return null;
+    }
+    this.keykeeperSubFramePositionings.delete(token);
+    return asked;
+  }
+
+  /**
+   * Keykeeper: a frame reports where, in its own view, the frame below it sits, for a positioning
+   * this asked for (its token). Only the frame above the last one reported may report, so no
+   * frame can skip a step or answer for another, and the offsets are the ones the frames measured
+   * of their own frame elements, never a position a page put in a message. The answer is this
+   * frame's id and its parent's exact origin, to post to next, or, from the top frame, the
+   * positioning is done and kept here. Null for anything this didn't ask for, or past the depth
+   * the menu goes to, where the frame's menu listeners are taken down, as upstream did.
+   */
+  private async keykeeperContinueSubFramePositioning(
+    message: OverlayBackgroundExtensionMessage,
+    sender: chrome.runtime.MessageSender,
+  ): Promise<{ frameId: number; parentOrigin: string | null } | null> {
+    const token = message.keykeeperToken;
+    const asked =
+      typeof token === "string" ? this.keykeeperSubFramePositionings.get(token) : undefined;
+    const tab = sender.tab;
+    const frameId = sender.frameId;
+    if (
+      asked == null ||
+      tab?.id == null ||
+      asked.tabId !== tab.id ||
+      frameId == null ||
+      frameId !== asked.nextFrameId ||
+      !Number.isFinite(message.top) ||
+      !Number.isFinite(message.left)
+    ) {
+      return null;
+    }
+
+    asked.top += message.top;
+    asked.left += message.left;
+    asked.parentFrameIds.push(frameId);
+    asked.hops++;
+    if (asked.hops >= MAX_SUB_FRAME_DEPTH) {
+      this.keykeeperSubFramePositionings.delete(token);
+      this.subFrameOffsetsForTab[tab.id]?.set(asked.frameId, null);
+      this.triggerDestroyInlineMenuListeners(tab, asked.frameId);
+      return null;
+    }
+
+    if (frameId === 0) {
+      this.keykeeperSubFramePositionings.delete(token);
+      this.subFrameOffsetsForTab[tab.id]?.set(asked.frameId, {
+        frameId: asked.frameId,
+        top: asked.top,
+        left: asked.left,
+        parentFrameIds: asked.parentFrameIds,
+      });
+      return { frameId, parentOrigin: null };
+    }
+
+    const frame = await BrowserApi.getFrameDetails({ tabId: tab.id, frameId });
+    const parentOrigin =
+      frame == null || frame.parentFrameId == null || frame.parentFrameId < 0
+        ? null
+        : await this.keykeeperFrameOrigin(tab.id, frame.parentFrameId);
+    if (frame == null || parentOrigin == null) {
+      this.keykeeperSubFramePositionings.delete(token);
+      return null;
+    }
+    asked.nextFrameId = frame.parentFrameId;
+    return { frameId, parentOrigin };
   }
 
   /**
@@ -1442,11 +1621,10 @@ export class OverlayBackground implements OverlayBackgroundInterface {
 
       if (!subFrameOffset) {
         subFrameOffsetsForTab.set(frameId, null);
-        BrowserApi.tabSendMessage(
-          tab,
-          { command: "getSubFrameOffsetsFromWindowMessage", subFrameId: frameId },
-          { frameId },
-        ).catch((error) => this.logService.error(error));
+        // Keykeeper: by window message only as keykeeperAskSubFrameByWindowMessage says.
+        this.keykeeperAskSubFrameByWindowMessage(tab, frameId).catch((error) =>
+          this.logService.error(error),
+        );
         return;
       }
 

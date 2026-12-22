@@ -26,11 +26,11 @@ import {
   AutofillOverlayElement,
   InlineMenuAccountCreationFieldType,
   InlineMenuFillTypes,
-  MAX_SUB_FRAME_DEPTH,
   RedirectFocusDirection,
 } from "../enums/autofill-overlay.enum";
 import { isStreetTextArea } from "../keykeeper/address-fields";
 import { isOneTimeCodeField } from "../keykeeper/one-time-code-fields";
+import { isOwnFillEvent } from "../keykeeper/own-fill-events";
 import AutofillField from "../models/autofill-field";
 import AutofillPageDetails from "../models/autofill-page-details";
 import { AutofillInlineMenuContentService } from "../overlay/inline-menu/abstractions/autofill-inline-menu-content.service";
@@ -42,7 +42,6 @@ import {
   elementIsSelectElement,
   getAttributeBoolean,
   isReadonlyOrDisabledFormFieldElement,
-  isSubFramePositioningMessageData,
   elementIsAnchorElement,
   elementIsButtonElement,
   elementIsTypeSubmitElement,
@@ -55,7 +54,6 @@ import { getSubFrameUrlVariations } from "../utils/url-variations";
 import {
   AutofillOverlayContentExtensionMessageHandlers,
   AutofillOverlayContentService as AutofillOverlayContentServiceInterface,
-  SubFrameOffsetWindowMessageData,
 } from "./abstractions/autofill-overlay-content.service";
 import { DomElementVisibilityService } from "./abstractions/dom-element-visibility.service";
 import { DomQueryService } from "./abstractions/dom-query.service";
@@ -70,6 +68,9 @@ import {
 
 /** Keykeeper: room for a list's own arrow, left of which the menu's button goes. */
 const KEYKEEPER_LIST_ARROW_WIDTH = 20;
+
+/** Keykeeper: how long a trusted key, click, or touch counts, without `navigator.userActivation`. */
+const KEYKEEPER_GESTURE_WINDOW_MS = 1000;
 
 export class AutofillOverlayContentService implements AutofillOverlayContentServiceInterface {
   pageDetailsUpdateRequired = false;
@@ -92,6 +93,12 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   private closeInlineMenuOnRedirectTimeout: number | NodeJS.Timeout | null = null;
   private focusInlineMenuListTimeout: number | NodeJS.Timeout | null = null;
   private eventHandlersMemo: { [key: string]: EventListener } = {};
+  /**
+   * Keykeeper: when the person last pressed a key, clicked, or touched in this frame (a trusted
+   * event), for browsers without `navigator.userActivation` (keykeeperGestureNow).
+   */
+  private keykeeperLastGesture = 0;
+  private readonly keykeeperPersonEvents = ["pointerdown", "mousedown", "touchstart", "keydown"];
   private readonly extensionMessageHandlers: AutofillOverlayContentExtensionMessageHandlers = {
     addNewVaultItemFromOverlay: ({ message }) => this.addNewVaultItem(message),
     focusMostRecentlyFocusedField: () => this.focusMostRecentlyFocusedField(),
@@ -194,6 +201,7 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       return;
     }
     this.isMonitoring = true;
+    this.keykeeperWatchForPerson();
     void this.getInlineMenuCardsVisibility();
     void this.getInlineMenuIdentitiesVisibility();
     void this.getInlineMenuSshKeysVisibility();
@@ -213,6 +221,7 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
    */
   stopMonitoring(): void {
     this.isMonitoring = false;
+    this.keykeeperStopWatchingForPerson();
     globalThis.document.removeEventListener(
       EVENTS.DOMCONTENTLOADED,
       this.setupGlobalEventListeners,
@@ -244,6 +253,44 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     this.mostRecentlyFocusedField = null;
     this.focusedFieldData = null;
     this.pageDetailsUpdateRequired = false;
+  }
+
+  /** Keykeeper: listens, before the page can, for the person's first key, click, or touch. */
+  private keykeeperWatchForPerson() {
+    for (const type of this.keykeeperPersonEvents) {
+      globalThis.addEventListener(type, this.keykeeperNotePerson, { capture: true, passive: true });
+    }
+  }
+
+  private keykeeperStopWatchingForPerson() {
+    for (const type of this.keykeeperPersonEvents) {
+      globalThis.removeEventListener(type, this.keykeeperNotePerson, { capture: true });
+    }
+  }
+
+  private keykeeperNotePerson = (event: Event) => {
+    if (!EventSecurity.isEventTrusted(event)) {
+      return;
+    }
+    this.keykeeperLastGesture = Date.now();
+  };
+
+  /**
+   * Keykeeper: whether the person is acting in this frame right now: the browser's transient user
+   * activation where it has one (`navigator.userActivation.isActive`), otherwise a trusted key,
+   * click, or touch in the last second. Until then the inline menu adds nothing to the page, and
+   * this script reports nothing that would add it, so a page that scripts a focus, on load or
+   * from a timer after the person scrolled or clicked something else, can't tell whether PassBundle
+   * is there or anyone is signed in (DESIGN.md, "What a web page learns from the extension").
+   */
+  private keykeeperGestureNow(): boolean {
+    const activation = (
+      globalThis.navigator as Navigator & { userActivation?: { isActive?: unknown } }
+    )?.userActivation;
+    if (typeof activation?.isActive === "boolean") {
+      return activation.isActive;
+    }
+    return Date.now() - this.keykeeperLastGesture < KEYKEEPER_GESTURE_WINDOW_MS;
   }
 
   /**
@@ -733,6 +780,8 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
    * Handles the repositioning of the autofill overlay when the form is submitted.
    */
   private handleFormFieldSubmitEvent = () => {
+    // Keykeeper: the values here are only ones the person typed or pasted, or PassBundle filled
+    // (handleFormFieldInputEvent), so a form a script filled in and submitted offers nothing.
     void this.sendExtensionMessage("formFieldSubmitted", this.getFormFieldData());
   };
 
@@ -747,6 +796,8 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       return;
     }
 
+    // Keykeeper: only values the person typed or pasted, or PassBundle filled
+    // (handleFormFieldInputEvent).
     return this.getFormFieldData();
   };
 
@@ -872,7 +923,14 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       // typed before Enter were missing from what the save and update prompts
       // offered, and a prompt offered a password without them (DESIGN.md,
       // "Missed save prompts on fast sites").
-      () => {
+      (event: Event) => {
+        // Keykeeper: only the person's own typing or pasting (a trusted event), or PassBundle's
+        // fill, counts. A page's script setting a value and sending an input event changes
+        // nothing PassBundle keeps or shows: no value for the save and update prompts, no menu
+        // (DESIGN.md, "What a web page learns from the extension").
+        if (event == null || !(EventSecurity.isEventTrusted(event) || isOwnFillEvent(event))) {
+          return;
+        }
         this.keepTypedValue(formFieldElement);
         debounced();
       },
@@ -922,6 +980,8 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       forceCloseInlineMenu: true,
     });
 
+    // Keykeeper: this runs only for the person's own input or PassBundle's fill
+    // (handleFormFieldInputEvent).
     if (!formFieldElement?.value) {
       await this.sendExtensionMessage("openAutofillInlineMenu");
     }
@@ -935,8 +995,12 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
    * @param formFieldElement
    * @private
    */
-  private storeModifiedFormElement(formFieldElement: ElementWithOpId<FillableFormFieldElement>) {
-    if (formFieldElement !== this.mostRecentlyFocusedField) {
+  private storeModifiedFormElement(
+    formFieldElement: ElementWithOpId<FillableFormFieldElement>,
+    // Keykeeper: false for a value already there when the field was set up (above).
+    noteFocus = true,
+  ) {
+    if (noteFocus && formFieldElement !== this.mostRecentlyFocusedField) {
       void this.updateMostRecentlyFocusedField(formFieldElement);
     }
 
@@ -1071,6 +1135,12 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
    * @param formFieldElement - The form field element that triggered the focus event.
    */
   private async triggerFormFieldFocusedAction(formFieldElement: ElementWithOpId<FormFieldElement>) {
+    // Keykeeper: a focus the person isn't causing right now (a page's script, on load or from a
+    // timer, or the page's own autofocus) opens nothing; the person's click or key opens the
+    // menu then (keykeeperGestureNow).
+    if (!this.keykeeperGestureNow()) {
+      return;
+    }
     if (await this.isFieldCurrentlyFilling()) {
       return;
     }
@@ -1610,8 +1680,15 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   ) {
     this.formFieldElements.set(formFieldElement, autofillFieldData);
 
-    if (elementIsFillableFormField(formFieldElement) && !!formFieldElement.value) {
-      this.storeModifiedFormElement(formFieldElement);
+    // Keykeeper: a value the page put there before anyone typed counts for the prompts only
+    // for a field that isn't a password (a username the site remembers, say), and isn't taken
+    // as the field the person is in (DESIGN.md, "What a web page learns from the extension").
+    if (
+      elementIsFillableFormField(formFieldElement) &&
+      !!formFieldElement.value &&
+      formFieldElement.type !== "password"
+    ) {
+      this.storeModifiedFormElement(formFieldElement, false);
     }
 
     this.setupFormFieldElementEventListeners(formFieldElement);
@@ -1752,25 +1829,38 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   /**
    * Posts a message to the parent frame to calculate the sub frame offset of the current frame.
    *
+   * Keykeeper: the page around this frame sees this message, so it carries only the background's
+   * token, no position, and goes only while the person is acting in this frame
+   * (keykeeperGestureNow), only to the parent's exact origin, which the background read from the
+   * browser. Each frame above measures the frame the message came from and tells the background,
+   * which adds the offsets up itself (calculateSubFramePositioning). Upstream posted positions to
+   * any origin ("*") as soon as the background asked, which a page with a login form in a frame
+   * learned from.
+   *
    * @param message - The message object from the extension.
    */
   private getSubFrameOffsetsFromWindowMessage(message: any) {
-    // `postMessage` accepts `any` message, which disables typechecking, so typecheck it early
-    const subFrameData: SubFrameOffsetWindowMessageData = {
-      frameId: message.subFrameId,
-      left: 0,
-      top: 0,
-      parentFrameIds: [0],
-      subFrameDepth: 0,
-    };
+    const parentOrigin: unknown = message?.keykeeperParentOrigin;
+    const token: unknown = message?.keykeeperToken;
+    if (
+      !this.keykeeperGestureNow() ||
+      typeof parentOrigin !== "string" ||
+      parentOrigin === "" ||
+      parentOrigin === "*" ||
+      typeof token !== "string" ||
+      token === ""
+    ) {
+      return;
+    }
 
-    globalThis.parent.postMessage(
-      {
-        command: "calculateSubFramePositioning",
-        subFrameData,
-      },
-      "*",
-    );
+    try {
+      globalThis.parent.postMessage(
+        { command: "calculateSubFramePositioning", keykeeperToken: token },
+        parentOrigin,
+      );
+    } catch {
+      // Not an origin postMessage takes: nothing is sent.
+    }
   }
 
   /**
@@ -1810,53 +1900,60 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
    * Calculates the sub frame positioning for the current frame
    * through all parent frames until the top frame is reached.
    *
+   * Keykeeper: a page can post this message itself, so nothing in it is taken but the
+   * background's token. This frame measures the frame element the message came from, which must
+   * be one of its own frames, and sends that offset to the background, which checks the token and
+   * that this frame is the one above the last, adds the offsets up itself, and says where to post
+   * next (the parent's exact origin), or that the top was reached. A made-up message, or one from
+   * anything but a child frame, measures and passes on nothing (DESIGN.md, "What a web page
+   * learns from the extension").
+   *
    * @param event - The message event.
    */
   private calculateSubFramePositioning = async (event: MessageEvent<unknown>) => {
-    if (!isSubFramePositioningMessageData(event.data)) {
-      return;
-    }
-    const { subFrameData } = event.data;
-
-    subFrameData.subFrameDepth++;
-    if (subFrameData.subFrameDepth >= MAX_SUB_FRAME_DEPTH) {
-      void this.sendExtensionMessage("destroyAutofillInlineMenuListeners", { subFrameData });
+    const data = event.data as { command?: unknown; keykeeperToken?: unknown } | null;
+    const token = data?.keykeeperToken;
+    if (typeof token !== "string" || token === "") {
       return;
     }
 
-    let subFrameOffsets: SubFrameOffsetData;
+    let childFrame: HTMLIFrameElement | null = null;
     const iframes = globalThis.document.querySelectorAll("iframe");
     for (let i = 0; i < iframes.length; i++) {
-      if (iframes[i].contentWindow === event.source) {
-        const iframeElement = iframes[i];
-        subFrameOffsets = this.calculateSubFrameOffsets(
-          iframeElement,
-          undefined,
-          subFrameData.frameId,
-        );
-
-        if (!subFrameOffsets) {
-          return;
-        }
-
-        subFrameData.top += subFrameOffsets.top;
-        subFrameData.left += subFrameOffsets.left;
-
-        const parentFrameId = await this.sendExtensionMessage("getCurrentTabFrameId");
-        if (typeof parentFrameId !== "undefined") {
-          subFrameData.parentFrameIds?.push(parentFrameId);
-        }
-
+      if (event.source != null && iframes[i].contentWindow === event.source) {
+        childFrame = iframes[i];
         break;
       }
     }
-
-    if (globalThis.window.self !== globalThis.window.top) {
-      globalThis.parent.postMessage({ command: "calculateSubFramePositioning", subFrameData }, "*");
+    if (childFrame == null) {
       return;
     }
 
-    void this.sendExtensionMessage("updateSubFrameData", { subFrameData });
+    const offsets = this.calculateSubFrameOffsets(childFrame);
+    if (!offsets) {
+      return;
+    }
+
+    const nextHop: unknown = await this.sendExtensionMessage("keykeeperSubFramePositioning", {
+      keykeeperToken: token,
+      top: offsets.top,
+      left: offsets.left,
+    });
+    if (!isKeykeeperNextHop(nextHop) || nextHop.parentOrigin == null) {
+      return;
+    }
+    if (globalThis.window.self === globalThis.window.top) {
+      return;
+    }
+
+    try {
+      globalThis.parent.postMessage(
+        { command: "calculateSubFramePositioning", keykeeperToken: token },
+        nextHop.parentOrigin,
+      );
+    } catch {
+      // Not an origin postMessage takes: nothing is sent.
+    }
   };
 
   /**
@@ -2114,4 +2211,21 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     this.stopMonitoring();
     this.userFilledFields = null;
   }
+}
+
+/**
+ * Keykeeper: the background's answer to a frame passing a sub-frame positioning on: this frame's
+ * id, and the exact origin of the frame above it (null in the top frame).
+ */
+function isKeykeeperNextHop(
+  value: unknown,
+): value is { frameId: number; parentOrigin: string | null } {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const { frameId, parentOrigin } = value as Record<string, unknown>;
+  return (
+    Number.isFinite(frameId) &&
+    (parentOrigin === null || (typeof parentOrigin === "string" && parentOrigin !== ""))
+  );
 }

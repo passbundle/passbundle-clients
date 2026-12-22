@@ -55,14 +55,23 @@ import { KeykeeperRolloutPeopleComponent } from "./rollout-people.component";
     <bit-container>
       <p bitTypography="body1">
         Who's using it at each client, and whom to go and help: the clients that need help first.
-        <a bitLink [href]="guide" target="_blank" rel="noopener noreferrer" data-testid="rollout-guide"
+        <a
+          bitLink
+          [href]="guide"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="rollout-guide"
           >How to run a rollout</a
         >
       </p>
       @if (loading()) {
         <bit-icon name="bwi-spinner" class="bwi-spin tw-text-muted" title="Loading"></bit-icon>
       } @else if (error(); as message) {
-        <bit-callout type="danger" title="Couldn't load the Rollout page" data-testid="rollout-error">
+        <bit-callout
+          type="danger"
+          title="Couldn't load the Rollout page"
+          data-testid="rollout-error"
+        >
           <p>{{ message }}</p>
           <button bitButton buttonType="primary" type="button" (click)="load()">Try again</button>
         </bit-callout>
@@ -82,16 +91,18 @@ import { KeykeeperRolloutPeopleComponent } from "./rollout-people.component";
         >
           All clients
         </button>
-        <h2 bitTypography="h3" data-testid="rollout-client-name">{{ client.name }}</h2>
-        <app-keykeeper-rollout-card
-          [summary]="client"
-          [computers]="computersOf(client.organizationId)"
-          [wide]="true"
-        />
-        <h3 bitTypography="h4" class="tw-mt-6">People</h3>
+        <!-- The heading, numbers, and people all come from the latest page, together. -->
         @if (people(); as page) {
+          <h2 bitTypography="h3" data-testid="rollout-client-name">{{ page.name }}</h2>
+          <app-keykeeper-rollout-card
+            [summary]="page"
+            [computers]="computersOf(page.organizationId)"
+            [wide]="true"
+          />
+          <h3 bitTypography="h4" class="tw-mt-6">People</h3>
           <app-keykeeper-rollout-people [page]="page" />
         } @else if (peopleError(); as message) {
+          <h2 bitTypography="h3" data-testid="rollout-client-name">{{ client.name }}</h2>
           <p bitTypography="body2" data-testid="rollout-people-error">
             Couldn't load {{ client.name }}'s people. {{ message }}
           </p>
@@ -104,8 +115,8 @@ import { KeykeeperRolloutPeopleComponent } from "./rollout-people.component";
         </p>
         @if (clients().length === 0) {
           <p bitTypography="body1" data-testid="rollout-no-clients">
-            No clients to show. You see a client here where you're its owner or admin, or your
-            role there can access reports.
+            No clients to show. You see a client here where you're its owner or admin, or your role
+            there can access reports.
           </p>
         } @else {
           <div
@@ -159,6 +170,12 @@ export class KeykeeperMspRolloutComponent implements OnInit {
   protected readonly open = signal<RolloutSummary | null>(null);
   protected readonly people = signal<RolloutPage | null>(null);
   protected readonly peopleError = signal<string | null>(null);
+  /**
+   * Each opening's number: an answer, or an error, counts only for the latest
+   * one, so a slow answer to an earlier opening, of this client or another,
+   * never replaces it.
+   */
+  private readonly openings = { latest: 0 };
 
   async ngOnInit() {
     await this.load();
@@ -167,7 +184,7 @@ export class KeykeeperMspRolloutComponent implements OnInit {
   protected async load() {
     this.loading.set(true);
     this.error.set(null);
-    this.open.set(null);
+    this.closeClient();
     try {
       const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
       const { msps } = readMspList(
@@ -201,25 +218,27 @@ export class KeykeeperMspRolloutComponent implements OnInit {
     return this.computers()?.get(organizationId) ?? null;
   }
 
-  /** Opens a client's people, from the organization's own route. */
+  /** Opens a client's people, numbers and all, from the organization's own route. */
   protected async openClient(client: RolloutSummary) {
+    const opening = ++this.openings.latest;
     this.open.set(client);
     this.people.set(null);
     this.peopleError.set(null);
     try {
       const page = await getOrgRollout(this.apiService, client.organizationId);
-      if (this.open()?.organizationId === client.organizationId) {
+      if (opening === this.openings.latest) {
         this.people.set(page);
       }
     } catch (e) {
       this.logService.error(e);
-      if (this.open()?.organizationId === client.organizationId) {
+      if (opening === this.openings.latest) {
         this.peopleError.set(plainErrorMessage(e));
       }
     }
   }
 
   protected closeClient() {
+    this.openings.latest++;
     this.open.set(null);
     this.people.set(null);
     this.peopleError.set(null);

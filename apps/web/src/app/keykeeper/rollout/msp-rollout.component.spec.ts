@@ -14,7 +14,7 @@ import { HeaderModule } from "../../layouts/header/header.module";
 
 import { KeykeeperMspRolloutComponent } from "./msp-rollout.component";
 import { RolloutSummary } from "./rollout";
-import { daysAgo, person, summary } from "./rollout.test-helper";
+import { daysAgo, pending, person, summary } from "./rollout.test-helper";
 
 const MSPS = {
   data: [
@@ -36,6 +36,7 @@ const DENTAL = client("dental", "Acme Dental", {
   using: 1,
   stopped: 1,
   neverStarted: 1,
+  noRecord: 0,
   waiting: 1,
 });
 const LAW = client("law", "Baker Law", {
@@ -43,13 +44,14 @@ const LAW = client("law", "Baker Law", {
   using: 4,
   stopped: 0,
   neverStarted: 0,
+  noRecord: 0,
   waiting: 0,
 });
 // A technician whose role at Cafe is a custom one with Access reports.
 const CAFE = client(
   "cafe",
   "Cafe Rio",
-  { activeWeek: 0, using: 0, stopped: 0, neverStarted: 2, waiting: 0 },
+  { activeWeek: 0, using: 0, stopped: 0, neverStarted: 2, noRecord: 0, waiting: 0 },
   { health: null },
 );
 
@@ -164,6 +166,12 @@ describe("KeykeeperMspRolloutComponent", () => {
     for (const n of Array.from(dental.querySelectorAll('[data-testid="rollout-number"]'))) {
       expect(n.getAttribute("title")!.length).toBeGreaterThan(10);
     }
+    // The numbers come first, then the bar.
+    const firstNumber = dental.querySelector('[data-testid="rollout-number"]')!;
+    const bar = dental.querySelector('[data-testid="rollout-bar"]')!;
+    expect(
+      firstNumber.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // A client the extension inventory doesn't list has no Computers group.
     expect(law.textContent).not.toContain("Computers");
     // A custom role's card leaves weak, reused, and computers to owners and admins.
@@ -216,7 +224,7 @@ describe("KeykeeperMspRolloutComponent", () => {
             lastActiveAt: null,
             lastAction: null,
           }),
-          person({ memberId: "4", name: null, email: "dee@dental.test", status: "invited" }),
+          pending({ memberId: "4", email: "dee@dental.test", status: "invited" }),
         ],
       },
     });
@@ -235,11 +243,16 @@ describe("KeykeeperMspRolloutComponent", () => {
       "Ana",
     ]);
     const lastActive = all("rollout-person-last-active").map((n) => n.textContent!.trim());
-    expect(lastActive).toEqual(["20 days ago", "never", "today", "today"]);
+    expect(lastActive).toEqual(["20 days ago", "never", "", "today"]);
+    // Nothing about the invited person's account: blank, never "None" or "No".
+    expect(all("rollout-person-devices")[2].textContent!.trim()).toBe("");
+    expect(all("rollout-person-two-step")[2].textContent!.trim()).toBe("");
     expect(all("rollout-person-last-did")[0].textContent!.trim()).toBe(
       "Copied a password, 20 days ago",
     );
-    expect(all("rollout-person-devices")[0].textContent!.trim()).toBe("Chrome extension, 2 days ago");
+    expect(all("rollout-person-devices")[0].textContent!.trim()).toBe(
+      "Chrome extension, 2 days ago",
+    );
     expect(all("rollout-person-status")[2].textContent!.replace(/\s+/g, " ").trim()).toBe(
       "Waiting Invited, hasn't joined yet",
     );
@@ -248,6 +261,103 @@ describe("KeykeeperMspRolloutComponent", () => {
     fixture.detectChanges();
     expect(all("rollout-card-name").length).toBe(2);
     expect(all("rollout-person").length).toBe(0);
+  });
+
+  it("shows the latest answer when a client is opened again, and a late one changes nothing", async () => {
+    await render({
+      "/keykeeper/msp": MSPS,
+      "/keykeeper/msp/northwind/rollout": { data: [DENTAL] },
+    });
+    // Each opening's answer waits until the test lets it go.
+    const held: ((page: unknown) => void)[] = [];
+    api.send.mockImplementation(async (_method: string, path: string) => {
+      if (path === "/keykeeper/organizations/dental/rollout") {
+        return new Promise((resolve) => held.push(resolve));
+      }
+      throw { statusCode: 404 };
+    });
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    // Open, back, and open again: two answers on their way.
+    all("rollout-open-client")[0].click();
+    await settle();
+    all("rollout-back")[0].click();
+    await settle();
+    all("rollout-open-client")[0].click();
+    await settle();
+    expect(held.length).toBe(2);
+
+    // Since the first was asked, Ben started using it: the second answer
+    // comes first, and the heading, numbers, and people are all its.
+    const fresh = {
+      ...DENTAL,
+      name: "Acme Dental",
+      using: { ...DENTAL.using, using: 2, stopped: 0 },
+      members: [
+        person({ memberId: "1", name: "Ana", status: "using" }),
+        person({ memberId: "2", name: "Ben", status: "using" }),
+      ],
+    };
+    const stale = {
+      ...DENTAL,
+      name: "Acme Dental (before)",
+      members: [person({ memberId: "2", name: "Ben", status: "stopped" })],
+    };
+    held[1](fresh);
+    await settle();
+    const shown = () => [
+      all("rollout-client-name")[0].textContent!.trim(),
+      all("rollout-using-line")[0].textContent!.trim(),
+      all("rollout-person-name").map((n) => n.textContent!.trim()),
+    ];
+    expect(shown()).toEqual(["Acme Dental", "2 of 4 using it", ["Ana", "Ben"]]);
+
+    // The first answer arrives late: nothing changes.
+    held[0](stale);
+    await settle();
+    expect(shown()).toEqual(["Acme Dental", "2 of 4 using it", ["Ana", "Ben"]]);
+  });
+
+  it("says activity is a sign-in or renewal on a server without an event log, on the card and in the people", async () => {
+    const noLog: RolloutSummary = {
+      ...DENTAL,
+      eventLog: false,
+      history: { eventLog: false, keptDays: null, since: null },
+    };
+    await render({
+      "/keykeeper/msp": MSPS,
+      "/keykeeper/msp/northwind/rollout": { data: [noLog] },
+      "/keykeeper/organizations/dental/rollout": {
+        ...noLog,
+        members: [
+          person({
+            memberId: "1",
+            name: "Ana",
+            status: "using",
+            lastActiveAt: daysAgo(0),
+            lastAction: null,
+            devices: [{ type: 2, kind: "extension", lastSeenAt: daysAgo(0) }],
+          }),
+        ],
+      },
+    });
+    const note = () => all("rollout-group-note").map((n) => n.textContent!.trim());
+    expect(note().some((n) => n.includes("signed in or renewed their sessions"))).toBe(true);
+    const active = fixture.debugElement.query(By.css('[data-number="activeWeek"]'));
+    expect(active.nativeElement.getAttribute("title")).toBe(
+      "A device of theirs signed in or renewed its session in the last 7 days.",
+    );
+    all("rollout-open-client")[0].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(note().some((n) => n.includes("signed in or renewed their sessions"))).toBe(true);
+    expect(all("rollout-person-status")[0].textContent!.trim()).toBe("Using it");
+    expect(all("rollout-person-last-active")[0].textContent!.trim()).toBe("today");
+    expect(all("rollout-person-last-did")[0].textContent!.trim()).toBe("Action not recorded");
   });
 
   it("says why it couldn't load, with Try again", async () => {

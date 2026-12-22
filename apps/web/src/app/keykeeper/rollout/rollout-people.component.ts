@@ -7,7 +7,6 @@ import {
   deviceWords,
   lastActionWords,
   lastActiveWords,
-  NO_EVENT_LOG,
   personName,
   RolloutPage,
   RolloutPerson,
@@ -30,7 +29,8 @@ type PersonRow = {
   lastActive: string;
   lastActiveDate: string | null;
   lastDid: string;
-  devices: { label: string; seen: string; date: string }[];
+  /** Null for someone not let in yet: nothing about their account is shown. */
+  devices: { label: string; seen: string; date: string }[] | null;
   twoStep: string;
   wayBack: string;
   ownLogins: number | null;
@@ -41,16 +41,14 @@ type PersonRow = {
  * "Rollout"): "Stopped using it" and "Never started" first, then "Waiting",
  * then "Using it", each with when they joined, when they were last active and
  * what they last did, in words, their devices by kind, and their two-step
- * login and way back. Never which item, and never a device's name.
+ * login and way back. Never which item, and never a device's name. Someone
+ * not let in yet has their address and status only: the rest is blank.
  */
 @Component({
   selector: "app-keykeeper-rollout-people",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [SharedModule],
   template: `
-    @if (!page().eventLog) {
-      <p bitTypography="helper" data-testid="rollout-no-event-log">{{ noEventLog }}</p>
-    }
     @if (rows().length === 0) {
       <p bitTypography="body2" data-testid="rollout-nobody">Nobody here yet.</p>
     } @else {
@@ -58,12 +56,15 @@ type PersonRow = {
         <ng-container header>
           <tr>
             <th bitCell>Person</th>
-            <th bitCell title="Using it, stopped using it, never started, or waiting">Status</th>
-            <th bitCell title="The last time they signed in or used one of the organization's items">
-              Last active
+            <th
+              bitCell
+              title="Using it, stopped using it, never started, no recorded activity, or waiting"
+            >
+              Status
             </th>
+            <th bitCell [title]="lastActiveTitle()">Last active</th>
             <th bitCell title="The kind of thing they last did, never which item">Last did</th>
-            <th bitCell title="Each kind of device they signed in on, and when it was last seen">
+            <th bitCell title="Each kind of device they signed in on, and when it last checked in">
               Devices
             </th>
             @if (showOwnLogins()) {
@@ -77,7 +78,9 @@ type PersonRow = {
             <tr bitRow data-testid="rollout-person" [attr.data-email]="row.email ?? row.name">
               <!-- A long email breaks rather than widening the page. -->
               <td bitCell class="tw-align-top" style="overflow-wrap: anywhere">
-                <span class="tw-font-semibold" data-testid="rollout-person-name">{{ row.name }}</span>
+                <span class="tw-font-semibold" data-testid="rollout-person-name">{{
+                  row.name
+                }}</span>
                 @if (row.email) {
                   <small class="tw-block tw-text-muted">{{ row.email }}</small>
                 }
@@ -112,12 +115,17 @@ type PersonRow = {
                 {{ row.lastDid }}
               </td>
               <td bitCell class="tw-align-top" data-testid="rollout-person-devices">
-                @for (device of row.devices; track $index) {
-                  <span class="tw-block" [title]="device.date" data-testid="rollout-person-device"
-                    >{{ device.label }}, {{ device.seen }}</span
-                  >
-                } @empty {
-                  <span class="tw-text-muted">None</span>
+                @if (row.devices; as devices) {
+                  @for (device of devices; track $index) {
+                    <span
+                      class="tw-block"
+                      [title]="'Last checked in ' + device.date"
+                      data-testid="rollout-person-device"
+                      >{{ device.label }}, {{ device.seen }}</span
+                    >
+                  } @empty {
+                    <span class="tw-text-muted">None</span>
+                  }
                 }
               </td>
               @if (showOwnLogins()) {
@@ -126,7 +134,9 @@ type PersonRow = {
                 </td>
               }
               <td bitCell class="tw-align-top" data-testid="rollout-person-safer">
-                <span class="tw-block" data-testid="rollout-person-two-step">{{ row.twoStep }}</span>
+                <span class="tw-block" data-testid="rollout-person-two-step">{{
+                  row.twoStep
+                }}</span>
                 <small class="tw-block tw-text-muted" data-testid="rollout-person-way-back">{{
                   row.wayBack
                 }}</small>
@@ -141,32 +151,64 @@ type PersonRow = {
 export class KeykeeperRolloutPeopleComponent {
   readonly page = input.required<RolloutPage>();
 
-  protected readonly noEventLog = NO_EVENT_LOG;
   protected readonly rows = computed(() => {
     const page = this.page();
-    return sortPeople(page.members).map((person) => personRow(person, page.asOf));
+    const eventLog = page.history?.eventLog ?? page.eventLog;
+    return sortPeople(page.members).map((person) => personRow(person, page.asOf, eventLog));
   });
+  protected readonly lastActiveTitle = computed(() =>
+    (this.page().history?.eventLog ?? this.page().eventLog)
+      ? "The last time they signed in or used one of the organization's items"
+      : "The last time one of their devices signed in or renewed its session",
+  );
   /** Own folders come with "Work and personal": the column shows once the server sends them. */
   protected readonly showOwnLogins = computed(() =>
     this.page().members.some((person) => typeof person.ownLogins === "number"),
   );
 }
 
-/** A person's row: everything in words, worked out from the server's time. */
-export function personRow(person: RolloutPerson, asOf: string): PersonRow {
+/**
+ * A person's row: everything in words, worked out from the server's time.
+ * Someone not let in yet: their address and status, and blanks, never "no".
+ * Where the history may be incomplete, nothing found is "not recorded", not
+ * "never"; on a server without an event log, what someone did isn't kept.
+ */
+export function personRow(person: RolloutPerson, asOf: string, eventLog = true): PersonRow {
   const name = personName(person);
   const status = statusWords(person.status);
-  const joinedPeople = person.status !== "invited" && person.status !== "waiting";
-  let joined: string | null = null;
-  if (joinedPeople) {
-    joined =
-      person.joinedAt == null ? "Joined: not recorded" : `Joined ${dateWords(person.joinedAt)}`;
+  const pending = person.status === "invited" || person.status === "waiting";
+  if (pending) {
+    return {
+      memberId: person.memberId,
+      name,
+      email: person.email != null && person.email !== name ? person.email : null,
+      joined: null,
+      status: status.words,
+      statusDetail: status.detail,
+      color: statusColor(person.status),
+      lastActive: "",
+      lastActiveDate: null,
+      lastDid: "",
+      devices: null,
+      twoStep: "",
+      wayBack: "",
+      ownLogins: null,
+    };
   }
+  const joined =
+    person.joinedAt == null ? "Joined: not recorded" : `Joined ${dateWords(person.joinedAt)}`;
+  const noRecord = person.status === "noRecord";
   const action = person.lastAction;
-  const lastDid =
-    action == null
-      ? "Nothing yet"
-      : `${lastActionWords(action.type)}, ${lastActiveWords(action.at, asOf)}`;
+  let lastDid: string;
+  if (action != null) {
+    lastDid = `${lastActionWords(action.type)}, ${lastActiveWords(action.at, asOf)}`;
+  } else if (!eventLog) {
+    lastDid = "Action not recorded";
+  } else if (noRecord) {
+    lastDid = "Nothing recorded";
+  } else {
+    lastDid = "Nothing yet";
+  }
   return {
     memberId: person.memberId,
     name,
@@ -175,16 +217,17 @@ export function personRow(person: RolloutPerson, asOf: string): PersonRow {
     status: status.words,
     statusDetail: status.detail,
     color: statusColor(person.status),
-    lastActive: lastActiveWords(person.lastActiveAt, asOf),
+    lastActive: lastActiveWords(person.lastActiveAt, asOf, noRecord ? "not recorded" : "never"),
     lastActiveDate: person.lastActiveAt == null ? null : dateWords(person.lastActiveAt),
     lastDid,
-    devices: person.devices.map((device) => ({
+    devices: (person.devices ?? []).map((device) => ({
       label: deviceWords(device.type),
       seen: lastActiveWords(device.lastSeenAt, asOf),
       date: dateWords(device.lastSeenAt),
     })),
-    twoStep: person.twoStep ? "Two-step login on" : "No two-step login",
-    wayBack: wayBackWords(person.wayBack),
+    twoStep:
+      person.twoStep == null ? "" : person.twoStep ? "Two-step login on" : "No two-step login",
+    wayBack: person.wayBack == null ? "" : wayBackWords(person.wayBack),
     ownLogins: typeof person.ownLogins === "number" ? person.ownLogins : null,
   };
 }

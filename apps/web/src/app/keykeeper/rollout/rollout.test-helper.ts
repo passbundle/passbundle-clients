@@ -15,10 +15,11 @@ export function summary(fields: Partial<RolloutSummary> = {}): RolloutSummary {
     name: "Contoso",
     asOf: AS_OF,
     eventLog: true,
+    history: { eventLog: true, keptDays: null, since: null },
     people: { invited: 1, waiting: 1, joined: 10 },
     setUp: { extension: 8, desktop: 3, phone: 2 },
     movedIn: { sharedLogins: 42 },
-    using: { activeWeek: 5, using: 6, stopped: 3, neverStarted: 1, waiting: 2 },
+    using: { activeWeek: 5, using: 6, stopped: 3, neverStarted: 1, noRecord: 0, waiting: 2 },
     safer: { twoStep: 7, wayBack: 9 },
     health: { on: true, reported: 6, weak: 4, reused: 5 },
     ...fields,
@@ -37,6 +38,23 @@ export function person(fields: Partial<RolloutPerson> = {}): RolloutPerson {
     devices: [],
     twoStep: true,
     wayBack: { organization: true, code: false, strict: false },
+    ...fields,
+  };
+}
+
+/** Someone not let in yet, as the server sends them: their address and status, nothing else. */
+export function pending(fields: Partial<RolloutPerson> = {}): RolloutPerson {
+  return {
+    memberId: "p",
+    name: null,
+    email: "dee@contoso.test",
+    status: "invited",
+    joinedAt: null,
+    lastActiveAt: null,
+    lastAction: null,
+    devices: null,
+    twoStep: null,
+    wayBack: null,
     ...fields,
   };
 }

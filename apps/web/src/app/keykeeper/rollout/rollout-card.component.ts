@@ -4,19 +4,13 @@ import { CardComponent } from "@bitwarden/components";
 
 import { SharedModule } from "../../shared";
 
-import {
-  barSegments,
-  rolloutGroups,
-  RolloutComputers,
-  RolloutSummary,
-  usingLine,
-} from "./rollout";
+import { barSegments, rolloutGroups, RolloutComputers, RolloutSummary, usingLine } from "./rollout";
 
 /**
- * Keykeeper: one organization's Rollout card (DESIGN.md, "Rollout"): its bar
- * of who's using it, who stopped, who never started, and who's waiting, with
- * the same in words beside it, then its numbers in groups, each with its one
- * line under the pointer and to screen readers. The MSP console shows one per
+ * Keykeeper: one organization's Rollout card (DESIGN.md, "Rollout"): its
+ * numbers first, in groups, each with its one line under the pointer and to
+ * screen readers, then its bar of who's using it, who stopped, who never
+ * started, and who's waiting, with the same in words above it. The MSP console shows one per
  * client; an organization's own page shows its one.
  */
 @Component({
@@ -29,7 +23,41 @@ import {
       @if (heading()) {
         <h3 bitTypography="h4" class="tw-mb-1" data-testid="rollout-card-name">{{ s.name }}</h3>
       }
-      <p bitTypography="body1" class="tw-mb-2 tw-font-semibold" data-testid="rollout-using-line">
+      <div class="tw-mt-2 tw-grid tw-gap-x-6 tw-gap-y-4" [style.grid-template-columns]="columns()">
+        @for (group of groups(); track group.title) {
+          <section [attr.aria-label]="group.title" data-testid="rollout-group">
+            <h4 class="tw-mb-1 tw-text-sm tw-font-semibold tw-text-main">{{ group.title }}</h4>
+            @if (group.numbers.length > 0) {
+              <div class="tw-flex tw-flex-wrap tw-gap-x-5 tw-gap-y-2">
+                @for (n of group.numbers; track n.key) {
+                  <div
+                    class="tw-flex tw-flex-col"
+                    [title]="n.explain"
+                    data-testid="rollout-number"
+                    [attr.data-number]="n.key"
+                  >
+                    <span class="tw-text-2xl tw-font-semibold tw-leading-tight tw-text-main">{{
+                      n.value
+                    }}</span>
+                    <span class="tw-text-xs tw-text-muted">{{ n.label }}</span>
+                    <span class="tw-sr-only">{{ n.explain }}</span>
+                  </div>
+                }
+              </div>
+            }
+            @if (group.note) {
+              <p class="tw-mb-0 tw-mt-1 tw-text-xs tw-text-muted" data-testid="rollout-group-note">
+                {{ group.note }}
+              </p>
+            }
+          </section>
+        }
+      </div>
+      <p
+        bitTypography="body1"
+        class="tw-mb-2 tw-mt-4 tw-font-semibold"
+        data-testid="rollout-using-line"
+      >
         {{ line() }}
       </p>
       @if (segments().length > 0) {
@@ -61,36 +89,6 @@ import {
           }
         </ul>
       }
-      <div class="tw-mt-4 tw-grid tw-gap-x-6 tw-gap-y-4" [style.grid-template-columns]="columns()">
-        @for (group of groups(); track group.title) {
-          <section [attr.aria-label]="group.title" data-testid="rollout-group">
-            <h4 class="tw-mb-1 tw-text-sm tw-font-semibold tw-text-main">{{ group.title }}</h4>
-            @if (group.numbers.length > 0) {
-              <div class="tw-flex tw-flex-wrap tw-gap-x-5 tw-gap-y-2">
-                @for (n of group.numbers; track n.key) {
-                  <div
-                    class="tw-flex tw-flex-col"
-                    [title]="n.explain"
-                    data-testid="rollout-number"
-                    [attr.data-number]="n.key"
-                  >
-                    <span class="tw-text-2xl tw-font-semibold tw-leading-tight tw-text-main">{{
-                      n.value
-                    }}</span>
-                    <span class="tw-text-xs tw-text-muted">{{ n.label }}</span>
-                    <span class="tw-sr-only">{{ n.explain }}</span>
-                  </div>
-                }
-              </div>
-            }
-            @if (group.note) {
-              <p class="tw-mb-0 tw-mt-1 tw-text-xs tw-text-muted" data-testid="rollout-group-note">
-                {{ group.note }}
-              </p>
-            }
-          </section>
-        }
-      </div>
       <ng-content></ng-content>
     </bit-card>
   `,

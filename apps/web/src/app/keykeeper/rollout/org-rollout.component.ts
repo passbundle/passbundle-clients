@@ -46,14 +46,23 @@ function organizationIdOf(route: ActivatedRoute): string | null {
     <bit-container>
       <p bitTypography="body1">
         Who's using it, and whom to go and help.
-        <a bitLink [href]="guide" target="_blank" rel="noopener noreferrer" data-testid="rollout-guide"
+        <a
+          bitLink
+          [href]="guide"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="rollout-guide"
           >How to run a rollout</a
         >
       </p>
       @if (loading()) {
         <bit-icon name="bwi-spinner" class="bwi-spin tw-text-muted" title="Loading"></bit-icon>
       } @else if (error(); as message) {
-        <bit-callout type="danger" title="Couldn't load the Rollout page" data-testid="rollout-error">
+        <bit-callout
+          type="danger"
+          title="Couldn't load the Rollout page"
+          data-testid="rollout-error"
+        >
           <p>{{ message }}</p>
           <button bitButton buttonType="primary" type="button" (click)="load()">Try again</button>
         </bit-callout>

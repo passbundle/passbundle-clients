@@ -11,6 +11,7 @@ import {
   getMspRollout,
   getOrgComputers,
   getOrgRollout,
+  historyNote,
   lastActionWords,
   lastActiveWords,
   OWNERS_AND_ADMINS,
@@ -21,7 +22,8 @@ import {
   usingLine,
   wayBackWords,
 } from "./rollout";
-import { AS_OF, daysAgo, person, summary } from "./rollout.test-helper";
+import { personRow } from "./rollout-people.component";
+import { AS_OF, daysAgo, pending, person, summary } from "./rollout.test-helper";
 
 describe("last active, in words", () => {
   it("says today, yesterday, days, months, and years, from the server's time", () => {
@@ -37,6 +39,28 @@ describe("last active, in words", () => {
 
   it("never says something happened in the future", () => {
     expect(lastActiveWords(daysAgo(-3), AS_OF)).toBe("today");
+  });
+
+  it("counts whole days since, as the statuses do, so the words are the same in every time zone", () => {
+    const hours = (n: number) => new Date(Date.parse(AS_OF) - n * 3_600_000).toISOString();
+    // 13 days and 23 hours: still using it, and so "13 days ago" everywhere.
+    expect(lastActiveWords(hours(13 * 24 + 23), AS_OF)).toBe("13 days ago");
+    // Exactly 14 days, when someone stops.
+    expect(lastActiveWords(hours(14 * 24), AS_OF)).toBe("14 days ago");
+    // 23 hours ago is less than a day, across a midnight or not.
+    expect(lastActiveWords(hours(23), AS_OF)).toBe("today");
+    expect(lastActiveWords(hours(25), AS_OF)).toBe("yesterday");
+    // Across the spring and fall clock changes, by elapsed time.
+    expect(lastActiveWords("2026-03-07T12:00:00.000Z", "2026-03-09T12:00:00.000Z")).toBe(
+      "2 days ago",
+    );
+    expect(lastActiveWords("2026-10-31T12:00:00.000Z", "2026-11-02T12:00:00.000Z")).toBe(
+      "2 days ago",
+    );
+  });
+
+  it("says what it was given for no date", () => {
+    expect(lastActiveWords(null, AS_OF, "not recorded")).toBe("not recorded");
   });
 });
 
@@ -112,6 +136,14 @@ describe("the order of people and clients", () => {
     expect(statusWords("waiting")).toEqual({ words: "Waiting", detail: "Waiting for approval" });
     expect(statusWords("stopped").words).toBe("Stopped using it");
     expect(statusWords("neverStarted").words).toBe("Never started");
+    expect(statusWords("noRecord").words).toBe("No recorded activity");
+    expect(
+      sortPeople([
+        person({ name: "Using", status: "using" }),
+        person({ name: "Gone quiet", status: "noRecord" }),
+        person({ name: "Waiting", status: "waiting" }),
+      ]).map((p) => p.name),
+    ).toEqual(["Gone quiet", "Waiting", "Using"]);
   });
 
   it("puts the clients that need help first, and a client with nobody yet last", () => {
@@ -125,7 +157,7 @@ describe("the order of people and clients", () => {
       summary({
         organizationId: name,
         name,
-        using: { activeWeek: using, using, stopped, neverStarted, waiting },
+        using: { activeWeek: using, using, stopped, neverStarted, noRecord: 0, waiting },
       });
     const sorted = sortClients([
       client("Healthy", 9, 1, 0),
@@ -151,7 +183,7 @@ describe("the order of people and clients", () => {
 describe("the bar", () => {
   it("splits everyone into using it, stopped, never started, and waiting, leaving out the empty ones", () => {
     const s = summary({
-      using: { activeWeek: 2, using: 6, stopped: 3, neverStarted: 0, waiting: 3 },
+      using: { activeWeek: 2, using: 6, stopped: 3, neverStarted: 0, noRecord: 0, waiting: 3 },
     });
     expect(barSegments(s).map(({ key, count, percent }) => [key, count, percent])).toEqual([
       ["using", 6, 50],
@@ -164,10 +196,22 @@ describe("the bar", () => {
   it("has nothing to draw for a client with nobody yet", () => {
     const s = summary({
       people: { invited: 0, waiting: 0, joined: 0 },
-      using: { activeWeek: 0, using: 0, stopped: 0, neverStarted: 0, waiting: 0 },
+      using: { activeWeek: 0, using: 0, stopped: 0, neverStarted: 0, noRecord: 0, waiting: 0 },
     });
     expect(barSegments(s)).toEqual([]);
     expect(usingLine(s)).toBe("Nobody invited yet.");
+  });
+
+  it("counts people with no recorded activity in everyone and in a segment of their own", () => {
+    const s = summary({
+      using: { activeWeek: 1, using: 1, stopped: 0, neverStarted: 0, noRecord: 2, waiting: 1 },
+    });
+    expect(barSegments(s).map(({ key, count }) => [key, count])).toEqual([
+      ["using", 1],
+      ["noRecord", 2],
+      ["waiting", 1],
+    ]);
+    expect(usingLine(s)).toBe("1 of 4 using it");
   });
 });
 
@@ -229,7 +273,10 @@ describe("the card's numbers", () => {
 
   it("gives every number its one line", () => {
     const groups = rolloutGroups(
-      summary({ movedIn: { sharedLogins: 1, ownFolderLogins: 2, imported: 3 } }),
+      summary({
+        movedIn: { sharedLogins: 1, ownFolderLogins: 2, imported: 3 },
+        history: { eventLog: true, keptDays: 30, since: daysAgo(30) },
+      }),
       { on: true, reporting: 1, withPasswordManager: 0 },
     );
     const numbers = groups.flatMap((g) => g.numbers);
@@ -303,6 +350,26 @@ describe("the server's answers", () => {
     );
   });
 
+  it("counts each computer once, though two of its people report it, as the MSP console counts them", () => {
+    const report = (deviceId: string, ...flags: string[]) => ({
+      deviceId,
+      profiles: [{ extensions: [{ flags }] }],
+    });
+    // Two accounts on one computer; only the second's report has the flag.
+    expect(
+      computersFromInventory({
+        on: true,
+        computers: [report("shared-pc"), report("shared-pc", "passwordManager")],
+      }),
+    ).toEqual({ on: true, reporting: 1, withPasswordManager: 1 });
+    expect(
+      computersFromInventory({
+        on: true,
+        computers: [report("a", "passwordManager"), report("b"), report("a")],
+      }),
+    ).toEqual({ on: true, reporting: 2, withPasswordManager: 1 });
+  });
+
   it("counts an organization's computers, and those with another password manager", () => {
     const ext = (...flags: string[]) => ({ flags });
     expect(
@@ -356,5 +423,99 @@ describe("the server's answers", () => {
       true,
       true,
     );
+  });
+});
+
+describe("how far back the history goes", () => {
+  it("says so where the log keeps some days or there's no log, and nothing where it has everything", () => {
+    expect(historyNote({ eventLog: true, keptDays: null, since: null })).toBeNull();
+    expect(historyNote({ eventLog: true, keptDays: 30, since: "2026-11-17T12:00:00.000Z" })).toBe(
+      `The event log keeps 30 days, since ${new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+      }).format(new Date("2026-11-17T12:00:00.000Z"))}. Anything older isn't counted.`,
+    );
+    expect(historyNote({ eventLog: false, keptDays: null, since: null })).toContain(
+      "signed in or renewed their sessions",
+    );
+  });
+
+  it("counts no recorded activity apart from never started, and puts the window under Using it", () => {
+    const groups = rolloutGroups(
+      summary({
+        history: { eventLog: true, keptDays: 7, since: daysAgo(7) },
+        using: { activeWeek: 1, using: 1, stopped: 0, neverStarted: 1, noRecord: 3, waiting: 0 },
+      }),
+      null,
+    );
+    const using = groups.find((g) => g.title === "Using it")!;
+    expect(using.numbers.map((n) => [n.label, n.value])).toEqual([
+      ["Active this week", 1],
+      ["Stopped using it", 0],
+      ["Never started", 1],
+      ["No recorded activity", 3],
+    ]);
+    expect(using.note).toContain("The event log keeps 7 days");
+  });
+
+  it("explains activity as a device's sign-in or renewal on a server without an event log", () => {
+    const groups = rolloutGroups(
+      summary({ eventLog: false, history: { eventLog: false, keptDays: null, since: null } }),
+      null,
+    );
+    const using = groups.find((g) => g.title === "Using it")!;
+    const active = using.numbers.find((n) => n.key === "activeWeek")!;
+    expect(active.explain).toBe(
+      "A device of theirs signed in or renewed its session in the last 7 days.",
+    );
+    expect(using.note).toContain("signed in or renewed their sessions");
+  });
+});
+
+describe("each person's row", () => {
+  it("shows someone not let in yet by address and status, with everything else blank, never no", () => {
+    const row = personRow(pending({ status: "waiting", email: "dee@contoso.test" }), AS_OF);
+    expect(row).toMatchObject({
+      name: "dee@contoso.test",
+      email: null,
+      joined: null,
+      status: "Waiting",
+      statusDetail: "Waiting for approval",
+      lastActive: "",
+      lastDid: "",
+      devices: null,
+      twoStep: "",
+      wayBack: "",
+    });
+  });
+
+  it("says an action isn't recorded on a server without an event log, though a device renewed today", () => {
+    const row = personRow(
+      person({
+        status: "using",
+        lastActiveAt: daysAgo(0),
+        lastAction: null,
+        devices: [{ type: 2, kind: "extension", lastSeenAt: daysAgo(0) }],
+      }),
+      AS_OF,
+      false,
+    );
+    expect(row.status).toBe("Using it");
+    expect(row.lastActive).toBe("today");
+    expect(row.lastDid).toBe("Action not recorded");
+  });
+
+  it("says nothing is recorded, not never, where the history may be incomplete", () => {
+    const row = personRow(
+      person({ status: "noRecord", lastActiveAt: null, lastAction: null }),
+      AS_OF,
+    );
+    expect(row.status).toBe("No recorded activity");
+    expect(row.lastActive).toBe("not recorded");
+    expect(row.lastDid).toBe("Nothing recorded");
+    const never = personRow(
+      person({ status: "neverStarted", lastActiveAt: null, lastAction: null }),
+      AS_OF,
+    );
+    expect([never.lastActive, never.lastDid]).toEqual(["never", "Nothing yet"]);
   });
 });

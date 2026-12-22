@@ -11,21 +11,29 @@
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 
-/** A person's status, as the server works it out. */
-export type RolloutStatus = "using" | "stopped" | "neverStarted" | "invited" | "waiting";
+/**
+ * A person's status, as the server works it out. "noRecord" is someone let
+ * in with nothing in the history the server still has, which may not go
+ * back to when they joined.
+ */
+export type RolloutStatus =
+  "using" | "stopped" | "neverStarted" | "noRecord" | "invited" | "waiting";
 
 export type RolloutDevice = {
   /** Upstream's device type. */
   type: number;
   kind: "extension" | "desktop" | "phone" | "web" | "other";
-  /** When it last signed in or renewed its session. */
+  /** When it last checked in: a sign-in, a session renewal, or another update of the device. */
   lastSeenAt: string;
 };
 
-/** One of an organization's own people. */
+/**
+ * One of an organization's own people. Until an owner or admin lets them in,
+ * the server sends their address and status only: everything about their
+ * account is null, which the page leaves blank.
+ */
 export type RolloutPerson = {
   memberId: string;
-  /** Null until they've accepted, or when they have none. */
   name: string | null;
   email: string | null;
   status: RolloutStatus;
@@ -34,11 +42,21 @@ export type RolloutPerson = {
   lastActiveAt: string | null;
   /** Upstream's event type of the newest thing they did, and when. */
   lastAction: { type: number; at: string } | null;
-  devices: RolloutDevice[];
-  twoStep: boolean;
-  wayBack: { organization: boolean; code: boolean; strict: boolean };
+  devices: RolloutDevice[] | null;
+  twoStep: boolean | null;
+  wayBack: { organization: boolean; code: boolean; strict: boolean } | null;
   /** The logins in their own folder ("Work and personal"), once the server sends it. */
   ownLogins?: number | null;
+};
+
+/** How much of people's activity the server still has. */
+export type RolloutHistory = {
+  /** The server keeps an event log. Without one, activity is the devices' last check-in. */
+  eventLog: boolean;
+  /** The days the event log keeps, or null for all of it. */
+  keptDays: number | null;
+  /** Where the kept history starts, or null for all of it. */
+  since: string | null;
 };
 
 /** One organization's numbers, as both routes send them. */
@@ -47,8 +65,8 @@ export type RolloutSummary = {
   name: string;
   /** The server's time, which statuses and "today" are worked out from. */
   asOf: string;
-  /** The server keeps an event log. Without one, activity is the devices' last sign-in. */
   eventLog: boolean;
+  history: RolloutHistory;
   people: { invited: number; waiting: number; joined: number };
   setUp: { extension: number; desktop: number; phone: number };
   /** Own folders and imports come with "Work and personal", once the server sends them. */
@@ -58,6 +76,7 @@ export type RolloutSummary = {
     using: number;
     stopped: number;
     neverStarted: number;
+    noRecord: number;
     waiting: number;
   };
   safer: { twoStep: number; wayBack: number };
@@ -85,6 +104,7 @@ export const EXPLAIN = {
   activeWeek: "Signed in, or used one of the organization's items, in the last 7 days.",
   stopped: "Used it before, and nothing for 14 days or more.",
   neverStarted: "Joined, and haven't used it yet.",
+  noRecord: "Joined, and nothing in the history the server still has.",
   twoStep: "Joined people with two-step login on.",
   wayBack:
     "Joined people who can get back in if they forget their master password, or who chose Strict.",
@@ -93,6 +113,12 @@ export const EXPLAIN = {
   reporting: "Computers whose desktop app reports their browser extensions.",
   otherManager: "Computers that still have another password manager's extension.",
 } as const;
+
+/** The lines that say something else on a server without an event log, where activity is a device's check-in. */
+const EXPLAIN_WITHOUT_LOG: Partial<Record<keyof typeof EXPLAIN, string>> = {
+  activeWeek: "A device of theirs signed in or renewed its session in the last 7 days.",
+  stopped: "A device of theirs signed in before, and nothing for 14 days or more.",
+};
 
 export type RolloutNumber = {
   key: keyof typeof EXPLAIN;
@@ -103,15 +129,36 @@ export type RolloutNumber = {
 
 export type RolloutGroup = { title: string; numbers: RolloutNumber[]; note: string | null };
 
-const stat = (key: keyof typeof EXPLAIN, label: string, value: number): RolloutNumber => ({
-  key,
-  label,
-  value,
-  explain: EXPLAIN[key],
-});
-
 /** Owners and admins see the numbers about people's own passwords and computers; others don't. */
 export const OWNERS_AND_ADMINS = "Owners and admins see these.";
+
+/** On a server without an event log, where each person's activity comes from. */
+export const NO_EVENT_LOG =
+  "This server doesn't keep an event log, so activity here is when each person's devices last signed in or renewed their sessions.";
+
+/** A date for a title or a line: "Dec 17, 2026". */
+export function dateWords(at: string): string {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(at));
+}
+
+/**
+ * What the page says about how far back its history goes, or null where the
+ * server has all of it: on a server without an event log, where activity
+ * comes from; where the log keeps some days, which.
+ */
+export function historyNote(history: RolloutHistory | undefined): string | null {
+  if (history == null) {
+    return null;
+  }
+  if (!history.eventLog) {
+    return NO_EVENT_LOG;
+  }
+  if (history.keptDays != null) {
+    const since = history.since == null ? "" : `, since ${dateWords(history.since)}`;
+    return `The event log keeps ${history.keptDays} days${since}. Anything older isn't counted.`;
+  }
+  return null;
+}
 
 /**
  * A card's groups of numbers, in the page's order. Weak and reused, and
@@ -123,6 +170,13 @@ export function rolloutGroups(
   s: RolloutSummary,
   computers: RolloutComputers | null,
 ): RolloutGroup[] {
+  const eventLog = s.history?.eventLog ?? s.eventLog;
+  const stat = (key: keyof typeof EXPLAIN, label: string, value: number): RolloutNumber => ({
+    key,
+    label,
+    value,
+    explain: (eventLog ? undefined : EXPLAIN_WITHOUT_LOG[key]) ?? EXPLAIN[key],
+  });
   const movedIn = [stat("sharedLogins", "In shared folders", s.movedIn.sharedLogins)];
   if (typeof s.movedIn.ownFolderLogins === "number") {
     movedIn.push(stat("ownFolderLogins", "In their own folders", s.movedIn.ownFolderLogins));
@@ -130,11 +184,22 @@ export function rolloutGroups(
   if (typeof s.movedIn.imported === "number") {
     movedIn.push(stat("imported", "Imported", s.movedIn.imported));
   }
+  const using = [
+    stat("activeWeek", "Active this week", s.using.activeWeek),
+    stat("stopped", "Stopped using it", s.using.stopped),
+    stat("neverStarted", "Never started", s.using.neverStarted),
+  ];
+  // Where the history may not go back to when people joined, the ones with
+  // nothing in it are counted apart from those who never started.
+  const note = historyNote(s.history);
+  if (note != null || (s.using.noRecord ?? 0) > 0) {
+    using.push(stat("noRecord", "No recorded activity", s.using.noRecord ?? 0));
+  }
   const safer = [
     stat("twoStep", "Two-step login", s.safer.twoStep),
     stat("wayBack", "A way back", s.safer.wayBack),
   ];
-  let saferNote: string | null = null;
+  let saferNote: string | null;
   if (s.health == null) {
     saferNote = "Owners and admins also see weak and reused passwords.";
   } else if (!s.health.on) {
@@ -163,15 +228,7 @@ export function rolloutGroups(
       note: null,
     },
     { title: "Moved in", numbers: movedIn, note: null },
-    {
-      title: "Using it",
-      numbers: [
-        stat("activeWeek", "Active this week", s.using.activeWeek),
-        stat("stopped", "Stopped using it", s.using.stopped),
-        stat("neverStarted", "Never started", s.using.neverStarted),
-      ],
-      note: null,
-    },
+    { title: "Using it", numbers: using, note },
     { title: "Safer", numbers: safer, note: saferNote },
   ];
   if (s.health == null) {
@@ -197,7 +254,13 @@ export function rolloutGroups(
 
 /** Everyone the page counts: invited, waiting, and joined. */
 export function peopleTotal(s: RolloutSummary): number {
-  return s.using.using + s.using.stopped + s.using.neverStarted + s.using.waiting;
+  return (
+    s.using.using +
+    s.using.stopped +
+    s.using.neverStarted +
+    (s.using.noRecord ?? 0) +
+    s.using.waiting
+  );
 }
 
 /** The bar's line, in words, so its colors never need reading: "8 of 12 using it". */
@@ -206,7 +269,7 @@ export function usingLine(s: RolloutSummary): string {
   return total === 0 ? "Nobody invited yet." : `${s.using.using} of ${total} using it`;
 }
 
-type SegmentKey = "using" | "stopped" | "neverStarted" | "waiting";
+type SegmentKey = "using" | "stopped" | "neverStarted" | "noRecord" | "waiting";
 
 export type BarSegment = {
   key: SegmentKey;
@@ -222,6 +285,7 @@ const SEGMENTS: { key: SegmentKey; label: string; color: string }[] = [
   { key: "using", label: "Using it", color: "tw-bg-success-600" },
   { key: "stopped", label: "Stopped using it", color: "tw-bg-danger-600" },
   { key: "neverStarted", label: "Never started", color: "tw-bg-warning-600" },
+  { key: "noRecord", label: "No recorded activity", color: "tw-bg-secondary-600" },
   { key: "waiting", label: "Waiting", color: "tw-bg-secondary-300" },
 ];
 
@@ -235,8 +299,8 @@ export function barSegments(s: RolloutSummary): BarSegment[] {
     key,
     label,
     color,
-    count: s.using[key],
-    percent: (s.using[key] / total) * 100,
+    count: s.using[key] ?? 0,
+    percent: ((s.using[key] ?? 0) / total) * 100,
   })).filter((segment) => segment.count > 0);
 }
 
@@ -248,10 +312,14 @@ function usingShare(s: RolloutSummary): number | null {
 
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
 
+/** Those who stopped, never started, or have nothing recorded: whom to go and help. */
+const toHelp = (s: RolloutSummary) =>
+  s.using.stopped + s.using.neverStarted + (s.using.noRecord ?? 0);
+
 /**
  * The clients that need help first: the smallest share of their people using
- * it, then the most who stopped or never started, then by name. A client with
- * nobody in it yet comes last.
+ * it, then the most who stopped, never started, or have nothing recorded,
+ * then by name. A client with nobody in it yet comes last.
  */
 export function sortClients<T extends RolloutSummary>(cards: T[]): T[] {
   return [...cards].sort((a, b) => {
@@ -263,9 +331,7 @@ export function sortClients<T extends RolloutSummary>(cards: T[]): T[] {
       }
       return shareA == null ? 1 : -1;
     }
-    const helpA = a.using.stopped + a.using.neverStarted;
-    const helpB = b.using.stopped + b.using.neverStarted;
-    return shareA - shareB || helpB - helpA || byName(a.name, b.name);
+    return shareA - shareB || toHelp(b) - toHelp(a) || byName(a.name, b.name);
   });
 }
 
@@ -277,6 +343,7 @@ export function personName(p: RolloutPerson): string {
 const RANK: Readonly<Record<RolloutStatus, number>> = {
   stopped: 0,
   neverStarted: 1,
+  noRecord: 1,
   invited: 2,
   waiting: 2,
   using: 3,
@@ -298,6 +365,8 @@ export function statusWords(status: RolloutStatus): { words: string; detail: str
       return { words: "Stopped using it", detail: null };
     case "neverStarted":
       return { words: "Never started", detail: null };
+    case "noRecord":
+      return { words: "No recorded activity", detail: null };
     case "invited":
       return { words: "Waiting", detail: "Invited, hasn't joined yet" };
     case "waiting":
@@ -309,6 +378,7 @@ const STATUS_COLORS: Readonly<Record<RolloutStatus, string>> = {
   using: "tw-bg-success-600",
   stopped: "tw-bg-danger-600",
   neverStarted: "tw-bg-warning-600",
+  noRecord: "tw-bg-secondary-600",
   invited: "tw-bg-secondary-300",
   waiting: "tw-bg-secondary-300",
 };
@@ -318,18 +388,17 @@ export function statusColor(status: RolloutStatus): string {
   return STATUS_COLORS[status];
 }
 
-/** Whole days between two times' calendar days, in this browser's time zone. */
-function calendarDays(at: Date, asOf: Date): number {
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  return Math.round((day(asOf) - day(at)) / 86_400_000);
-}
-
-/** When, in words: "today", "yesterday", "6 days ago", "2 months ago", or "never". */
-export function lastActiveWords(at: string | null, asOf: string): string {
+/**
+ * How long ago, in words, counted in whole days since, as the statuses
+ * count them, so "14 days ago" is when someone stops and the words are the
+ * same in every time zone: "today" (less than a day), "yesterday", "6 days
+ * ago", "2 months ago". `none` is what's said with no date.
+ */
+export function lastActiveWords(at: string | null, asOf: string, none = "never"): string {
   if (at == null) {
-    return "never";
+    return none;
   }
-  const days = Math.max(0, calendarDays(new Date(at), new Date(asOf)));
+  const days = Math.max(0, Math.floor((Date.parse(asOf) - Date.parse(at)) / 86_400_000));
   if (days === 0) {
     return "today";
   }
@@ -343,11 +412,6 @@ export function lastActiveWords(at: string | null, asOf: string): string {
     return `${Math.floor(days / 30)} months ago`;
   }
   return `${Math.floor(days / 365)} years ago`;
-}
-
-/** A date for a title or a line: "Dec 17, 2026". */
-export function dateWords(at: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(at));
 }
 
 const ACTIONS: Readonly<Record<number, string>> = {
@@ -411,7 +475,7 @@ export function deviceWords(type: number): string {
 }
 
 /** Someone's way back if they forget their master password, in words. */
-export function wayBackWords(wayBack: RolloutPerson["wayBack"]): string {
+export function wayBackWords(wayBack: NonNullable<RolloutPerson["wayBack"]>): string {
   if (wayBack.organization) {
     return "The organization can recover it";
   }
@@ -423,10 +487,6 @@ export function wayBackWords(wayBack: RolloutPerson["wayBack"]): string {
   }
   return "No way back set up";
 }
-
-/** On a server without an event log, where each person's activity comes from. */
-export const NO_EVENT_LOG =
-  "This server doesn't keep an event log, so activity here is each device's last sign-in.";
 
 /** Whether an error is a server that doesn't have the route (404 or 405). */
 function notThere(e: unknown): boolean {
@@ -462,23 +522,41 @@ export async function getMspRollout(
 
 type InventoryAnswer = {
   on?: boolean;
-  computers?: { profiles?: { extensions?: { flags?: string[] }[] }[] }[];
+  computers?: {
+    deviceId?: string | null;
+    profiles?: { extensions?: { flags?: string[] }[] }[];
+  }[];
 };
 
-/** An organization's computers, from its extension inventory's answer. */
+/**
+ * An organization's computers, from its extension inventory's answer: each
+ * computer once, by its device, though two of its people report it (two
+ * accounts on one computer), and one with another password manager if any of
+ * its reports has one, as the MSP console's numbers count them.
+ */
 export function computersFromInventory(answer: InventoryAnswer | null): RolloutComputers | null {
   if (answer == null || typeof answer.on !== "boolean") {
     return null;
   }
-  const computers = answer.computers ?? [];
-  const withPasswordManager = computers.filter((computer) =>
-    (computer.profiles ?? []).some((profile) =>
+  const reporting = new Set<string>();
+  const withPasswordManager = new Set<string>();
+  (answer.computers ?? []).forEach((computer, i) => {
+    const id = computer.deviceId ?? `report-${i}`;
+    reporting.add(id);
+    const flagged = (computer.profiles ?? []).some((profile) =>
       (profile.extensions ?? []).some((extension) =>
         (extension.flags ?? []).includes("passwordManager"),
       ),
-    ),
-  ).length;
-  return { on: answer.on, reporting: computers.length, withPasswordManager };
+    );
+    if (flagged) {
+      withPasswordManager.add(id);
+    }
+  });
+  return {
+    on: answer.on,
+    reporting: reporting.size,
+    withPasswordManager: withPasswordManager.size,
+  };
 }
 
 /**

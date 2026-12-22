@@ -287,8 +287,31 @@ describe("NativeMessagingBackground", () => {
           jest.restoreAllMocks();
         });
 
-        function reply(sharedSecret?: string) {
-          return messageListener({ command: "setupEncryption", appId: mockAppId, sharedSecret });
+        /** The setups sent so far, in order. */
+        function setups(): Array<{ publicKey: string; userId: string; messageId: number }> {
+          return mockPort.postMessage.mock.calls
+            .map(([outer]) => outer.message)
+            .filter((message) => message?.command === "setupEncryption");
+        }
+
+        /** Waits, briefly, until `done`. */
+        async function until(done: () => boolean) {
+          for (let waited = 0; !done(); waited += 10) {
+            if (waited > 5000) {
+              throw new Error("waited too long");
+            }
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+        }
+
+        /** The agent's answer to the last setup sent, naming it as the agent does. */
+        function reply(sharedSecret?: string, messageId = setups().at(-1)?.messageId) {
+          return messageListener({
+            command: "setupEncryption",
+            appId: mockAppId,
+            messageId,
+            sharedSecret,
+          });
         }
 
         it("sends the extension key once and opens the agent's fixed reply for both commands", async () => {
@@ -399,6 +422,151 @@ describe("NativeMessagingBackground", () => {
           disconnectListener({});
           await expect(result).rejects.toThrow();
           expectDisconnectedState();
+        });
+
+        it("ignores a superseded setup's answer when the account changed while waiting", async () => {
+          jest.mocked(HybridKeyPair.generate).mockRestore();
+          const first = sut.encryptMessage(command);
+          await until(() => setups().length === 1);
+          // The account changes before the agent answers the first setup.
+          const second = sut.encryptMessage({ ...command, userId: mockUserId });
+          await expect(first).rejects.toThrow();
+          await until(() => setups().length === 2);
+          const [one, two] = setups();
+          expect(two.messageId).not.toBe(one.messageId);
+          const wrapTo = (setup: { publicKey: string; userId: string }) =>
+            wrapHybrid(
+              fromBase64Strict(setup.publicKey)!,
+              HybridPurpose.AgentSession,
+              [setup.userId],
+              session,
+            );
+          // The agent answers both, in order.
+          await reply(await wrapTo(one), one.messageId);
+          await reply(await wrapTo(two), two.messageId);
+          await second;
+          expect(encryptService.encryptString).toHaveBeenCalledTimes(1);
+          expect(encryptService.encryptString).toHaveBeenCalledWith(
+            expect.stringContaining(mockUserId),
+            new SymmetricCryptoKey(session),
+          );
+        });
+
+        it("fails at once when the agent turns the setup down", async () => {
+          jest.useFakeTimers();
+          try {
+            const result = sut.encryptMessage(command);
+            await Promise.resolve();
+            await messageListener({
+              command: "setupEncryption",
+              appId: mockAppId,
+              messageId: setups()[0].messageId,
+              refused: true,
+            });
+            await expect(result).rejects.toThrow();
+            expect((sut as any).secureChannel).toBeUndefined();
+          } finally {
+            jest.useRealTimers();
+          }
+        });
+
+        it("ends a pending setup at once on invalidateEncryption", async () => {
+          jest.useFakeTimers();
+          try {
+            const result = sut.encryptMessage(command);
+            await Promise.resolve();
+            await messageListener({ command: "invalidateEncryption", appId: mockAppId });
+            await expect(result).rejects.toThrow();
+            expectDisconnectedState();
+          } finally {
+            jest.useRealTimers();
+          }
+        });
+
+        it("removes a key at logout when nobody is active any more, then ends that channel", async () => {
+          accountService.activeAccount$ = of(null);
+          const removing = sut.callCommand({
+            command: "keykeeper.biometric.remove",
+            forUserId: userId,
+          } as any);
+          await until(() => setups().length > 0);
+          expect(setups()).toEqual([expect.objectContaining({ userId })]);
+          await reply(vector.sharedSecret);
+          await until(() => encryptService.encryptString.mock.calls.length > 0);
+          const [sent, sessionKey] = encryptService.encryptString.mock.calls[0];
+          expect(JSON.parse(sent as string)).toMatchObject({
+            command: "keykeeper.biometric.remove",
+            forUserId: userId,
+            userId,
+          });
+          expect(sessionKey).toEqual(new SymmetricCryptoKey(session));
+          // The agent's answer: the channel for that account goes.
+          const messageId = JSON.parse(sent as string).messageId;
+          encryptService.decryptString.mockResolvedValue(
+            JSON.stringify({
+              command: "keykeeper.biometric.remove",
+              messageId,
+              response: true,
+              timestamp: Date.now(),
+            }),
+          );
+          await messageListener({
+            appId: mockAppId,
+            messageId,
+            message: { encryptedString: "2.a|b|c", encryptionType: 2 },
+          });
+          await expect(removing).resolves.toMatchObject({ response: true });
+          await Promise.resolve();
+          expect((sut as any).secureChannel).toBeUndefined();
+        });
+
+        it("checks the computer's status in the clear while signed out, and takes only its own answer", async () => {
+          accountService.activeAccount$ = of(null);
+          const checking = sut.callCommand({ command: "getBiometricsStatus" });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(setups()).toHaveLength(0);
+          expect(encryptService.encryptString).not.toHaveBeenCalled();
+          const [[outer]] = mockPort.postMessage.mock.calls;
+          expect(outer).toEqual({
+            appId: mockAppId,
+            message: expect.objectContaining({ command: "getBiometricsStatus" }),
+          });
+          const messageId = outer.message.messageId;
+          // An answer in the clear to anything else is ignored.
+          await messageListener({
+            appId: mockAppId,
+            messageId: messageId + 1,
+            message: {
+              command: "getBiometricsStatus",
+              messageId: messageId + 1,
+              response: 0,
+              timestamp: Date.now(),
+            },
+          });
+          await messageListener({
+            appId: mockAppId,
+            messageId,
+            message: {
+              command: "getBiometricsStatus",
+              messageId,
+              response: 2,
+              userKeyB64: "not taken",
+              timestamp: Date.now(),
+            },
+          });
+          await expect(checking).resolves.toEqual({
+            command: "getBiometricsStatus",
+            messageId,
+            response: 2,
+            timestamp: expect.any(Number),
+          });
+        });
+
+        it("never sends anything else in the clear while signed out", async () => {
+          accountService.activeAccount$ = of(null);
+          const unlocking = sut.callCommand({ command: "unlockWithBiometricsForUser" });
+          await expect(unlocking).rejects.toBe("errorConnecting");
+          expect(mockPort.postMessage).not.toHaveBeenCalled();
         });
       });
 

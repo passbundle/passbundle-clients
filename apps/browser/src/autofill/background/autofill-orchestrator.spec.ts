@@ -601,6 +601,20 @@ describe("DefaultAutofillOrchestrator", () => {
       expect(updateOverlayCiphers).toHaveBeenCalledTimes(1);
     });
 
+    // Keykeeper: the shortcut, with the cursor in a one-time code box, fills
+    // only the login's code there (keykeeper/code-field-fill.ts).
+    it("Keykeeper: tells the fill that the keyboard shortcut started it", async () => {
+      const pd = pageDetail(1, 0);
+      autofillService.collectPageDetailsFromTab$.mockReturnValue(of([pd]));
+
+      autofillOrchestrator.autofillActiveTabFromCommand(pd.tab);
+      await flushPromises();
+
+      expect(autofillService.doAutoFill).toHaveBeenCalledWith(
+        expect.objectContaining({ keykeeperStartedFrom: "keyboard" }),
+      );
+    });
+
     it("cycles past the reprompt cipher and abandons the fill when a command surfaces a reprompt", async () => {
       const pd = pageDetail(1, 0);
       autofillService.collectPageDetailsFromTab$.mockReturnValue(of([pd]));

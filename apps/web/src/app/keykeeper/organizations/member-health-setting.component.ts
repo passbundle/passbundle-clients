@@ -28,7 +28,8 @@ import { KeykeeperMspApiService } from "../msp/msp-api.service";
         <p bitTypography="body1">
           Each member's apps count the logins in their own items and send only how many are weak,
           reused, or exposed, never which ones. Owners and admins see the numbers in Reports.
-          Members are told on their Health page that this organization's admins see them.
+          Members are told on their Health page that this organization's admins see them. A separate
+          personal account, and passwords saved in a browser, aren't counted.
         </p>
         @if (s.msp && s.requiredByMsp) {
           <p bitTypography="body2" data-testid="member-health-setting-msp">

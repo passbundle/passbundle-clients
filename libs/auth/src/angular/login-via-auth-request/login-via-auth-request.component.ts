@@ -42,6 +42,10 @@ import { CryptoFunctionService } from "@bitwarden/legacy-crypto";
 
 import { AuthRequestApiServiceAbstraction } from "../../common/abstractions/auth-request-api.service";
 import { LoginViaAuthRequestCacheService } from "../../common/services/auth-request/default-login-via-auth-request-cache.service";
+import {
+  newSignInRequestKey,
+  signInRequestPublicKey,
+} from "../../common/services/auth-request/keykeeper-sign-in-approval";
 
 // FIXME: update to use a const object instead of a typescript enum
 // eslint-disable-next-line @bitwarden/platform/no-enums
@@ -354,8 +358,9 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
 
       // Re-derive the user's fingerprint phrase
       // It is important to not use the server's public key here as it could have been compromised via MITM
-      const derivedPublicKeyArrayBuffer =
-        await this.cryptoFunctionService.rsaExtractPublicKey(privateKey);
+      // Keykeeper: from the request's quantum-safe key, whose private form is
+      // what's kept (DESIGN.md, "Quantum-safe requests").
+      const derivedPublicKeyArrayBuffer = await signInRequestPublicKey(privateKey);
 
       this.fingerprintPhrase = await this.authRequestService.getFingerprintPhrase(
         this.email,
@@ -442,12 +447,11 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
     email: string,
     authRequestType: AuthRequestType,
   ): Promise<AuthRequest> {
-    const authRequestKeyPairArray = await this.cryptoFunctionService.rsaGenerateKeyPair(2048);
-
-    this.authRequestKeyPair = {
-      publicKey: authRequestKeyPairArray[0],
-      privateKey: authRequestKeyPairArray[1],
-    };
+    // Keykeeper: a quantum-safe key pair (MLKEM1024-P384) for this one
+    // request, in place of upstream's RSA-2048 pair: the server takes no other.
+    // The "private key" kept is its private form (DESIGN.md, "Quantum-safe
+    // requests").
+    this.authRequestKeyPair = await newSignInRequestKey();
 
     const deviceIdentifier = await this.appIdService.getAppId();
 
@@ -528,7 +532,8 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
 
     // Re-derive the user's fingerprint phrase
     // It is important to not use the server's public key here as it could have been compromised via MITM
-    const derivedPublicKeyArrayBuffer = await this.cryptoFunctionService.rsaExtractPublicKey(
+    // Keykeeper: from the request's quantum-safe key's private form.
+    const derivedPublicKeyArrayBuffer = await signInRequestPublicKey(
       adminAuthRequestStorable.privateKey,
     );
 
@@ -754,9 +759,12 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
      * See verifyAndHandleApprovedAuthReq() for flow details.
      */
     // ...in Standard Auth Request Flow 2
+    // Keykeeper: the approval is bound to this request and the email.
     const userKey = await this.authRequestService.decryptPubKeyEncryptedUserKey(
       authRequestResponse.key,
       this.authRequestKeyPair.privateKey,
+      requestId,
+      this.email,
     );
     return new AuthRequestLoginCredentials(this.email, this.accessCode, requestId, userKey);
   }

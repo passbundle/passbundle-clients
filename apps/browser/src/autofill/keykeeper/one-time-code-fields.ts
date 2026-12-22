@@ -10,6 +10,10 @@ import AutofillField from "../models/autofill-field";
 
 /** Words that make a field a code: "code", "login code", "OTP", "MFA". */
 const CODE_WORDS = new Set(["code", "otp", "otc", "totp", "2fa", "mfa"]);
+/** Words that make a short box a code: "Verification" in a box for 8 characters or fewer. */
+const SHORT_BOX_CODE_WORDS = new Set(["verification"]);
+/** The most characters a box that takes only a code holds. */
+const SHORT_BOX_MAX_LENGTH = 8;
 /** Words ending in "code" that aren't one-time codes. */
 const NOT_CODES = new Set(["passcode", "pincode", "zipcode", "postcode", "postalcode"]);
 /** Words that make a field a password or a PIN, which stay saveable, in the languages we see most. */
@@ -56,10 +60,19 @@ function fieldWords(field: AutofillField): string[] {
   return words;
 }
 
+/** A box for a few characters only: a maxlength of 8 or less, or a number keypad. */
+function isShortBox(field: AutofillField): boolean {
+  const maxLength = typeof field.maxLength === "number" ? field.maxLength : 0;
+  const inputMode =
+    typeof field.inputMode === "string" ? field.inputMode.trim().toLowerCase() : "";
+  return (maxLength > 0 && maxLength <= SHORT_BOX_MAX_LENGTH) || inputMode === "numeric";
+}
+
 /**
  * True when the page calls a field a one-time code ("Enter the code we sent
- * you", "Login code", id "otp") and nothing about it says password or PIN.
- * An autocomplete hint for a password says the site means a password.
+ * you", "Login code", id "otp", or "Verification" on a short box) and
+ * nothing about it says password or PIN. An autocomplete hint for a
+ * password says the site means a password.
  */
 export function isOneTimeCodeField(field: AutofillField): boolean {
   if (/password/i.test(field.autoCompleteType ?? "")) {
@@ -69,7 +82,10 @@ export function isOneTimeCodeField(field: AutofillField): boolean {
   if (words.some((word) => SECRET_WORDS.has(word))) {
     return false;
   }
-  return words.some(
-    (word) => CODE_WORDS.has(word) || (word.endsWith("code") && !NOT_CODES.has(word)),
+  return (
+    words.some(
+      (word) => CODE_WORDS.has(word) || (word.endsWith("code") && !NOT_CODES.has(word)),
+    ) ||
+    (isShortBox(field) && words.some((word) => SHORT_BOX_CODE_WORDS.has(word)))
   );
 }

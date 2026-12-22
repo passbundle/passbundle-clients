@@ -6,6 +6,7 @@ import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 
 import { AutofillMessageCommand } from "../../enums/autofill-message.enums";
 import { InlineMenuFillType } from "../../enums/autofill-overlay.enum";
+import type { StartedFrom } from "../../keykeeper/code-field-fill";
 import AutofillField from "../../models/autofill-field";
 import AutofillForm from "../../models/autofill-form";
 import AutofillPageDetails from "../../models/autofill-page-details";
@@ -39,6 +40,12 @@ export interface AutoFillOptions {
    * fill whatever its site (keykeeper/card-frames.ts).
    */
   keykeeperStartFrameId?: number;
+  /**
+   * Keykeeper: a fill the person started with the keyboard shortcut or the
+   * right-click menu. From a one-time code box, a login fills only its code
+   * there (keykeeper/code-field-fill.ts).
+   */
+  keykeeperStartedFrom?: StartedFrom;
 }
 
 interface FormDataBase {
@@ -75,6 +82,11 @@ export interface GenerateFillScriptOptions {
   inlineMenuFillType?: InlineMenuFillType;
   /** Keykeeper: autofill on page load, not a fill the person started (keykeeper/fill-rules.ts). */
   onPageLoad?: boolean;
+  /**
+   * Keykeeper: the one-time code box a login was picked on, the only field
+   * it fills, with its code (keykeeper/code-field-fill.ts).
+   */
+  keykeeperCodeFieldOpid?: string;
 }
 
 export type CollectPageDetailsResponseMessage = {

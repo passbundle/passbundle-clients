@@ -9,7 +9,12 @@ import { ListResponse } from "@bitwarden/common/models/response/list.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { OrganizationId } from "@bitwarden/common/types/guid";
 import { OrgKey } from "@bitwarden/common/types/key";
-import { KeyService } from "@bitwarden/key-management";
+import {
+  HybridKeyPair,
+  HybridPurpose,
+  KeyService,
+  KeykeeperNoHybridKeyError,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   CsprngArray,
@@ -40,10 +45,8 @@ describe("DefaultOrganizationUserService", () => {
   mockOrganization.id = "org-123" as OrganizationId;
 
   const mockUserId = "user-123";
-  const mockPublicKey = new Uint8Array(64) as CsprngArray;
   const mockRandomBytes = new Uint8Array(64) as CsprngArray;
   const mockOrgKey = new SymmetricCryptoKey(mockRandomBytes) as OrgKey;
-  const mockEncryptedKey = { encryptedString: "encrypted-key" } as EncString;
   const mockEncryptedCollectionName = { encryptedString: "encrypted-collection-name" } as EncString;
   const mockDefaultCollectionName = "My Items";
 
@@ -102,39 +105,65 @@ describe("DefaultOrganizationUserService", () => {
   });
 
   describe("confirmUser", () => {
-    beforeEach(() => {
+    // Keykeeper: the member's quantum-safe key pair (DESIGN.md, "Quantum-safe encryption").
+    let member: HybridKeyPair;
+
+    beforeEach(async () => {
       setupCommonMocks();
-      encryptService.encapsulateKeyUnsigned.mockResolvedValue(mockEncryptedKey);
       organizationUserApiService.postOrganizationUserConfirm.mockReturnValue(Promise.resolve());
+      member = await HybridKeyPair.fromSeed(new Uint8Array(32).fill(4));
     });
 
-    it("should confirm a user successfully", (done) => {
-      service.confirmUser(mockOrganization, mockUserId, mockPublicKey).subscribe({
-        next: () => {
-          expect(i18nService.t).toHaveBeenCalledWith("myItems");
+    it("should confirm a user with the organization's key wrapped to their quantum-safe key, naming the organization and them", async () => {
+      await new Promise<void>((resolve, reject) =>
+        service
+          .confirmUser(mockOrganization, mockUserId, {
+            userId: "account-of-user-123",
+            keykeeperKemPublicKey: member.publicKeyBase64(),
+          })
+          .subscribe({ next: () => resolve(), error: reject }),
+      );
 
-          expect(encryptService.encryptString).toHaveBeenCalledWith(
-            mockDefaultCollectionName,
-            mockOrgKey,
-          );
-          expect(encryptService.encapsulateKeyUnsigned).toHaveBeenCalledWith(
-            mockOrgKey,
-            mockPublicKey,
-          );
+      expect(i18nService.t).toHaveBeenCalledWith("myItems");
+      expect(encryptService.encryptString).toHaveBeenCalledWith(
+        mockDefaultCollectionName,
+        mockOrgKey,
+      );
+      // Never RSA.
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+      const [organizationId, organizationUserId, request] =
+        organizationUserApiService.postOrganizationUserConfirm.mock.calls[0];
+      expect([organizationId, organizationUserId]).toEqual([mockOrganization.id, mockUserId]);
+      const confirm = request as OrganizationUserConfirmRequest;
+      expect(confirm.defaultUserCollectionName).toBe(mockEncryptedCollectionName.encryptedString);
+      expect(confirm.key).toMatch(/^pq1\./);
+      // The member opens it, for this organization and their own account only.
+      const opened = await member.open(confirm.key!, HybridPurpose.OrganizationKey, [
+        mockOrganization.id,
+        "account-of-user-123",
+      ]);
+      expect(Array.from(opened)).toEqual(Array.from(mockOrgKey.toEncoded()));
+      await expect(
+        member.open(confirm.key!, HybridPurpose.OrganizationKey, [
+          "another-org",
+          "account-of-user-123",
+        ]),
+      ).rejects.toMatchObject({ stage: "open" });
+    });
 
-          expect(organizationUserApiService.postOrganizationUserConfirm).toHaveBeenCalledWith(
-            mockOrganization.id,
-            mockUserId,
-            {
-              key: mockEncryptedKey.encryptedString,
-              defaultUserCollectionName: mockEncryptedCollectionName.encryptedString,
-            } as OrganizationUserConfirmRequest,
-          );
-
-          done();
-        },
-        error: done,
-      });
+    it("refuses someone whose account has no quantum-safe key, sending nothing", async () => {
+      await expect(
+        new Promise<void>((resolve, reject) =>
+          service
+            .confirmUser(mockOrganization, mockUserId, {
+              userId: "account-of-user-123",
+              keykeeperKemPublicKey: null,
+            })
+            .subscribe({ next: () => resolve(), error: reject }),
+        ),
+      ).rejects.toBeInstanceOf(KeykeeperNoHybridKeyError);
+      expect(organizationUserApiService.postOrganizationUserConfirm).not.toHaveBeenCalled();
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
     });
   });
 

@@ -31,12 +31,16 @@ import {
 const SIGNS_OUT_EVERYONE =
   "Members without an authenticator app, a security key or passkey, or Duo are signed out, and set one up the next time they sign in.";
 
-/** Turning these on revokes some of a client's members, so the console asks first. */
+/**
+ * Turning these on revokes some of a client's members, so the console asks
+ * first. Single organization exempts the MSP's staff; two-step login exempts
+ * only its admins (DESIGN.md, "MSP staff and two-step login").
+ */
 const REVOKING: Partial<Record<PolicyType, string>> = {
   [PolicyType.TwoFactorAuthentication]:
-    "Members who aren't owners or admins and don't use two-step login are revoked until they turn it on.",
+    "Members who aren't owners or admins and don't use two-step login are revoked, and so are your technicians without it. Once they've set it up, restore them on the client's Members page.",
   [PolicyType.SingleOrg]:
-    "Members who aren't owners or admins and belong to another organization are revoked.",
+    "Members who aren't owners or admins and belong to another organization are revoked, a family's included. A separate personal account doesn't count. Turning it off again brings nobody back: restore them on the client's Members page. MSP staff aren't affected.",
 };
 
 /**
@@ -265,9 +269,7 @@ export class KeykeeperDefaultPoliciesComponent {
       const changes = clientsRequiringChanges(this.policies(), row.type, saved);
       if (!row.required || changes.length > 0) {
         const revoking =
-          (revokes && changes.some((c) => !c.enabled)
-            ? ` ${revokes} MSP staff aren't affected.`
-            : "") +
+          (revokes && changes.some((c) => !c.enabled) ? ` ${revokes}` : "") +
           (row.type === KEYKEEPER_ADMIN_TWO_STEP_POLICY &&
           requiresEveryone(saved.data) &&
           changes.length > 0
@@ -312,7 +314,7 @@ export class KeykeeperDefaultPoliciesComponent {
       if (saved.enabled && !row.default.enabled && revokes && reached > 0) {
         const confirmed = await this.dialogService.openSimpleDialog({
           title: `Turn on ${name} in ${reached === 1 ? "1 client" : reached + " clients"}?`,
-          content: `${revokes} MSP staff aren't affected.`,
+          content: revokes,
           acceptButtonText: "Turn it on",
           type: "warning",
         });

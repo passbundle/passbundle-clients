@@ -26,7 +26,8 @@ import { KeykeeperMspApiService } from "../msp/msp-api.service";
           Change password in the browser extension changes a login's password on its site: it saves
           a new password to the item first, then fills in the site's form and submits it. People can
           use it only on items they can edit and see the passwords of. Each change is in the event
-          log.
+          log. This setting covers the organization's items only, never the logins people keep for
+          themselves.
         </p>
         @if (s.msp && s.requiredByMsp) {
           <p bitTypography="body2" data-testid="password-change-setting-msp">

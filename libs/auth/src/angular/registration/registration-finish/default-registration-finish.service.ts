@@ -11,8 +11,9 @@ import { KeysRequest } from "@bitwarden/common/models/request/keys.request";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { asUuid, SdkService } from "@bitwarden/common/platform/abstractions/sdk/sdk.service";
 import { UserKey } from "@bitwarden/common/types/key";
+import { newAccountHybridKeys } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
-import { EncString, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
+import { EncString, EncryptService, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 import {
   OrganizationId as SdkOrganizationId,
   UserId as SdkUserId,
@@ -30,6 +31,7 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
     protected masterPasswordService: MasterPasswordServiceAbstraction,
     protected configService: ConfigService,
     protected sdkService: SdkService,
+    protected encryptService: EncryptService,
   ) {}
 
   async finishRegistration(
@@ -192,6 +194,15 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
     if (emailVerificationToken) {
       registerFinishRequest.emailVerificationToken = emailVerificationToken;
     }
+
+    // Keykeeper: the account's quantum-safe key pair, beside the RSA pair; the
+    // server makes no account without one (DESIGN.md, "Quantum-safe encryption").
+    const hybrid = await newAccountHybridKeys(
+      async (form) =>
+        (await this.encryptService.encryptBytes(form, newUserKey)).encryptedString as string,
+    );
+    registerFinishRequest.keykeeperKemPublicKey = hybrid.keykeeperKemPublicKey;
+    registerFinishRequest.keykeeperKemPrivateKey = hybrid.keykeeperKemPrivateKey;
 
     return registerFinishRequest;
   }

@@ -9,13 +9,12 @@ import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spe
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { ToastService } from "@bitwarden/components";
-// eslint-disable-next-line no-restricted-imports
-import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
+import { HybridKeyPair } from "@bitwarden/key-management";
 
 import { KeykeeperMspApiService } from "../msp/msp-api.service";
 import { KeykeeperMspWorkService } from "../msp/msp-work.service";
+import { useNodeWebCrypto } from "../webcrypto.spec-util";
 
 import { FamilyLinkView, KeykeeperFamilyLinkService } from "./family-link.service";
 import { KeykeeperFamilyWaitingComponent } from "./family-waiting.component";
@@ -27,15 +26,28 @@ const keykeeperI18n = {
   translationLocale: "en-US",
 };
 
-/** Someone waiting for the family's key, with the public key the server holds for them. */
+/**
+ * Someone waiting for the family's key, with the public keys the server holds
+ * for them: the quantum-safe one (a real key, made below) is what the family's
+ * key is wrapped to and what the phrase shown is made from.
+ */
 const KID: PendingMember = {
   organizationId: "family-1",
   memberId: "member-kid",
   userId: "user-kid",
   email: "kid@smith.test",
   publicKey: "AQID",
+  keykeeperKemPublicKey: "made in beforeAll",
   autoConfirm: true,
 };
+
+useNodeWebCrypto();
+// The phrase shown, and so the Confirm button, needs a real quantum-safe key.
+beforeAll(async () => {
+  KID.keykeeperKemPublicKey = (
+    await HybridKeyPair.fromSeed(new Uint8Array(32).fill(5))
+  ).publicKeyBase64();
+});
 
 /** The server's answer to the slower of two confirms, as upstream's API service throws it. */
 const refusal = () => new ErrorResponse({ message: "User in invalid state" }, 400);
@@ -52,8 +64,13 @@ describe("KeykeeperFamilyWaitingComponent, confirming someone waiting by hand", 
   afterEach(() => TestBed.resetTestingModule());
 
   async function settle() {
-    fixture.detectChanges();
-    await fixture.whenStable();
+    // Keykeeper: the phrase shown is made with WebCrypto, whose promises
+    // Angular's zone doesn't wait for, so give it real time too.
+    for (let i = 0; i < 20; i++) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     fixture.detectChanges();
   }
 
@@ -67,8 +84,6 @@ describe("KeykeeperFamilyWaitingComponent, confirming someone waiting by hand", 
     api.isConfirmed.mockResolvedValue(confirmedNow);
     const work = mock<KeykeeperMspWorkService>();
     (work as { updated$: unknown }).updated$ = new Subject<void>();
-    const fingerprints = mock<LegacyCompatKeyService>();
-    fingerprints.getFingerprint.mockResolvedValue(["alpha", "bravo", "charlie"]);
     organizationUserService = mock<OrganizationUserService>();
     organizationUserService.confirmUser.mockReturnValue(throwError(() => refusal()));
     toast = mock<ToastService>();
@@ -80,7 +95,6 @@ describe("KeykeeperFamilyWaitingComponent, confirming someone waiting by hand", 
         { provide: KeykeeperFamilyLinkService, useValue: familyLinks },
         { provide: KeykeeperMspApiService, useValue: api },
         { provide: KeykeeperMspWorkService, useValue: work },
-        { provide: LegacyCompatKeyService, useValue: fingerprints },
         { provide: OrganizationUserService, useValue: organizationUserService },
         { provide: ToastService, useValue: toast },
       ],
@@ -93,12 +107,12 @@ describe("KeykeeperFamilyWaitingComponent, confirming someone waiting by hand", 
     expect(listed()).toEqual(["kid@smith.test"]);
     kidRow()!.querySelector<HTMLButtonElement>('[data-testid="family-waiting-confirm"]')!.click();
     await settle();
-    // What's sent is upstream's confirm, to the key the phrase shown was made from.
-    expect(organizationUserService.confirmUser).toHaveBeenCalledWith(
-      family,
-      "member-kid",
-      Utils.fromB64ToArray("AQID"),
-    );
+    // What's sent is upstream's confirm, wrapped to the quantum-safe key the
+    // phrase shown was made from.
+    expect(organizationUserService.confirmUser).toHaveBeenCalledWith(family, "member-kid", {
+      userId: "user-kid",
+      keykeeperKemPublicKey: KID.keykeeperKemPublicKey,
+    });
   }
 
   const page = () => fixture.nativeElement as HTMLElement;

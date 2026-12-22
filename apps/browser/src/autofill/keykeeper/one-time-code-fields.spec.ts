@@ -25,6 +25,11 @@ describe("isOneTimeCodeField", () => {
     ["an MFA field by its aria label", { "label-aria": "MFA" }],
     ["a code described by its hint", { "aria-describedby": "Check your email for a code" }],
     ["a French code", { "label-tag": "Code de vérification" }],
+    [
+      "a box for 6 characters called Verification",
+      { "label-tag": "Verification", maxLength: 6 },
+    ],
+    ["a number box named verification", { htmlName: "verification", inputMode: "numeric" }],
   ])("is true for %s", (_, described) => {
     expect(isOneTimeCodeField(masked(described))).toBe(true);
   });
@@ -43,6 +48,8 @@ describe("isOneTimeCodeField", () => {
     ],
     ["a field that says nothing", {}],
     ["a postal code", { "label-tag": "Postcode" }],
+    ["a long box called Verification", { "label-tag": "Verification", maxLength: 999 }],
+    ["a password verification", { "label-tag": "Password verification", maxLength: 8 }],
   ])("is false for %s", (_, described) => {
     expect(isOneTimeCodeField(masked(described))).toBe(false);
   });

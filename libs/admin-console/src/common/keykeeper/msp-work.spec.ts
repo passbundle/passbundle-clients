@@ -94,6 +94,7 @@ const member = (organizationId: string, memberId: string, autoConfirm = true): P
   userId: `user-${memberId}`,
   email: `${memberId}@example.test`,
   publicKey: "AAEC",
+  keykeeperKemPublicKey: `hybrid-key-of-${memberId}`,
   autoConfirm,
 });
 
@@ -122,15 +123,17 @@ describe("MSP background work", () => {
     });
     expect(requests.confirmOnItsOwn).toHaveBeenCalledTimes(2);
     expect(requests.confirmOnItsOwn.mock.calls.map((c) => c[1])).toEqual(["ana", "ben"]);
-    // Upstream's request, made with the client's key, to the member's own key.
+    // Upstream's request, made with the client's key, wrapped to the member's
+    // own quantum-safe key and naming them.
     expect(requests.confirmOnItsOwn.mock.calls[0]).toEqual([
       "dental",
       "ana",
       { key: "org-key-of-dental", defaultUserCollectionName: undefined },
     ]);
-    expect(organizationUserService.buildConfirmRequest.mock.calls[0][1]).toEqual(
-      new Uint8Array([0, 1, 2]),
-    );
+    expect(organizationUserService.buildConfirmRequest.mock.calls[0][1]).toEqual({
+      userId: "user-ana",
+      keykeeperKemPublicKey: "hybrid-key-of-ana",
+    });
     expect(updated).toHaveBeenCalledTimes(1);
   });
 

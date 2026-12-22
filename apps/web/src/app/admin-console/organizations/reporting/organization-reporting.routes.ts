@@ -21,6 +21,7 @@ import { UnsecuredWebsitesReportComponent } from "../../../dirt/reports/pages/or
 // eslint-disable-next-line no-restricted-imports
 import { WeakPasswordsReportComponent } from "../../../dirt/reports/pages/organizations/weak-passwords-report.component";
 import { hasCompanyFeatures } from "../../../keykeeper/plan/company-features";
+import { canSeeRollout } from "../../../keykeeper/rollout/rollout-access";
 import { isPaidOrgGuard } from "../guards/is-paid-org.guard";
 import { organizationPermissionsGuard } from "../guards/org-permissions.guard";
 import { organizationRedirectGuard } from "../guards/org-redirect.guard";
@@ -128,6 +129,21 @@ export const organizationReportingRoutes: Routes = [
         canActivate: [organizationPermissionsGuard((org) => org.canAccessEventLogs)],
         data: {
           titleId: "eventLogs",
+        },
+      },
+      // Keykeeper: who's using it, for owners, admins, and custom roles with
+      // Access reports, where the organization has the company features
+      // (DESIGN.md, "Rollout"). It loads no items. The server answers the
+      // same people and turns everyone else away with "not found".
+      {
+        path: "rollout",
+        loadComponent: () =>
+          import("../../../keykeeper/rollout/org-rollout.component").then(
+            (m) => m.KeykeeperOrgRolloutComponent,
+          ),
+        canActivate: [organizationPermissionsGuard(canSeeRollout)],
+        data: {
+          titleId: "keykeeperRollout",
         },
       },
       // Keykeeper: where the organization's events are sent (DESIGN.md,

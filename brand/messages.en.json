@@ -97,6 +97,9 @@
   "keykeeperMemberHealthReport": {
     "message": "Members' own passwords"
   },
+  "keykeeperRollout": {
+    "message": "Rollout"
+  },
   "keykeeperMemberHealthReportDesc": {
     "message": "How many of each member's own logins, in their Personal items, have weak, reused, or exposed passwords."
   },

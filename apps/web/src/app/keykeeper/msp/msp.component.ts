@@ -43,6 +43,7 @@ import { SharedModule } from "../../shared";
 import { KeykeeperEventStreamingComponent } from "../event-streaming/event-streaming.component";
 import {
   getMspExtensionInventory,
+  LatestRequest,
   MspExtensionClient,
   mspExtensionsLine,
 } from "../extensions/extension-inventory";
@@ -1218,6 +1219,8 @@ export class KeykeeperMspComponent implements OnInit {
    */
   protected readonly extensionInventory = signal<Map<string, MspExtensionClient> | null>(null);
   protected readonly mspExtensionsLine = mspExtensionsLine;
+  /** The newest load of it: an answer for an MSP no longer shown is ignored. */
+  private readonly extensionInventoryLoad = new LatestRequest();
   private readonly apiService = inject(ApiService);
   protected readonly exposedTitle =
     "Passwords found in known data breaches. Only the first 5 characters of each password's SHA-1 hash leave this browser.";
@@ -1833,12 +1836,21 @@ export class KeykeeperMspComponent implements OnInit {
     }
   }
 
-  /** Keykeeper: the browser extensions per client; nothing of it shows if it can't be read. */
+  /**
+   * Keykeeper: the browser extensions per client; nothing of it shows if it
+   * can't be read. Only the newest load's answer, for the MSP still shown,
+   * is used.
+   */
   private async loadExtensionInventory(mspId: string) {
+    const current = this.extensionInventoryLoad.start();
+    let inventory: Map<string, MspExtensionClient> | null = null;
     try {
-      this.extensionInventory.set(await getMspExtensionInventory(this.apiService, mspId));
+      inventory = await getMspExtensionInventory(this.apiService, mspId);
     } catch {
-      this.extensionInventory.set(null);
+      inventory = null;
+    }
+    if (current() && this.msp()?.id === mspId) {
+      this.extensionInventory.set(inventory);
     }
   }
 

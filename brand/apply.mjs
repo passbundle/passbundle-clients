@@ -100,8 +100,22 @@ function brandAddress(scheme, subdomains) {
   if (!scheme) return BRAND.domain;
   return sub === "" || sub === "www." ? BRAND.urls.website : BRAND.urls.help;
 }
+// A help page's address: our help site and its page, with the page's name
+// (its slug) as upstream's links have it.
+const helpPage = new RegExp(`(?<=${escapeRegExp(BRAND.urls.help)}/)[\\w-]+`, "g");
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+// Upstream's help pages named after itself ("create-bitwarden-account") get
+// our name in theirs instead (create-passbundle-account), so no address in
+// the product names upstream; the rest keep upstream's names, for our help
+// site to use.
+function brandHelpPages(text) {
+  return text.replace(helpPage, (slug) => slug.replace(/bitwarden/gi, BRAND.name.toLowerCase()));
+}
+
 function brandText(text) {
-  return (
+  return brandHelpPages(
     text
       .replaceAll("Bitwarden Inc.", COPYRIGHT_TOKEN)
       // Example email addresses, such as user@bitwarden.com, in any script.
@@ -113,7 +127,7 @@ function brandText(text) {
       // Example hosts named after upstream, such as https://bitwarden.company.com.
       .replace(/(?<=:\/\/)bitwarden(?=\.[a-z])/g, BRAND.name.toLowerCase())
       .replace(/\bBitwarden\b/g, BRAND.name)
-      .replaceAll(COPYRIGHT_TOKEN, `Bitwarden Inc. and ${BRAND.name} contributors`)
+      .replaceAll(COPYRIGHT_TOKEN, `Bitwarden Inc. and ${BRAND.name} contributors`),
   );
 }
 
@@ -166,6 +180,21 @@ function checkAddresses() {
   }
   if (found.length) {
     fail(`a web address was glued onto other text:\n${found.slice(0, 20).join("\n")}`);
+  }
+}
+
+// After branding, no help page's address may name upstream: its page names
+// get ours (brandHelpPages).
+function checkHelpPages() {
+  const found = [];
+  for (const rel of touched) {
+    if (!/\.(json|html|ejs|ts)$/.test(rel)) continue;
+    for (const [slug] of read(rel).matchAll(helpPage)) {
+      if (/bitwarden/i.test(slug)) found.push(`${rel}: ${BRAND.urls.help}/${slug}`);
+    }
+  }
+  if (found.length) {
+    fail(`a help page's address still names upstream:\n${found.slice(0, 20).join("\n")}`);
   }
 }
 
@@ -571,9 +600,8 @@ function apply() {
   for (const rel of trackedFiles("apps/**/*.ts", "libs/**/*.ts")) {
     if (/\.spec\.ts$|\.stories\.ts$|\/spec-data\/|\/spec\/|\/test\//.test(rel)) continue;
     const source = read(rel);
-    const branded = source.replace(
-      /(["'`])https:\/\/(www\.)?bitwarden\.com\//g,
-      `$1${BRAND.urls.website}/`,
+    const branded = brandHelpPages(
+      source.replace(/(["'`])https:\/\/(www\.)?bitwarden\.com\//g, `$1${BRAND.urls.website}/`),
     );
     if (branded !== source) {
       write(rel, branded);
@@ -627,6 +655,7 @@ function apply() {
     </a>`,
   );
   checkAddresses();
+  checkHelpPages();
 
   // 8. Theme colors: a brand scale generated from brand.json's color replaces
   //    upstream's blue, in light and dark themes. Appended, so upstream's

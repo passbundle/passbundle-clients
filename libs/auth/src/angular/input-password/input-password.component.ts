@@ -6,8 +6,10 @@ import {
   EventEmitter,
   inject,
   Input,
+  OnChanges,
   OnInit,
   Output,
+  SimpleChanges,
   ViewChild,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -30,12 +32,12 @@ import { AuditService } from "@bitwarden/common/abstractions/audit.service";
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
-import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import {
   MASTER_PASSWORD_FEWEST,
   MASTER_PASSWORD_MESSAGE_KEYS,
   MasterPasswordAccount,
   masterPasswordProblem,
+  MasterPasswordSuggestionPolicy,
   suggestMasterPassword,
 } from "@bitwarden/common/key-management/keykeeper/master-password-rules";
 import { MasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
@@ -142,7 +144,7 @@ interface InputPasswordForm {
     LinkModule,
   ],
 })
-export class InputPasswordComponent implements OnInit {
+export class InputPasswordComponent implements OnInit, OnChanges {
   // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
   // eslint-disable-next-line @angular-eslint/prefer-signals
   @ViewChild(PasswordStrengthV2Component) passwordStrengthComponent:
@@ -205,12 +207,18 @@ export class InputPasswordComponent implements OnInit {
   protected showErrorSummary = false;
   protected showPassword = false;
 
-  // Keykeeper: the account's name, which the rules count as easy to guess;
-  // where the breach check's result goes when the service can't be reached.
+  // Keykeeper: the account's name, which the rules count as easy to guess.
+  // Whether the breach check was made is in the result, for the page that
+  // saves the password to keep once it's saved (KeykeeperMasterPasswordRecheck).
   private readonly keykeeperAccountService = inject(AccountService, { optional: true });
-  private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
   private keykeeperName: string | null = null;
   private keykeeperBreachUnchecked = false;
+  // Keykeeper: while a submit is under way, "Suggest one" waits, and a change
+  // to the fields meanwhile makes its answer stale: it's let go.
+  protected keykeeperSubmitting = false;
+  // Keykeeper: the current master password's own show and hide, apart from
+  // the new one's, which "Suggest one" shows.
+  protected showCurrentPassword = false;
 
   protected formGroup = this.formBuilder.nonNullable.group<InputPasswordForm>(
     {
@@ -281,6 +289,25 @@ export class InputPasswordComponent implements OnInit {
     void this.keykeeperLoadName();
   }
 
+  /** Keykeeper: whose password it is can arrive late (a sign-up's name): the rules read it again. */
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes["keykeeperAccount"] || changes["email"]) {
+      this.formGroup.controls.newPassword.updateValueAndValidity();
+      this.cdr.markForCheck();
+    }
+  }
+
+  /** Keykeeper: what the person typed, to tell whether it changed while a submit waited. */
+  private keykeeperTyped(): string {
+    const value = this.formGroup.getRawValue();
+    return JSON.stringify([
+      value.currentPassword ?? null,
+      value.newPassword,
+      value.newPasswordConfirm,
+      value.rotateUserKey ?? null,
+    ]);
+  }
+
   /** Keykeeper: the signed-in account's name, for the rules. */
   private async keykeeperLoadName(): Promise<void> {
     const userId = this.userId;
@@ -333,11 +360,44 @@ export class InputPasswordComponent implements OnInit {
    * field is never filled before it's asked for.
    */
   protected keykeeperSuggest(): void {
-    const suggested = suggestMasterPassword(this.keykeeperRulesAccount());
+    if (this.keykeeperSubmitting) {
+      return;
+    }
+    const suggested = suggestMasterPassword(
+      this.keykeeperRulesAccount(),
+      undefined,
+      this.keykeeperSuggestionPolicy(),
+    );
+    if (suggested == null) {
+      const control = this.formGroup.controls.newPassword;
+      control.setErrors({
+        ...(control.errors ?? {}),
+        keykeeperMasterPassword: {
+          message: this.i18nService.t("keykeeperMasterPasswordSuggestFailed"),
+        },
+      });
+      control.markAsTouched();
+      this.cdr.markForCheck();
+      return;
+    }
     this.formGroup.patchValue({ newPassword: suggested, newPasswordConfirm: suggested });
     this.formGroup.controls.newPassword.markAsTouched();
     this.showPassword = true;
     this.passwordStrengthComponent?.updatePasswordStrength(suggested);
+  }
+
+  /** Keykeeper: what the organization's policy asks a suggestion for, if there's one. */
+  private keykeeperSuggestionPolicy(): MasterPasswordSuggestionPolicy | null {
+    const policy = this.masterPasswordPolicyOptions;
+    if (policy == null) {
+      return null;
+    }
+    return {
+      minLength: policy.minLength,
+      requireUpper: policy.requireUpper,
+      requireNumbers: policy.requireNumbers,
+      requireSpecial: policy.requireSpecial,
+    };
   }
 
   private addFormFieldsIfNecessary() {
@@ -406,7 +466,12 @@ export class InputPasswordComponent implements OnInit {
   }
 
   submit = async (): Promise<PasswordInputResult | undefined> => {
+    // Keykeeper: one submit at a time, and "Suggest one" waits for it.
+    if (this.keykeeperSubmitting) {
+      return;
+    }
     try {
+      this.keykeeperSubmitting = true;
       this.isSubmitting.emit(true);
 
       this.verifyFlow();
@@ -421,9 +486,10 @@ export class InputPasswordComponent implements OnInit {
       const currentPassword = this.formGroup.controls.currentPassword?.value ?? "";
       const newPassword = this.formGroup.controls.newPassword.value;
       const newPasswordHint = this.formGroup.controls.newPasswordHint?.value ?? "";
+      const typed = this.keykeeperTyped();
 
       if (this.flow === InputPasswordFlow.ChangePasswordDelegation) {
-        return await this.handleChangePasswordDelegationFlow(newPassword);
+        return await this.handleChangePasswordDelegationFlow(newPassword, typed);
       }
 
       if (!this.email) {
@@ -467,7 +533,7 @@ export class InputPasswordComponent implements OnInit {
       }
 
       // 3. Verify new password
-      const newPasswordVerified = await this.verifyNewPassword(newPassword);
+      const newPasswordVerified = await this.verifyNewPassword(newPassword, typed);
       if (!newPasswordVerified) {
         return;
       }
@@ -480,15 +546,11 @@ export class InputPasswordComponent implements OnInit {
         newPasswordHint,
       };
 
-      // Keykeeper: the breach check couldn't be made, so the password is taken
-      // and this device asks again at its next unlock: now for a signed-in
-      // account, and once it's signed in for a new one (registration finish).
-      if (this.keykeeperBreachUnchecked) {
-        passwordInputResult.keykeeperBreachUnchecked = true;
-        if (this.userId != null) {
-          await this.keykeeperRecheck?.markUnchecked(this.userId);
-        }
-      }
+      // Keykeeper: whether the breach check was made, for the page that saves
+      // the password: once it's saved, this device keeps it, and asks again at
+      // its next unlock when it wasn't (KeykeeperMasterPasswordRecheck). A
+      // password that isn't saved leaves what was kept as it was.
+      passwordInputResult.keykeeperBreachUnchecked = this.keykeeperBreachUnchecked;
 
       if (
         this.flow === InputPasswordFlow.ChangePassword ||
@@ -507,7 +569,9 @@ export class InputPasswordComponent implements OnInit {
     } catch (e) {
       this.validationService.showError(e);
     } finally {
+      this.keykeeperSubmitting = false;
       this.isSubmitting.emit(false);
+      this.cdr.markForCheck();
     }
   };
 
@@ -559,9 +623,12 @@ export class InputPasswordComponent implements OnInit {
 
   private async handleChangePasswordDelegationFlow(
     newPassword: string,
+    typed: string,
   ): Promise<PasswordInputResult | undefined> {
-    // Keykeeper: someone else's master password is checked the same way.
-    const newPasswordVerified = await this.verifyNewPassword(newPassword);
+    // Keykeeper: someone else's master password is checked the same way, and
+    // only once the service answers: there's no next unlock on this device to
+    // ask again at (DESIGN.md, "Master password rules (D47.3)").
+    const newPasswordVerified = await this.verifyNewPassword(newPassword, typed, true);
     if (!newPasswordVerified) {
       return;
     }
@@ -585,7 +652,11 @@ export class InputPasswordComponent implements OnInit {
    * refused here, under the field. The organization's policy still applies on
    * top (R8), first, so nothing is asked for a password it refuses.
    */
-  private async verifyNewPassword(newPassword: string): Promise<boolean> {
+  private async verifyNewPassword(
+    newPassword: string,
+    typed: string,
+    mustBeChecked = false,
+  ): Promise<boolean> {
     // Check if password meets org policy requirements
     if (
       this.masterPasswordPolicyOptions != null &&
@@ -610,24 +681,36 @@ export class InputPasswordComponent implements OnInit {
     // unlock (submit, KeykeeperMasterPasswordRecheck).
     this.keykeeperBreachUnchecked = false;
     let leaked: boolean;
+    let unchecked = false;
     try {
       leaked = (await this.auditService.passwordLeaked(newPassword)) > 0;
     } catch {
-      this.keykeeperBreachUnchecked = true;
+      unchecked = true;
       leaked = false;
     }
-    if (leaked) {
+    // Keykeeper: the fields changed while the service was asked: this answer
+    // is about a password nobody sees now, so it's let go, and so is the submit.
+    if (this.keykeeperTyped() !== typed) {
+      return false;
+    }
+    const refuse = (key: string) => {
       const control = this.formGroup.controls.newPassword;
       control.setErrors({
         ...(control.errors ?? {}),
-        keykeeperMasterPassword: {
-          message: this.i18nService.t(MASTER_PASSWORD_MESSAGE_KEYS.leaked),
-        },
+        keykeeperMasterPassword: { message: this.i18nService.t(key) },
       });
       control.markAsTouched();
       this.cdr.markForCheck();
+    };
+    if (leaked) {
+      refuse(MASTER_PASSWORD_MESSAGE_KEYS.leaked);
       return false;
     }
+    if (unchecked && mustBeChecked) {
+      refuse("keykeeperMasterPasswordCheckUnavailable");
+      return false;
+    }
+    this.keykeeperBreachUnchecked = unchecked;
 
     return true;
   }

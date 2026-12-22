@@ -172,7 +172,10 @@ export function masterPasswordProblem(
   const typed = compared(nfc);
   const email = emailOf(account);
   if (email !== "") {
-    if (typed.includes(compared(email))) {
+    // An email of separators alone compares as nothing, which every
+    // password contains: it's no rule then.
+    const whole = compared(email);
+    if (whole !== "" && typed.includes(whole)) {
       return "email";
     }
     const at = email.indexOf("@");
@@ -210,23 +213,67 @@ function randomBelow(below: number, random: MasterPasswordRandom): number {
 }
 
 /**
+ * What an organization's master password policy asks for, as far as a
+ * suggestion can give it (`MasterPasswordPolicyOptions`'s own names).
+ */
+export type MasterPasswordSuggestionPolicy = {
+  minLength?: number;
+  requireUpper?: boolean;
+  requireNumbers?: boolean;
+  requireSpecial?: boolean;
+};
+
+/** How many suggestions are made before giving up (none is likely to be turned down). */
+const SUGGESTION_TRIES = 100;
+
+/** The symbols an organization's policy counts (DefaultPolicyService). */
+const POLICY_SYMBOLS = "!@#$%^&*";
+
+/**
  * A master password to suggest ("Suggest one"): six random words from EFF's
  * long list (77.5 bits), in lowercase, between hyphens, as local vaults'
- * suggestions are made. One these rules wouldn't take for this account (none
- * is likely) is made again. `random` gives 32 random bits, for the tests.
+ * suggestions are made. An organization's policy gets what it asks for on
+ * top: each word capitalized, a digit and a symbol at the end, and more
+ * words for a longer minimum. One these rules wouldn't take for this account
+ * (none is likely) is made again; null after `SUGGESTION_TRIES`, so it
+ * always comes back. `random` gives 32 random bits, for the tests.
  */
 export function suggestMasterPassword(
   account: MasterPasswordAccount,
   random: MasterPasswordRandom = cryptoRandom,
-): string {
-  for (;;) {
+  policy: MasterPasswordSuggestionPolicy | null = null,
+): string | null {
+  const word = () => EFFLongWordList[randomBelow(EFFLongWordList.length, random)];
+  for (let tries = 0; tries < SUGGESTION_TRIES; tries++) {
     const words: string[] = [];
     for (let i = 0; i < SUGGESTION_WORDS; i++) {
-      words.push(EFFLongWordList[randomBelow(EFFLongWordList.length, random)]);
+      words.push(word());
     }
-    const suggested = words.join("-");
+    const shaped = () => {
+      const written = policy?.requireUpper
+        ? words.map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        : words;
+      let end = "";
+      if (policy?.requireNumbers) {
+        end += String(randomBelow(10, random));
+      }
+      if (policy?.requireSpecial) {
+        end += POLICY_SYMBOLS[randomBelow(POLICY_SYMBOLS.length, random)];
+      }
+      return written.join("-") + end;
+    };
+    let suggested = shaped();
+    while (
+      policy?.minLength != null &&
+      suggested.length < policy.minLength &&
+      masterPasswordCharacters(suggested) < MASTER_PASSWORD_MOST - 10
+    ) {
+      words.push(word());
+      suggested = shaped();
+    }
     if (masterPasswordProblem(suggested, account) == null) {
       return suggested;
     }
   }
+  return null;
 }

@@ -2051,7 +2051,7 @@ const safeProviders: SafeProvider[] = [
   safeProvider({
     provide: KeykeeperMasterPasswordRecheck,
     useClass: KeykeeperMasterPasswordRecheck,
-    deps: [StateProvider, AuditServiceAbstraction],
+    deps: [StateProvider, AuditServiceAbstraction, AccountServiceAbstraction, EnvironmentService],
   }),
   safeProvider({
     provide: LoginSuccessHandlerService,

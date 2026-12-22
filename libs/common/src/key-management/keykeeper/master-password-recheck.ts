@@ -6,13 +6,28 @@
 // and once the service answers the mark goes. A match there leaves a notice
 // for the vault: "Your master password is in a list of leaked passwords.
 // Change it." (libs/angular, KeykeeperMasterPasswordLeakedNoticeService).
-// Nothing about the password itself is kept: only the two marks.
+// Nothing about the password itself is kept: only the marks.
+//
+// What's kept is for one master password at a time: each one saved here
+// starts a new revision (`committed`), only once the server has it, and an
+// answer or a dismissal applies only to the revision it was for, so an old
+// check never clears or flags a newer password. A new account's mark waits by
+// its server and email until it's signed in to here (`newAccountUnchecked`),
+// so a first sign-in that doesn't go through loses nothing.
 
 import { firstValueFrom, map, Observable } from "rxjs";
 
-import { KEYKEEPER_MASTER_PASSWORD_DISK, StateProvider, UserKeyDefinition } from "@bitwarden/state";
+import {
+  KEYKEEPER_MASTER_PASSWORD_DISK,
+  KeyDefinition,
+  StateProvider,
+  UserKeyDefinition,
+} from "@bitwarden/state";
 
 import { AuditService } from "../../abstractions/audit.service";
+import { AccountService } from "../../auth/abstractions/account.service";
+import { EnvironmentService } from "../../platform/abstractions/environment.service";
+import { Utils } from "../../platform/misc/utils";
 import { UserId } from "../../types/guid";
 
 /** What this device keeps about an account's master password's breach check. */
@@ -21,6 +36,8 @@ export type MasterPasswordCheck = {
   unchecked: boolean;
   /** A check at an unlock found it in a list of leaked passwords, not said yet. */
   leaked: boolean;
+  /** Which master password saved here this is about (`committed`). */
+  revision: string | null;
 };
 
 export const KEYKEEPER_MASTER_PASSWORD_CHECK = new UserKeyDefinition<MasterPasswordCheck>(
@@ -30,9 +47,25 @@ export const KEYKEEPER_MASTER_PASSWORD_CHECK = new UserKeyDefinition<MasterPassw
     deserializer: (value) => ({
       unchecked: value?.unchecked === true,
       leaked: value?.leaked === true,
+      revision: typeof value?.revision === "string" ? value.revision : null,
     }),
     // A sign-in is the next unlock too, so signing out keeps it.
     clearOn: [],
+  },
+);
+
+/**
+ * New accounts made on this device whose master password couldn't be
+ * checked, by server and email, until each is signed in to here.
+ */
+export const KEYKEEPER_MASTER_PASSWORD_NEW_ACCOUNTS = new KeyDefinition<string[]>(
+  KEYKEEPER_MASTER_PASSWORD_DISK,
+  "newAccounts",
+  {
+    deserializer: (value) =>
+      Array.isArray(value)
+        ? value.filter((entry): entry is string => typeof entry === "string")
+        : [],
   },
 );
 
@@ -45,37 +78,97 @@ export type MasterPasswordRecheckOutcome =
   /** The service answered: it's in a list, and the vault says so. */
   | "leaked"
   /** Still not reached: asked again at the next unlock. */
-  | "unreachable";
+  | "unreachable"
+  /** Answered, but a newer master password was saved meanwhile: let go. */
+  | "superseded";
 
 export class KeykeeperMasterPasswordRecheck {
   constructor(
     private readonly stateProvider: StateProvider,
     private readonly auditService: AuditService,
+    private readonly accountService?: AccountService,
+    private readonly environmentService?: EnvironmentService,
   ) {}
 
   private state(userId: UserId) {
     return this.stateProvider.getUser(userId, KEYKEEPER_MASTER_PASSWORD_CHECK);
   }
 
-  /** The master password just set here couldn't be checked: ask at the next unlock. */
-  async markUnchecked(userId: UserId): Promise<void> {
-    await this.state(userId).update((check) => ({
-      unchecked: true,
-      leaked: check?.leaked === true,
+  private newAccounts() {
+    return this.stateProvider.getGlobal(KEYKEEPER_MASTER_PASSWORD_NEW_ACCOUNTS);
+  }
+
+  /**
+   * A master password was saved for this account, once the server has it:
+   * a new revision, asked about at the next unlock when the check couldn't be
+   * made (`unchecked`). Whatever was kept for an earlier one goes, a notice
+   * about it included.
+   */
+  async committed(userId: UserId, unchecked: boolean): Promise<void> {
+    await this.state(userId).update(() => ({
+      unchecked,
+      leaked: false,
+      revision: Utils.newGuid(),
     }));
   }
 
   /**
-   * After an unlock with the master password: asks the service about it,
-   * only when it's still unchecked. Never throws, so an unlock never waits on
-   * it or fails for it.
+   * A new account the server has, whose master password couldn't be
+   * checked: its first sign-in here with it takes this over (`recheck`).
    */
-  async recheck(userId: UserId, masterPassword: string): Promise<MasterPasswordRecheckOutcome> {
+  async newAccountUnchecked(email: string): Promise<void> {
+    const entry = await this.newAccountEntry(email);
+    await this.newAccounts().update((list) =>
+      (list ?? []).includes(entry) ? (list ?? []) : [...(list ?? []), entry],
+    );
+  }
+
+  /** The server signed in to, as its API's address, and the email, in lowercase. */
+  private async newAccountEntry(email: string): Promise<string> {
+    const environment =
+      this.environmentService == null
+        ? null
+        : await firstValueFrom(this.environmentService.environment$);
+    return `${environment?.getApiUrl() ?? ""}|${email.trim().toLowerCase()}`;
+  }
+
+  /** A new account's mark, waiting for this account, becomes its own. */
+  private async takeOverNewAccount(userId: UserId): Promise<void> {
+    if (this.accountService == null) {
+      return;
+    }
+    const accounts = await firstValueFrom(this.accountService.accounts$);
+    const email = accounts[userId]?.email;
+    if (email == null || email === "") {
+      return;
+    }
+    const entry = await this.newAccountEntry(email);
+    const waiting = (await firstValueFrom(this.newAccounts().state$)) ?? [];
+    if (!waiting.includes(entry)) {
+      return;
+    }
+    await this.committed(userId, true);
+    await this.newAccounts().update((list) => (list ?? []).filter((e) => e !== entry));
+  }
+
+  /**
+   * After a sign-in or an unlock (`masterPassword` null when it wasn't with
+   * the master password): a new account's mark is taken over first, then the
+   * master password is asked about, only when it's still unchecked. The
+   * answer applies only to the revision it was asked for. Never throws, so an
+   * unlock never waits on it or fails for it.
+   */
+  async recheck(
+    userId: UserId,
+    masterPassword: string | null,
+  ): Promise<MasterPasswordRecheckOutcome> {
     try {
+      await this.takeOverNewAccount(userId);
       const check = await firstValueFrom(this.state(userId).state$);
-      if (check?.unchecked !== true || masterPassword === "") {
+      if (check?.unchecked !== true || masterPassword == null || masterPassword === "") {
         return "nothing";
       }
+      const revision = check.revision;
       let seen: number;
       try {
         seen = await this.auditService.passwordLeaked(masterPassword);
@@ -84,10 +177,17 @@ export class KeykeeperMasterPasswordRecheck {
         return "unreachable";
       }
       const leaked = seen > 0;
-      await this.state(userId).update((now) => ({
-        unchecked: false,
-        leaked: leaked || now?.leaked === true,
-      }));
+      let applied = false;
+      await this.state(userId).update(
+        () => {
+          applied = true;
+          return { unchecked: false, leaked, revision };
+        },
+        { shouldUpdate: (now) => now?.unchecked === true && now?.revision === revision },
+      );
+      if (!applied) {
+        return "superseded";
+      }
       return leaked ? "leaked" : "clean";
     } catch {
       return "unreachable";
@@ -99,11 +199,22 @@ export class KeykeeperMasterPasswordRecheck {
     return this.state(userId).state$.pipe(map((check) => check?.leaked === true));
   }
 
-  /** The notice was shown. */
-  async clearLeaked(userId: UserId): Promise<void> {
-    await this.state(userId).update((check) => ({
-      unchecked: check?.unchecked === true,
-      leaked: false,
-    }));
+  /** The revision whose notice waits, or undefined when none does. */
+  leakedRevision$(userId: UserId): Observable<string | null | undefined> {
+    return this.state(userId).state$.pipe(
+      map((check) => (check?.leaked === true ? check.revision : undefined)),
+    );
+  }
+
+  /** The notice for `revision` was shown: a newer password's isn't put away with it. */
+  async clearLeaked(userId: UserId, revision: string | null): Promise<void> {
+    await this.state(userId).update(
+      (check) => ({
+        unchecked: check?.unchecked === true,
+        leaked: false,
+        revision: check?.revision ?? null,
+      }),
+      { shouldUpdate: (check) => check?.leaked === true && check.revision === revision },
+    );
   }
 }

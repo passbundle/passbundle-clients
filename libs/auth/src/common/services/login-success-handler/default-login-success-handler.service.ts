@@ -39,8 +39,9 @@ export class DefaultLoginSuccessHandlerService implements LoginSuccessHandlerSer
     // Keykeeper: a sign-in with the master password is an unlock with it. A
     // password set here that the breach check couldn't reach is asked about
     // again now, without holding the sign-in up; a match leaves the vault a
-    // notice (KeykeeperMasterPasswordLeakedNoticeService).
-    if (masterPassword != null && this.keykeeperRecheck != null) {
+    // notice (KeykeeperMasterPasswordLeakedNoticeService). Any sign-in, two-step
+    // login's too, first takes over a new account's mark made on this device.
+    if (this.keykeeperRecheck != null) {
       void this.keykeeperRecheck.recheck(userId, masterPassword);
     }
   }

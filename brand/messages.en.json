@@ -3024,6 +3024,12 @@
   "keykeeperMasterPasswordSuggest": {
     "message": "Suggest one"
   },
+  "keykeeperMasterPasswordCheckUnavailable": {
+    "message": "We couldn't check this password against leaked passwords, so nothing was saved. Try again in a moment."
+  },
+  "keykeeperMasterPasswordSuggestFailed": {
+    "message": "PassBundle couldn't suggest one for this email. Type a sentence of your own."
+  },
   "keykeeperMasterPasswordGuide": {
     "message": "Long beats complicated. Write a sentence or phrase only you would think of, at least 15 characters. Spaces are fine. We can't reset it, so make it one you'll remember."
   },

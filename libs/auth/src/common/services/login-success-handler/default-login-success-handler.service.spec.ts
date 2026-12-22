@@ -112,10 +112,10 @@ describe("DefaultLoginSuccessHandlerService", () => {
       expect(recheck.recheck).toHaveBeenCalledWith(userId, "seven owls hum softly at dawn");
     });
 
-    it("asks nothing after a sign-in without the master password", async () => {
+    it("after a sign-in without the master password, only takes over a new account's mark", async () => {
       await service.run(userId, null);
 
-      expect(recheck.recheck).not.toHaveBeenCalled();
+      expect(recheck.recheck).toHaveBeenCalledWith(userId, null);
     });
   });
 });

@@ -5,7 +5,7 @@
 // again at the next unlock), the organization's policy on top, the guide, and
 // Suggest one. The component is made without its template.
 
-import { ChangeDetectorRef, DestroyRef } from "@angular/core";
+import { ChangeDetectorRef, DestroyRef, SimpleChange } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { FormBuilder } from "@angular/forms";
 import { mock, MockProxy } from "jest-mock-extended";
@@ -14,6 +14,7 @@ import { of } from "rxjs";
 import { AuditService } from "@bitwarden/common/abstractions/audit.service";
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
+import { DefaultPolicyService } from "@bitwarden/common/admin-console/services/policy/default-policy.service";
 import { AccountInfo, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spec-util";
 import { PwnedPasswordsUnavailableError } from "@bitwarden/common/dirt/keykeeper/pwned-passwords";
@@ -195,10 +196,9 @@ describe("InputPasswordComponent, with the master password rules", () => {
       expect(emitted).toEqual([]);
       // Upstream's dialogs that let someone keep it are gone.
       expect(dialog.openSimpleDialog).not.toHaveBeenCalled();
-      expect(recheck.markUnchecked).not.toHaveBeenCalled();
     });
 
-    it("takes the password when the service can't be reached, and asks again at the next unlock", async () => {
+    it("takes the password when the service can't be reached, and leaves the mark to the page that saves it", async () => {
       make(InputPasswordFlow.SetInitialPasswordAuthedUser, signedIn);
       audit.passwordLeaked.mockRejectedValue(new PwnedPasswordsUnavailableError());
       type(GOOD);
@@ -206,26 +206,60 @@ describe("InputPasswordComponent, with the master password rules", () => {
       expect(result?.newPassword).toBe(GOOD);
       expect(result?.keykeeperBreachUnchecked).toBe(true);
       expect(emitted).toHaveLength(1);
-      expect(recheck.markUnchecked).toHaveBeenCalledWith(USER);
+      // Nothing is kept before the server has the password.
+      expect(recheck.committed).not.toHaveBeenCalled();
     });
 
-    it("leaves a new account's mark to the sign-up, which has no account id yet", async () => {
-      make(InputPasswordFlow.SetInitialPasswordAccountRegistration, (c) => (c.email = EMAIL));
-      audit.passwordLeaked.mockRejectedValue(new PwnedPasswordsUnavailableError());
-      type(GOOD);
-      const result = await component.submit();
-      expect(result?.keykeeperBreachUnchecked).toBe(true);
-      expect(recheck.markUnchecked).not.toHaveBeenCalled();
-    });
-
-    it("marks nothing when the service answers", async () => {
+    it("says it was checked when the service answers", async () => {
       make(InputPasswordFlow.SetInitialPasswordAuthedUser, signedIn);
       audit.passwordLeaked.mockResolvedValue(0);
       type(GOOD);
       const result = await component.submit();
       expect(result?.newPassword).toBe(GOOD);
-      expect(result?.keykeeperBreachUnchecked).toBeUndefined();
-      expect(recheck.markUnchecked).not.toHaveBeenCalled();
+      expect(result?.keykeeperBreachUnchecked).toBe(false);
+    });
+
+    it("lets go of an answer about a password the fields no longer have", async () => {
+      make(InputPasswordFlow.SetInitialPasswordAuthedUser, signedIn);
+      let answer!: (seen: number) => void;
+      audit.passwordLeaked.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      type(GOOD);
+      const submitting = component.submit();
+      // "Suggest one" waits while the submit does.
+      component["keykeeperSuggest"]();
+      expect(form().controls.newPassword.value).toBe(GOOD);
+      // Typed over meanwhile: the late answer is let go, clean or not.
+      const OTHER = "correct horse battery staple 42";
+      type(OTHER);
+      expect(said()).toBeNull();
+      answer(0);
+      expect(await submitting).toBeUndefined();
+      expect(emitted).toEqual([]);
+      // A match for the one submitted never lands on the one typed since.
+      audit.passwordLeaked.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const again = component.submit();
+      type(GOOD);
+      answer(7);
+      expect(await again).toBeUndefined();
+      expect(audit.passwordLeaked).toHaveBeenLastCalledWith(OTHER);
+      expect(said()).toBeNull();
+      expect(emitted).toEqual([]);
+    });
+
+    it("refuses someone else's new master password when the service can't answer, and saves nothing", async () => {
+      make(InputPasswordFlow.ChangePasswordDelegation);
+      audit.passwordLeaked.mockRejectedValueOnce(new PwnedPasswordsUnavailableError());
+      type(GOOD);
+      expect(await component.submit()).toBeUndefined();
+      expect(said()).toBe(
+        "We couldn't check this password against leaked passwords, so nothing was saved. Try again in a moment.",
+      );
+      expect(emitted).toEqual([]);
+      // In a moment, it answers.
+      audit.passwordLeaked.mockResolvedValueOnce(0);
+      type(GOOD);
+      expect((await component.submit())?.newPassword).toBe(GOOD);
+      expect(emitted).toHaveLength(1);
     });
 
     it("checks someone else's new master password too", async () => {
@@ -285,5 +319,52 @@ describe("InputPasswordComponent, with the master password rules", () => {
     expect(form().controls.newPasswordConfirm.value).toBe(suggested);
     expect(said()).toBeNull();
     expect(component["showPassword"]).toBe(true);
+  });
+
+  it("shows the suggested master password, never the current one", () => {
+    make(InputPasswordFlow.ChangePassword, signedIn);
+    component["keykeeperSuggest"]();
+    expect(component["showPassword"]).toBe(true);
+    expect(component["showCurrentPassword"]).toBe(false);
+  });
+
+  it("reads the account's name for the rules when a sign-up gives it, whenever it arrives", () => {
+    const NAMED = "quintaviusbellingham1";
+    make(
+      InputPasswordFlow.SetInitialPasswordAccountRegistration,
+      (c) => (c.email = "ana@example.test"),
+    );
+    type(NAMED);
+    expect(said()).toBeNull();
+    component.keykeeperAccount = { email: "ana@example.test", name: "Quintavius Bellingham" };
+    component.ngOnChanges({
+      keykeeperAccount: new SimpleChange(undefined, component.keykeeperAccount, false),
+    });
+    expect(said()).toBe(
+      "That's too easy to guess. Try a longer sentence that only you would write.",
+    );
+  });
+
+  it("suggests one the organization's policy takes, as its own check reads it", () => {
+    make(InputPasswordFlow.SetInitialPasswordAuthedUser, (c) => {
+      signedIn(c);
+      c.masterPasswordPolicyOptions = Object.assign(new MasterPasswordPolicyOptions(), {
+        minLength: 30,
+        requireUpper: true,
+        requireNumbers: true,
+        requireSpecial: true,
+      });
+    });
+    component["keykeeperSuggest"]();
+    const suggested = form().controls.newPassword.value;
+    expect(
+      DefaultPolicyService.prototype.evaluateMasterPassword.call(
+        null,
+        4,
+        suggested,
+        component.masterPasswordPolicyOptions,
+      ),
+    ).toBe(true);
+    expect(said()).toBeNull();
   });
 });

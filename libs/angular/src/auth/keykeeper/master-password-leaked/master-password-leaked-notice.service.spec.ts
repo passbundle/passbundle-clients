@@ -3,20 +3,26 @@
 // rules (D47.3)", rule 5).
 
 import { mock, MockProxy } from "jest-mock-extended";
-import { BehaviorSubject } from "rxjs";
+import { BehaviorSubject, firstValueFrom } from "rxjs";
 
 import { AuditService } from "@bitwarden/common/abstractions/audit.service";
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
-import { FakeStateProvider, mockAccountServiceWith } from "@bitwarden/common/spec";
+import {
+  FakeAccountService,
+  FakeStateProvider,
+  mockAccountInfoWith,
+  mockAccountServiceWith,
+} from "@bitwarden/common/spec";
 import { UserId } from "@bitwarden/common/types/guid";
 import { DialogService } from "@bitwarden/components";
 
 import { KeykeeperMasterPasswordLeakedNoticeService } from "./master-password-leaked-notice.service";
 
 const ANA = "ana-user-id" as UserId;
+const BEN = "ben-user-id" as UserId;
 
 /** Lets the dialog's promise and the state's updates settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve));
@@ -27,12 +33,13 @@ describe("KeykeeperMasterPasswordLeakedNoticeService", () => {
   let dialog: MockProxy<DialogService>;
   let changeIt: jest.Mock<Promise<unknown>, []>;
   let notice: KeykeeperMasterPasswordLeakedNoticeService;
+  let accounts: FakeAccountService;
 
   beforeEach(() => {
     status = new BehaviorSubject<AuthenticationStatus>(AuthenticationStatus.Locked);
     const auth = mock<AuthService>();
     auth.activeAccountStatus$ = status;
-    const accounts = mockAccountServiceWith(ANA);
+    accounts = mockAccountServiceWith(ANA);
     const audit = mock<AuditService>();
     audit.passwordLeaked.mockResolvedValue(5);
     recheck = new KeykeeperMasterPasswordRecheck(new FakeStateProvider(accounts), audit);
@@ -50,9 +57,9 @@ describe("KeykeeperMasterPasswordLeakedNoticeService", () => {
   afterEach(() => notice.ngOnDestroy());
 
   /** A check at an unlock found the master password. */
-  async function foundLeaked() {
-    await recheck.markUnchecked(ANA);
-    expect(await recheck.recheck(ANA, "seven owls hum softly at dawn")).toBe("leaked");
+  async function foundLeaked(userId: UserId = ANA) {
+    await recheck.committed(userId, true);
+    expect(await recheck.recheck(userId, "seven owls hum softly at dawn")).toBe("leaked");
   }
 
   it("says it over the vault once it's unlocked, and Change it opens the change page", async () => {
@@ -97,5 +104,46 @@ describe("KeykeeperMasterPasswordLeakedNoticeService", () => {
     notice.start(changeIt);
     await settle();
     expect(dialog.openSimpleDialog).not.toHaveBeenCalled();
+  });
+
+  it("after a switch while its notice is open, Change it isn't for the other account, and the other's own comes next", async () => {
+    await accounts.addAccount(BEN, mockAccountInfoWith({ email: "ben@example.test", name: "Ben" }));
+    await foundLeaked(ANA);
+    await foundLeaked(BEN);
+    let answer!: (change: boolean) => void;
+    dialog.openSimpleDialog.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    dialog.openSimpleDialog.mockResolvedValueOnce(false);
+    status.next(AuthenticationStatus.Unlocked);
+    notice.start(changeIt);
+    await settle();
+    expect(dialog.openSimpleDialog).toHaveBeenCalledTimes(1);
+    // Ben is switched to while Ana's notice is open; then Ana's Change it.
+    accounts.activeAccountSubject.next({
+      id: BEN,
+      ...(await firstValueFrom(accounts.accounts$))[BEN],
+    });
+    await settle();
+    answer(true);
+    await settle();
+    await settle();
+    expect(changeIt).not.toHaveBeenCalled();
+    expect(await firstValueFrom(recheck.leaked$(ANA))).toBe(false);
+    // Ben's own notice follows.
+    expect(dialog.openSimpleDialog).toHaveBeenCalledTimes(2);
+    expect(await firstValueFrom(recheck.leaked$(BEN))).toBe(false);
+  });
+
+  it("locked while its notice is open, Change it opens nothing", async () => {
+    await foundLeaked(ANA);
+    let answer!: (change: boolean) => void;
+    dialog.openSimpleDialog.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    status.next(AuthenticationStatus.Unlocked);
+    notice.start(changeIt);
+    await settle();
+    status.next(AuthenticationStatus.Locked);
+    answer(true);
+    await settle();
+    await settle();
+    expect(changeIt).not.toHaveBeenCalled();
   });
 });

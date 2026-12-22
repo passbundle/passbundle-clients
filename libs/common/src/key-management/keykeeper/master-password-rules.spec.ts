@@ -5,6 +5,8 @@
 // guides in brand/messages.en.json are the ones the examples give, which are
 // DESIGN.md's ("Master password rules (D47.3)").
 
+import { MasterPasswordPolicyOptions } from "../../admin-console/models/domain/master-password-policy-options";
+import { DefaultPolicyService } from "../../admin-console/services/policy/default-policy.service";
 import { translate } from "../../billing/keykeeper/plan-messages.spec-util";
 import { EFFLongWordList } from "../../platform/misc/wordlist";
 
@@ -136,6 +138,64 @@ describe("master password rules", () => {
       const random = () => n++;
       const suggested = suggestMasterPassword({ email }, random);
       expect(suggested).toBe(EFFLongWordList.slice(6, 12).join("-"));
+    });
+  });
+
+  describe("an email of separators alone", () => {
+    const GOOD = "seven owls hum softly at dawn";
+    it.each([".", "-", "_", " ", "._- ", "..@.."])("rules nothing out (%j)", (email) => {
+      expect(masterPasswordProblem(GOOD, { email, name: null }, () => 4)).toBeNull();
+    });
+
+    it.each([".", "-", "_", " ", "._- ", "ana@example.test"])(
+      "still gets a suggestion, at once (%j)",
+      (email) => {
+        const started = Date.now();
+        const suggested = suggestMasterPassword({ email, name: null });
+        expect(Date.now() - started).toBeLessThan(5000);
+        expect(suggested).not.toBeNull();
+        expect(masterPasswordProblem(suggested!, { email, name: null })).toBeNull();
+      },
+    );
+
+    it("keeps the email's own words a rule", () => {
+      expect(
+        masterPasswordProblem(
+          "maria.lopez loves the sea",
+          { email: "maria.lopez@example.test" },
+          () => 4,
+        ),
+      ).toBe("email");
+    });
+  });
+
+  it("gives up after so many suggestions the rules turn down, rather than trying forever", () => {
+    // The same word every time: "abacus" six times is too easy to guess.
+    expect(suggestMasterPassword({ email: "ana@example.test" }, () => 0)).toBeNull();
+  });
+
+  describe("a suggestion for an organization's policy", () => {
+    const evaluate = (password: string, options: MasterPasswordPolicyOptions) =>
+      DefaultPolicyService.prototype.evaluateMasterPassword.call(null, 4, password, options);
+    const policies: [string, Partial<MasterPasswordPolicyOptions>][] = [
+      ["a capital", { requireUpper: true }],
+      ["a digit", { requireNumbers: true }],
+      ["a symbol", { requireSpecial: true }],
+      [
+        "a capital, a digit and a symbol",
+        { requireUpper: true, requireNumbers: true, requireSpecial: true },
+      ],
+      ["40 characters", { minLength: 40 }],
+      ["60 characters, and a digit", { minLength: 60, requireNumbers: true }],
+    ];
+    it.each(policies)("meets one asking for %s, and the rules take it", (_, asked) => {
+      const options = Object.assign(new MasterPasswordPolicyOptions(), asked);
+      for (let i = 0; i < 20; i++) {
+        const suggested = suggestMasterPassword({ email: "ana@example.test" }, undefined, asked);
+        expect(suggested).not.toBeNull();
+        expect(evaluate(suggested!, options)).toBe(true);
+        expect(masterPasswordProblem(suggested!, { email: "ana@example.test" })).toBeNull();
+      }
     });
   });
 });

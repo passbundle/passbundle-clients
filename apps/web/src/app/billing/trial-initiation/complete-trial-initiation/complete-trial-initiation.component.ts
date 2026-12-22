@@ -1,5 +1,5 @@
 import { StepperSelectionEvent } from "@angular/cdk/stepper";
-import { Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { Component, inject, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormBuilder, Validators } from "@angular/forms";
 import { ActivatedRoute, Router } from "@angular/router";
 import { firstValueFrom, Subject, takeUntil } from "rxjs";
@@ -23,6 +23,7 @@ import {
   ProductTierType,
   ProductType,
 } from "@bitwarden/common/billing/enums";
+import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { ValidationService } from "@bitwarden/common/platform/abstractions/validation.service";
@@ -94,6 +95,8 @@ export class CompleteTrialInitiationComponent implements OnInit, OnDestroy {
 
   private destroy$ = new Subject<void>();
   protected readonly ProductType = ProductType;
+  // Keykeeper: a new account whose master password couldn't be checked.
+  private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
 
   constructor(
     protected router: Router,
@@ -394,7 +397,7 @@ export class CompleteTrialInitiationComponent implements OnInit, OnDestroy {
 
   async finishRegistration(passwordInputResult: PasswordInputResult) {
     this.submitting = true;
-    return this.registrationFinishService
+    const made = await this.registrationFinishService
       .finishRegistration(
         this.email,
         passwordInputResult,
@@ -411,6 +414,12 @@ export class CompleteTrialInitiationComponent implements OnInit, OnDestroy {
         this.submitting = false;
         return null;
       });
+    // Keykeeper: the account is there and its master password couldn't be
+    // checked against leaked passwords: its first sign-in here asks again.
+    if (made != null && passwordInputResult.keykeeperBreachUnchecked === true) {
+      await this.keykeeperRecheck?.newAccountUnchecked(this.email);
+    }
+    return made;
   }
 
   get trial(): Trial {

@@ -28,6 +28,7 @@
   @case (RegistrationFinishViewState.PasswordForm) {
     <auth-input-password
       [email]="email"
+      [keykeeperAccount]="keykeeperAccount ?? undefined"
       [flow]="inputPasswordFlow"
       [masterPasswordPolicyOptions]="masterPasswordPolicyOptions"
       [loading]="submitting"

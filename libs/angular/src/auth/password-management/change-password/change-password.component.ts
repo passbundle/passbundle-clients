@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, Input, OnInit, output } from "@angular/core";
+import { Component, inject, Input, OnInit, output } from "@angular/core";
 import { Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
@@ -18,6 +18,7 @@ import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/mod
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
+import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
@@ -68,6 +69,25 @@ export class ChangePasswordComponent implements OnInit {
   forceSetPasswordReason: ForceSetPasswordReason = ForceSetPasswordReason.None;
 
   protected readonly ForceSetPasswordReason = ForceSetPasswordReason;
+  // Keykeeper: the breach check's result, kept once the password is saved.
+  private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
+
+  /**
+   * Keykeeper: the server has the new master password: this device keeps
+   * whether its breach check was made, for it and not the old one
+   * (KeykeeperMasterPasswordRecheck). A change that failed leaves what was
+   * kept as it was. Never stops what follows.
+   */
+  private async keykeeperCommitted(userId: UserId, passwordInputResult: PasswordInputResult) {
+    try {
+      await this.keykeeperRecheck?.committed(
+        userId,
+        passwordInputResult.keykeeperBreachUnchecked === true,
+      );
+    } catch (e) {
+      this.logService.error("Keykeeper: couldn't keep the master password's check", e);
+    }
+  }
 
   constructor(
     private accountService: AccountService,
@@ -155,6 +175,7 @@ export class ChangePasswordComponent implements OnInit {
           passwordInputResult,
           this.activeAccount,
         );
+        await this.keykeeperCommitted(this.activeAccount.id, passwordInputResult);
         this.passwordChanged.emit();
       } else {
         if (!this.userId) {
@@ -173,6 +194,7 @@ export class ChangePasswordComponent implements OnInit {
           // - a user who has ForceSetPasswordReason.WeakMasterPassword (i.e. their password does not meet org policy requirements)
           await this.changePasswordService.changePassword(passwordInputResult, this.userId);
         }
+        await this.keykeeperCommitted(this.userId, passwordInputResult);
 
         this.toastService.showToast({
           variant: "success",

@@ -1,8 +1,10 @@
 import { Injectable, OnDestroy } from "@angular/core";
 import {
+  BehaviorSubject,
   combineLatest,
   exhaustMap,
   filter,
+  firstValueFrom,
   from,
   map,
   Observable,
@@ -26,10 +28,15 @@ import { DialogService } from "@bitwarden/components";
  * master password is in a list of leaked passwords. Change it." with Change
  * it, once, while the account is unlocked. Started by the web vault's
  * InitService and the extension's popup, each with where Change it goes.
+ * One at a time: after each closes, what's due is looked at again, so another
+ * account switched to meanwhile gets its own; and Change it goes only while
+ * the account it was about is still the unlocked one shown.
  */
 @Injectable({ providedIn: "root" })
 export class KeykeeperMasterPasswordLeakedNoticeService implements OnDestroy {
   private subscription: Subscription | null = null;
+  /** Nudged after each notice closes, so what's due now is looked at again. */
+  private readonly closed$ = new BehaviorSubject<void>(undefined);
 
   constructor(
     private accountService: AccountService,
@@ -45,7 +52,7 @@ export class KeykeeperMasterPasswordLeakedNoticeService implements OnDestroy {
       return;
     }
     this.subscription = this.due$()
-      .pipe(exhaustMap((userId) => from(this.show(userId, changeIt))))
+      .pipe(exhaustMap((due) => from(this.show(due.userId, due.revision, changeIt))))
       .subscribe();
   }
 
@@ -54,22 +61,41 @@ export class KeykeeperMasterPasswordLeakedNoticeService implements OnDestroy {
     this.subscription = null;
   }
 
-  /** The unlocked account whose notice is waiting, each time one is. */
-  private due$(): Observable<UserId> {
+  /** The unlocked account whose notice is waiting, and for which password, each time one is. */
+  private due$(): Observable<{ userId: UserId; revision: string | null }> {
     return combineLatest([
       this.accountService.activeAccount$,
       this.authService.activeAccountStatus$,
+      this.closed$,
     ]).pipe(
       switchMap(([account, status]) =>
         account == null || status !== AuthenticationStatus.Unlocked
           ? of(null)
-          : this.recheck.leaked$(account.id).pipe(map((leaked) => (leaked ? account.id : null))),
+          : this.recheck
+              .leakedRevision$(account.id)
+              .pipe(
+                map((revision) =>
+                  revision === undefined ? null : { userId: account.id, revision },
+                ),
+              ),
       ),
-      filter((userId): userId is UserId => userId != null),
+      filter((due): due is { userId: UserId; revision: string | null } => due != null),
     );
   }
 
-  private async show(userId: UserId, changeIt: () => Promise<unknown>): Promise<void> {
+  /** Whether `userId` is still the account shown, unlocked. */
+  private async stillShown(userId: UserId): Promise<boolean> {
+    const [account, status] = await firstValueFrom(
+      combineLatest([this.accountService.activeAccount$, this.authService.activeAccountStatus$]),
+    );
+    return account?.id === userId && status === AuthenticationStatus.Unlocked;
+  }
+
+  private async show(
+    userId: UserId,
+    revision: string | null,
+    changeIt: () => Promise<unknown>,
+  ): Promise<void> {
     try {
       const change = await this.dialogService.openSimpleDialog({
         title: { key: "keykeeperMasterPasswordLeakedTitle" },
@@ -78,13 +104,16 @@ export class KeykeeperMasterPasswordLeakedNoticeService implements OnDestroy {
         acceptButtonText: { key: "keykeeperMasterPasswordChangeIt" },
         cancelButtonText: { key: "close" },
       });
-      // Said once: Close and Change it both put it away.
-      await this.recheck.clearLeaked(userId);
-      if (change) {
+      // Said once: Close and Change it both put it away, for this password only.
+      await this.recheck.clearLeaked(userId, revision);
+      if (change && (await this.stillShown(userId))) {
         await changeIt();
       }
     } catch (e) {
       this.logService.error("Keykeeper: couldn't say the master password is leaked", e);
+    } finally {
+      // Once this one's done: another account's, if one is due now.
+      setTimeout(() => this.closed$.next(), 0);
     }
   }
 }

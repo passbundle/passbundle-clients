@@ -22,6 +22,7 @@ import {
 } from "@bitwarden/common/auth/organization-invite";
 import { HttpStatusCode } from "@bitwarden/common/enums";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
+import { MasterPasswordAccount } from "@bitwarden/common/key-management/keykeeper/master-password-rules";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
@@ -45,6 +46,7 @@ import {
   InputPasswordFlow,
 } from "../../input-password/input-password.component";
 import { PasswordInputResult } from "../../input-password/password-input-result";
+import { signUpNameFor } from "../keykeeper-sign-up-name";
 
 import { RegistrationFinishService } from "./registration-finish.service";
 
@@ -158,6 +160,12 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   } | null>(null);
 
   masterPasswordPolicyOptions: MasterPasswordPolicyOptions | null = null;
+
+  /**
+   * Keykeeper: whose master password it is, for the rules: the email, and the
+   * name typed where signing up started, on this device (keykeeper-sign-up-name).
+   */
+  protected keykeeperAccount: MasterPasswordAccount | null = null;
 
   // Keykeeper: where a master password the breach check couldn't reach is
   // marked, to be asked about again at the next unlock.
@@ -347,6 +355,7 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   private handleQueryParams(qParams: Params) {
     if (qParams.email != null && qParams.email.indexOf("@") > -1) {
       this.email = qParams.email;
+      this.keykeeperAccount = { email: this.email, name: signUpNameFor(this.email) };
     }
 
     if (qParams.token != null) {
@@ -419,6 +428,14 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       return;
     }
 
+    // Keykeeper: the account is there. Its master password couldn't be checked
+    // against leaked passwords as it was set, so its first sign-in here with
+    // it asks again (KeykeeperMasterPasswordRecheck), the one below or a later
+    // one if this doesn't go through.
+    if (passwordInputResult.keykeeperBreachUnchecked === true) {
+      await this.keykeeperRecheck?.newAccountUnchecked(this.email);
+    }
+
     // Show acct created toast
     this.toastService.showToast({
       variant: "success",
@@ -441,13 +458,6 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       }
 
       const authenticationResult = await this.loginStrategyService.logIn(credentials);
-
-      // Keykeeper: the breach check couldn't be made as the password was set,
-      // so this device asks again at its next unlock, which starts with this
-      // sign-in (LoginSuccessHandlerService).
-      if (passwordInputResult.keykeeperBreachUnchecked && authenticationResult?.userId != null) {
-        await this.keykeeperRecheck?.markUnchecked(authenticationResult.userId);
-      }
 
       // 2FA is reachable on a freshly-created account when the joining org enables email 2FA
       // at account creation via policy (direct-invite path). The deep-link persistence above

@@ -10,9 +10,13 @@ import {
   emptyLastUsed,
   encryptedLength,
   isDay,
+  LAST_USED_MAX_ENCRYPTED,
+  LAST_USED_PAD_BYTES,
   LAST_USED_TYPE,
   LastUsedDocument,
   lastUsedByAnyoneWords,
+  lastUsedEncryptedLength,
+  lastUsedPaddedText,
   lastUsedText,
   lastUsedWords,
   mergeLastUsed,
@@ -31,6 +35,7 @@ import {
   pruneLastUsed,
   readLastUsed,
   sameLastUsed,
+  utf8Length,
 } from "./last-used";
 
 const TODAY = "2026-12-17";
@@ -174,25 +179,104 @@ describe("what a device writes", () => {
     expect(pruneLastUsed(map, null, TODAY).items).toEqual(map.items);
   });
 
-  it("past the server's limit, leaves out the oldest days first", () => {
+  /** A map of `count` items, ids long enough that it spans several pads, days spread over a year. */
+  const many = (count: number, id = (i: number) => `item-${String(i).padStart(4, "0")}`) => {
     const items: Record<string, string> = {};
-    for (let i = 0; i < 40; i++) {
-      items[`item-${String(i).padStart(2, "0")}`] =
-        `2026-${String((i % 12) + 1).padStart(2, "0")}-01`;
+    for (let i = 0; i < count; i++) {
+      items[id(i)] =
+        `2026-${String((i % 12) + 1).padStart(2, "0")}-${String((i % 28) + 1).padStart(2, "0")}`;
     }
-    const map = doc("2026-01-01", items);
-    const full = encryptedLength(lastUsedText(map).length);
-    const pruned = pruneLastUsed(map, null, TODAY, full - 200);
+    return doc("2026-01-01", items);
+  };
+
+  /** The youngest day dropped would have pushed it past `max`: as many kept as fit. */
+  const keptAsManyAsFit = (map: LastUsedDocument, pruned: LastUsedDocument, max: number) => {
+    const dropped = Object.entries(map.items)
+      .filter(([id]) => !(id in pruned.items))
+      .sort(([aId, a], [bId, b]) => (a < b ? 1 : a > b ? -1 : aId < bId ? 1 : -1));
+    if (dropped.length === 0) {
+      return true;
+    }
+    const [id, day] = dropped[0];
+    return lastUsedEncryptedLength({ ...pruned, items: { ...pruned.items, [id]: day } }) > max;
+  };
+
+  it("past the server's limit once padded and encrypted, leaves out the oldest days first", () => {
+    const map = many(600);
+    expect(utf8Length(lastUsedText(map))).toBeGreaterThan(3 * LAST_USED_PAD_BYTES);
+    const max = encryptedLength(2 * LAST_USED_PAD_BYTES);
+    const pruned = pruneLastUsed(map, null, TODAY, max);
     const kept = Object.values(pruned.items);
-    expect(kept.length).toBeLessThan(40);
-    expect(encryptedLength(lastUsedText(pruned).length)).toBeLessThanOrEqual(full - 200);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(600);
+    expect(lastUsedEncryptedLength(pruned)).toBeLessThanOrEqual(max);
+    expect(keptAsManyAsFit(map, pruned, max)).toBe(true);
     // Every day left is at least as late as every day dropped.
-    const dropped = Object.entries(items)
+    const dropped = Object.entries(map.items)
       .filter(([id]) => !(id in pruned.items))
       .map(([, day]) => day);
     expect(Math.max(...dropped.map((d) => Date.parse(d)))).toBeLessThanOrEqual(
       Math.min(...kept.map((d) => Date.parse(d))),
     );
+  });
+
+  it("measures the text itself: escaped ids, letters past ASCII, and the comma of each but the last", () => {
+    // Ids another app might use, with what JSON escapes and what UTF-8 takes more bytes for.
+    const odd = many(300, (i) => `id "${i}" \\ é ☃ 🔑 ${i}`);
+    for (const pads of [1, 2, 3, 4]) {
+      const max = encryptedLength(pads * LAST_USED_PAD_BYTES);
+      const pruned = pruneLastUsed(odd, null, TODAY, max);
+      expect(lastUsedEncryptedLength(pruned)).toBeLessThanOrEqual(max);
+      expect(keptAsManyAsFit(odd, pruned, max)).toBe(true);
+    }
+    // Down to its last item, and then none.
+    const one = doc("2026-01-01", { only: "2026-12-01" });
+    const bare = encryptedLength(LAST_USED_PAD_BYTES);
+    expect(pruneLastUsed(one, null, TODAY, bare).items).toEqual({ only: "2026-12-01" });
+    expect(pruneLastUsed(one, null, TODAY, bare - 1).items).toEqual({});
+  });
+
+  it("drops keys another app added before any of the person's own days, and never keeps more than the server takes", () => {
+    const map = { ...many(30), extra: "x".repeat(786_289) } as LastUsedDocument;
+    expect(lastUsedEncryptedLength(map)).toBeGreaterThan(LAST_USED_MAX_ENCRYPTED);
+    const pruned = pruneLastUsed(map, null, TODAY);
+    expect(pruned.extra).toBeUndefined();
+    expect(pruned.items).toEqual(map.items);
+    expect(lastUsedEncryptedLength(pruned)).toBeLessThanOrEqual(LAST_USED_MAX_ENCRYPTED);
+    // Under the limit, they're kept as they are.
+    const small = { ...many(3), extra: { from: "another app" } } as LastUsedDocument;
+    expect(pruneLastUsed(small, null, TODAY)).toEqual(small);
+  });
+
+  it("pads the text with spaces to whole 4 KB, which JSON reads past", () => {
+    const map = many(3);
+    const padded = lastUsedPaddedText(map);
+    expect(utf8Length(padded)).toBe(LAST_USED_PAD_BYTES);
+    expect(padded.startsWith(lastUsedText(map))).toBe(true);
+    expect(padded.slice(lastUsedText(map).length).trim()).toBe("");
+    expect(readLastUsed(padded, TODAY)).toEqual(map);
+    // A few more items, the same length: the server can't tell.
+    expect(utf8Length(lastUsedPaddedText(many(20)))).toBe(LAST_USED_PAD_BYTES);
+    // Past one pad, the next whole one; counted in bytes, not letters.
+    const big = many(200);
+    expect(utf8Length(lastUsedPaddedText(big)) % LAST_USED_PAD_BYTES).toBe(0);
+    expect(utf8Length(lastUsedPaddedText(big))).toBeGreaterThan(LAST_USED_PAD_BYTES);
+    const wide = doc("2026-01-01", { ["é".repeat(2100)]: "2026-12-01" });
+    expect(utf8Length(lastUsedPaddedText(wide))).toBe(2 * LAST_USED_PAD_BYTES);
+    // The most the server takes, counting the padding: 191 pads of plain text.
+    expect(encryptedLength(191 * LAST_USED_PAD_BYTES)).toBeLessThanOrEqual(LAST_USED_MAX_ENCRYPTED);
+    expect(encryptedLength(192 * LAST_USED_PAD_BYTES)).toBeGreaterThan(LAST_USED_MAX_ENCRYPTED);
+  });
+
+  it("reads a padded map the apps wrote (passbundle-apps core/src/last_used.rs)", () => {
+    // The apps' test vector: the same document, padded the same way.
+    const text =
+      '{"type":"passbundle.last-used","since":"2026-12-01","items":{"bank":"2026-12-17"}}'.padEnd(
+        LAST_USED_PAD_BYTES,
+        " ",
+      );
+    expect(lastUsedPaddedText(doc("2026-12-01", { bank: "2026-12-17" }))).toBe(text);
+    expect(readLastUsed(text, TODAY)).toEqual(doc("2026-12-01", { bank: "2026-12-17" }));
   });
 
   it("knows how long the encrypted text is, as the server measures it", () => {
@@ -399,6 +483,27 @@ describe("an organization's logins nobody has used in the span, from a seeded ev
     }
     expect(notUsedHeading(result.window, translate)).toBe("Not used in the last 90 days");
     expect(orgNotUsedNote(result, translate)).toBeNull();
+  });
+
+  it("leaves out a use dated after today: no wrong clock, and no member, keeps a login off the list", () => {
+    const ahead: OrgLastUsedAnswer = {
+      ...seeded,
+      data: [
+        ...(seeded.data ?? []),
+        { cipherId: "never-used", date: "2099-12-31T23:59:59.000000Z", actingUserId: "mal" },
+        { cipherId: "used-by-ana", date: "2099-12-31T23:59:59.000000Z", actingUserId: "mal" },
+      ],
+    };
+    expect(ids(ahead)).toEqual(ids(seeded));
+    for (const id of ["never-used", "used-by-ana"]) {
+      expect(lastUsedByAnyoneWords(ahead, id, [], TODAY, translate, "en-US")).toBe(
+        lastUsedByAnyoneWords(seeded, id, [], TODAY, translate, "en-US"),
+      );
+    }
+    // Ana's own use still says hers.
+    expect(lastUsedByAnyoneWords(ahead, "used-by-ana", [], TODAY, translate, "en-US")).toContain(
+      "3 days ago",
+    );
   });
 
   it("with a log that starts more recently: everything nobody has used since it starts", () => {

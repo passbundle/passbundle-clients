@@ -163,11 +163,22 @@ export class LoginCredentialsViewComponent implements OnChanges {
 
   /**
    * Keykeeper: copying the login's one-time code is a use of the login
-   * (DESIGN.md, "When a login was last used"). Copying its password reports
-   * an event, which notes it (EventCollectionService).
+   * (DESIGN.md, "When a login was last used"), and goes to an organization's
+   * event log as a copied hidden field, as the web vault's lists report it.
+   * Copying its password reports an event, which notes it
+   * (EventCollectionService).
    */
   async keykeeperCodeCopied() {
-    if (!this.totpCodeCopyObj?.totpCode || this.keykeeperAccountService == null) {
+    if (!this.totpCodeCopyObj?.totpCode) {
+      return;
+    }
+    await this.eventCollectionService.collect(
+      EventType.Cipher_ClientCopiedHiddenField,
+      this.cipher.id,
+      false,
+      this.cipher.organizationId,
+    );
+    if (this.keykeeperAccountService == null) {
       return;
     }
     const account = await firstValueFrom(this.keykeeperAccountService.activeAccount$);

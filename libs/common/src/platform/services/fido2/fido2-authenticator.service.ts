@@ -7,6 +7,8 @@ import { SdkRandomNumberClient } from "@bitwarden/sdk-internal";
 import { PolicyService } from "../../../admin-console/abstractions/policy/policy.service.abstraction";
 import { AccountService } from "../../../auth/abstractions/account.service";
 import { getUserId } from "../../../auth/services/account.service";
+import { EventCollectionService } from "../../../dirt/event-logs/abstractions/event-collection.service";
+import { EventType } from "../../../dirt/event-logs/enums/event-type.enum";
 import { CipherId, UserId } from "../../../types/guid";
 import { CipherService } from "../../../vault/abstractions/cipher.service";
 import { SyncService } from "../../../vault/abstractions/sync/sync.service.abstraction";
@@ -75,6 +77,10 @@ export class Fido2AuthenticatorService<
     // Keykeeper: for the account's last-used days, where a passkey sign-in is a
     // use of its login (DESIGN.md, "When a login was last used").
     private keykeeperStateProvider?: StateProvider,
+    // Keykeeper: an organization's login's passkey sign-in goes to its event
+    // log as a fill, where the organization keeps one, so its "Not used"
+    // report counts it.
+    private keykeeperEvents?: EventCollectionService,
   ) {}
 
   async makeCredential(
@@ -410,16 +416,23 @@ export class Fido2AuthenticatorService<
 
   /**
    * Keykeeper: a passkey sign-in is a use of the login that holds the passkey,
-   * as a fill is (DESIGN.md, "When a login was last used"), on this device
-   * only. Noting it never stops the sign-in.
+   * as a fill is (DESIGN.md, "When a login was last used"): noted on this
+   * device, and for an organization's login, a fill in its event log, which
+   * EventCollectionService sends only where the organization keeps one.
+   * Noting it never stops the sign-in.
    */
   private async keykeeperNoteUse(cipher: CipherView) {
-    if (this.keykeeperStateProvider == null || cipher.type !== CipherType.Login) {
+    if (cipher.type !== CipherType.Login) {
       return;
     }
     try {
-      const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
-      await noteKeykeeperUse(this.keykeeperStateProvider, userId, cipher.id);
+      if (this.keykeeperStateProvider != null) {
+        const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
+        await noteKeykeeperUse(this.keykeeperStateProvider, userId, cipher.id);
+      }
+      if (this.keykeeperEvents != null && cipher.organizationId != null) {
+        await this.keykeeperEvents.collect(EventType.Cipher_ClientAutofilled, cipher.id);
+      }
     } catch (error) {
       this.logService?.warning(`[Fido2Authenticator] The passkey's use wasn't noted: ${error}`);
     }

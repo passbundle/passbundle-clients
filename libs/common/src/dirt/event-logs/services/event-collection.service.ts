@@ -48,6 +48,11 @@ export class EventCollectionService implements EventCollectionServiceAbstraction
     const userId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
     const eventStore = this.stateProvider.getUser(userId, EVENT_COLLECTION);
 
+    // Keykeeper: each a use, as `collect` notes one.
+    for (const cipher of ciphers ?? []) {
+      await this.keykeeperNoteUse(userId, eventType, cipher?.id ?? null, cipher?.type);
+    }
+
     if (!(await this.shouldUpdate(userId, null, eventType, ciphers))) {
       return;
     }
@@ -122,9 +127,15 @@ export class EventCollectionService implements EventCollectionServiceAbstraction
    * Keykeeper: every way to fill a login or copy its password reports it
    * here, so this is where those uses are noted, on this device only, for the
    * account's last-used days (`noteKeykeeperUse`). A fill of a card or an
-   * identity isn't a login's use. Never stops the event itself.
+   * identity isn't a login's use. Never stops the event itself. `type` is
+   * the item's, where the caller has it.
    */
-  private async keykeeperNoteUse(userId: UserId, eventType: EventType, cipherId: string | null) {
+  private async keykeeperNoteUse(
+    userId: UserId,
+    eventType: EventType,
+    cipherId: string | null,
+    type?: CipherType,
+  ) {
     if (cipherId == null) {
       return;
     }
@@ -132,8 +143,8 @@ export class EventCollectionService implements EventCollectionServiceAbstraction
       if (eventType === EventType.Cipher_ClientCopiedPassword) {
         await noteKeykeeperUse(this.stateProvider, userId, cipherId);
       } else if (eventType === EventType.Cipher_ClientAutofilled) {
-        const cipher = await this.cipherService.get(cipherId, userId);
-        if (cipher?.type === CipherType.Login) {
+        const itsType = type ?? (await this.cipherService.get(cipherId, userId))?.type;
+        if (itsType === CipherType.Login) {
           await noteKeykeeperUse(this.stateProvider, userId, cipherId);
         }
       }

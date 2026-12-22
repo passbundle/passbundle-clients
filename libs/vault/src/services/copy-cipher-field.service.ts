@@ -83,7 +83,14 @@ const CopyActions: Record<CopyAction, CopyActionInfo> = {
     protected: true,
     event: EventType.Cipher_ClientCopiedPassword,
   },
-  totp: { typeI18nKey: "verificationCode", protected: true },
+  // Keykeeper: a copied one-time code goes to an organization's event log as
+  // a copied hidden field, as the web vault's lists report it, so every way to
+  // copy one counts as a use there (DESIGN.md, "When a login was last used").
+  totp: {
+    typeI18nKey: "verificationCode",
+    protected: true,
+    event: EventType.Cipher_ClientCopiedHiddenField,
+  },
   cardNumber: { typeI18nKey: "number", protected: true },
   securityCode: {
     typeI18nKey: "securityCode",

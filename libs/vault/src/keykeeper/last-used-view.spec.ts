@@ -25,7 +25,7 @@ import { TotpService } from "@bitwarden/common/vault/abstractions/totp.service";
 import { ViewPasswordHistoryService } from "@bitwarden/common/vault/abstractions/view-password-history.service";
 import { CipherType } from "@bitwarden/common/vault/enums";
 import { addDays, dayOf, LAST_USED_TYPE } from "@bitwarden/common/vault/keykeeper/last-used";
-import { KEYKEEPER_LAST_USED } from "@bitwarden/common/vault/keykeeper/last-used-state";
+import { KEYKEEPER_LAST_USED_OPEN } from "@bitwarden/common/vault/keykeeper/last-used-state";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { LoginView } from "@bitwarden/common/vault/models/view/login.view";
 import { ToastService } from "@bitwarden/components";
@@ -111,7 +111,7 @@ describe("a login's Last used, in its view", () => {
   }
 
   const keep = (items: Record<string, string>) =>
-    state.getUser(userId, KEYKEEPER_LAST_USED).update(() => ({
+    state.getUser(userId, KEYKEEPER_LAST_USED_OPEN).update(() => ({
       type: LAST_USED_TYPE,
       since: "2025-06-01",
       items,
@@ -227,7 +227,7 @@ describe("copying a login's one-time code", () => {
       state,
     );
     const days = async () =>
-      (await firstValueFrom(state.getUser(userId, KEYKEEPER_LAST_USED).state$))?.items ?? {};
+      (await firstValueFrom(state.getUser(userId, KEYKEEPER_LAST_USED_OPEN).state$))?.items ?? {};
 
     expect(await service.copy("frontdesk", "username", login())).toBe(true);
     expect(await days()).toEqual({});

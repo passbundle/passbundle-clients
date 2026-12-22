@@ -19,6 +19,13 @@ export const LAST_USED_TYPE = "passbundle.last-used";
 /** The most the server keeps of the document, encrypted (DESIGN.md: 1 MB). */
 export const LAST_USED_MAX_ENCRYPTED = 1024 * 1024;
 
+/**
+ * The text is padded with spaces to a whole number of these bytes before
+ * it's encrypted, so the server can't tell from its length how many items
+ * were used, or that a new one was.
+ */
+export const LAST_USED_PAD_BYTES = 4096;
+
 /** An item a device's last sync didn't have goes once its day is more than this many days ago. */
 export const LAST_USED_PRUNE_AFTER_DAYS = 7;
 
@@ -176,6 +183,22 @@ export function lastUsedText(doc: LastUsedDocument): string {
 }
 
 /**
+ * The text that's encrypted: the document's text (`lastUsedText`), then
+ * spaces up to the next whole `LAST_USED_PAD_BYTES`, which JSON reads past.
+ * Every copy kept, on the server and on a device, is this, encrypted.
+ */
+export function lastUsedPaddedText(doc: LastUsedDocument): string {
+  const text = lastUsedText(doc);
+  const bytes = utf8Length(text);
+  return text + " ".repeat(paddedLength(bytes) - bytes);
+}
+
+/** How long a text of this many bytes is once padded (`lastUsedPaddedText`). */
+export function paddedLength(textBytes: number): number {
+  return Math.max(1, Math.ceil(textBytes / LAST_USED_PAD_BYTES)) * LAST_USED_PAD_BYTES;
+}
+
+/**
  * Notes that an item was used today: its day becomes today, and the document
  * starts counting today if it hadn't. Nothing (null) when that changes
  * nothing, as a second use the same day doesn't, so nothing is written.
@@ -233,7 +256,7 @@ export function sameLastUsed(a: LastUsedDocument, b: LastUsedDocument): boolean 
 }
 
 /** How many bytes a text is in UTF-8. */
-function utf8Length(text: string): number {
+export function utf8Length(text: string): number {
   let bytes = 0;
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
@@ -242,17 +265,24 @@ function utf8Length(text: string): number {
   return bytes;
 }
 
-/** How long the document's text is once encrypted as upstream encrypts with a user key: `2.<iv>|<data>|<mac>`. */
+/** How long a text of this many bytes is once encrypted as upstream encrypts with a user key: `2.<iv>|<data>|<mac>`. */
 export function encryptedLength(textBytes: number): number {
   const sealed = 16 * (Math.floor(textBytes / 16) + 1);
   return 2 + 24 + 1 + 4 * Math.ceil(sealed / 3) + 1 + 44;
 }
 
+/** How long the document is once padded and encrypted, from its own text. */
+export function lastUsedEncryptedLength(doc: LastUsedDocument): number {
+  return encryptedLength(paddedLength(utf8Length(lastUsedText(doc))));
+}
+
 /**
  * What a device writes: without the items its last sync didn't have (deleted
  * for good, or no longer reachable) once their day is more than 7 days ago,
- * and, past the server's limit, without the oldest days. `inVault` is null
- * before the device has synced, when it leaves every item.
+ * and, past the server's limit once padded and encrypted, first without the
+ * keys some other app added, then without the oldest days. `inVault` is null
+ * before the device has synced, when it leaves every item. The text itself is
+ * measured at the end, so what's kept always fits.
  */
 export function pruneLastUsed(
   doc: LastUsedDocument,
@@ -271,23 +301,39 @@ export function pruneLastUsed(
     }
   }
   const pruned: LastUsedDocument = { ...doc, items };
-  let bytes = utf8Length(lastUsedText(pruned));
-  if (encryptedLength(bytes) <= maxEncrypted) {
+  if (lastUsedEncryptedLength(pruned) <= maxEncrypted) {
     return pruned;
+  }
+  // Keys some other app added go before any of the person's own days.
+  const own: LastUsedDocument = { type: LAST_USED_TYPE, since: doc.since, items };
+  let bytes = utf8Length(lastUsedText(own));
+  const fits = (textBytes: number) => encryptedLength(paddedLength(textBytes)) <= maxEncrypted;
+  if (fits(bytes)) {
+    return own;
   }
   // The oldest days go first (then by id, so every device drops the same ones).
   const byAge = Object.entries(items).sort(
     ([aId, aDay], [bId, bDay]) => compareText(aDay, bDay) || compareText(aId, bId),
   );
   const kept = { ...items };
-  for (const [id, day] of byAge) {
-    if (encryptedLength(bytes) <= maxEncrypted) {
-      break;
-    }
+  let left = byAge.length;
+  let next = 0;
+  while (next < byAge.length && !fits(bytes)) {
+    const [id, day] = byAge[next++];
     delete kept[id];
-    bytes -= utf8Length(`${JSON.stringify(id)}:${JSON.stringify(day)},`);
+    left -= 1;
+    // `"id":"day"`, and the comma between it and another, unless it was the last.
+    bytes -= utf8Length(`${JSON.stringify(id)}:${JSON.stringify(day)}`) + (left > 0 ? 1 : 0);
   }
-  return { ...doc, items: kept };
+  let result: LastUsedDocument = { ...own, items: kept };
+  // The text decides: anything the count above missed goes too.
+  while (next < byAge.length && lastUsedEncryptedLength(result) > maxEncrypted) {
+    const [id] = byAge[next++];
+    const rest = { ...result.items };
+    delete rest[id];
+    result = { ...result, items: rest };
+  }
+  return result;
 }
 
 function safeFormat(locale: string | undefined, options: Intl.DateTimeFormatOptions) {
@@ -524,12 +570,19 @@ const dayOfIso = (date: string | null | undefined): string | null => {
   return isNaN(time.getTime()) ? null : dayOf(time);
 };
 
-/** Each item's latest use in the organization's event log, by item id. */
-export function orgUses(answer: OrgLastUsedAnswer | null | undefined): Map<string, OrgUse> {
+/**
+ * Each item's latest use in the organization's event log, by item id. A use
+ * on a day after `today` is left out: no device's wrong clock, and no member,
+ * keeps an item off the lists by dating its use ahead.
+ */
+export function orgUses(
+  answer: OrgLastUsedAnswer | null | undefined,
+  today: string,
+): Map<string, OrgUse> {
   const uses = new Map<string, OrgUse>();
   for (const row of answer?.data ?? []) {
     const day = dayOfIso(row.date);
-    if (row.cipherId == null || day == null) {
+    if (row.cipherId == null || day == null || day > today) {
       continue;
     }
     const had = uses.get(row.cipherId);
@@ -571,7 +624,7 @@ export function orgNotUsedWithin<T extends LastUsedItem>(
   if (window == null) {
     return { state: "empty" };
   }
-  const uses = orgUses(answer);
+  const uses = orgUses(answer, today);
   const found: { item: T; day: string | null; use: OrgUse | null }[] = [];
   // In counting's first week nothing is listed (`notUsedSettling`).
   for (const item of window.kind === "settling" ? [] : items) {
@@ -637,13 +690,29 @@ export function lastUsedByAnyoneWords(
   t: LastUsedTranslate,
   locale?: string,
 ): string | null {
+  const use = answer?.on === true ? (orgUses(answer, today).get(cipherId) ?? null) : null;
+  return lastUseByAnyoneWords(answer, use, members, today, t, locale);
+}
+
+/**
+ * The same words for an item whose use was already found (`orgUses`, or an
+ * entry of `orgNotUsedWithin`'s list), so a list reads the log once, not once
+ * a row.
+ */
+export function lastUseByAnyoneWords(
+  answer: OrgLastUsedAnswer | null | undefined,
+  use: OrgUse | null,
+  members: LastUsedMember[],
+  today: string,
+  t: LastUsedTranslate,
+  locale?: string,
+): string | null {
   if (answer == null) {
     return null;
   }
   if (answer.on !== true) {
     return t("keykeeperLastUsedByAnyoneNoLog");
   }
-  const use = orgUses(answer).get(cipherId);
   if (use != null) {
     const when = lastUsedWords(use.day, today, t, locale);
     const member =

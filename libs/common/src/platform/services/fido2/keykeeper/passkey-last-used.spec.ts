@@ -1,18 +1,22 @@
 // Keykeeper: a passkey sign-in is a use of the login that holds the passkey,
 // as a fill is (DESIGN.md, "When a login was last used"): noted once the
-// sign-in is signed, and never when it's refused or cancelled.
+// sign-in is signed, and never when it's refused or cancelled. An
+// organization's login's goes to its event log as a fill, which
+// EventCollectionService sends only where the organization keeps one.
 import { TextEncoder } from "util";
 
 import { mock, MockProxy } from "jest-mock-extended";
 import { firstValueFrom, of } from "rxjs";
 
 import { FakeStateProvider, mockAccountServiceWith } from "../../../../../spec";
+import { EventCollectionService } from "../../../../dirt/event-logs/abstractions/event-collection.service";
+import { EventType } from "../../../../dirt/event-logs/enums/event-type.enum";
 import { UserId } from "../../../../types/guid";
 import { CipherService } from "../../../../vault/abstractions/cipher.service";
 import { SyncService } from "../../../../vault/abstractions/sync/sync.service.abstraction";
 import { CipherType } from "../../../../vault/enums/cipher-type";
 import { dayOf } from "../../../../vault/keykeeper/last-used";
-import { KEYKEEPER_LAST_USED } from "../../../../vault/keykeeper/last-used-state";
+import { KEYKEEPER_LAST_USED_OPEN } from "../../../../vault/keykeeper/last-used-state";
 import { CipherView } from "../../../../vault/models/view/cipher.view";
 import { Fido2CredentialView } from "../../../../vault/models/view/fido2-credential.view";
 import { LoginView } from "../../../../vault/models/view/login.view";
@@ -77,8 +81,9 @@ describe("a passkey sign-in, for the account's last-used days", () => {
   let cipherService: MockProxy<CipherService>;
   let session: MockProxy<Fido2UserInterfaceSession>;
   let authenticator: Fido2AuthenticatorService<string>;
+  let events: MockProxy<EventCollectionService>;
   const days = async () =>
-    (await firstValueFrom(state.getUser(userId, KEYKEEPER_LAST_USED).state$))?.items ?? {};
+    (await firstValueFrom(state.getUser(userId, KEYKEEPER_LAST_USED_OPEN).state$))?.items ?? {};
 
   beforeEach(() => {
     state = new FakeStateProvider(mockAccountServiceWith(userId));
@@ -86,6 +91,7 @@ describe("a passkey sign-in, for the account's last-used days", () => {
     session = mock<Fido2UserInterfaceSession>();
     const userInterface = mock<Fido2UserInterfaceService<string>>();
     userInterface.newSession.mockResolvedValue(session);
+    events = mock<EventCollectionService>();
     authenticator = new Fido2AuthenticatorService(
       cipherService,
       userInterface,
@@ -95,6 +101,7 @@ describe("a passkey sign-in, for the account's last-used days", () => {
       undefined,
       undefined,
       state,
+      events,
     );
   });
 
@@ -106,6 +113,27 @@ describe("a passkey sign-in, for the account's last-used days", () => {
     await authenticator.getAssertion(await signInWith(login), "window");
 
     expect(await days()).toEqual({ "front-desk": dayOf(new Date()) });
+  });
+
+  it("reports an organization's login's sign-in to its event log as a fill; a personal one's, not at all", async () => {
+    const shared = passkeyLogin("shared-cloud");
+    shared.organizationId = "acme";
+    const own = passkeyLogin("own-mail");
+    cipherService.getAllDecrypted.mockResolvedValue([shared]);
+    session.pickCredential.mockResolvedValue({ cipherId: shared.id, userVerified: false });
+    await authenticator.getAssertion(await signInWith(shared), "window");
+
+    cipherService.getAllDecrypted.mockResolvedValue([own]);
+    session.pickCredential.mockResolvedValue({ cipherId: own.id, userVerified: false });
+    await authenticator.getAssertion(await signInWith(own), "window");
+
+    expect(events.collect.mock.calls).toEqual([
+      [EventType.Cipher_ClientAutofilled, "shared-cloud"],
+    ]);
+    expect(await days()).toEqual({
+      "shared-cloud": dayOf(new Date()),
+      "own-mail": dayOf(new Date()),
+    });
   });
 
   it("notes nothing when the sign-in is cancelled or refused", async () => {
@@ -135,5 +163,6 @@ describe("a passkey sign-in, for the account's last-used days", () => {
     );
 
     expect(await days()).toEqual({});
+    expect(events.collect).not.toHaveBeenCalled();
   });
 });

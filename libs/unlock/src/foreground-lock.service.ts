@@ -57,4 +57,7 @@ export class ForegroundLockService implements LockService {
   async registerOnLockAction(
     action: (userId: UserId, source: LockSource) => Promise<void>,
   ): Promise<void> {}
+
+  // Keykeeper: the background locks, and runs its own.
+  registerBeforeLockAction(action: (userId: UserId) => Promise<void>): void {}
 }

@@ -13,7 +13,7 @@ import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.servi
 import { SyncService } from "@bitwarden/common/vault/abstractions/sync/sync.service.abstraction";
 import {
   dayOf,
-  lastUsedByAnyoneWords,
+  lastUseByAnyoneWords,
   LastUsedMember,
   notUsedHeading,
   notUsedNotYet,
@@ -175,18 +175,14 @@ export class KeykeeperOrgNotUsedReportComponent
     this.note = orgNotUsedNote(result, this.t, this.locale);
     // No log, an empty one, or counting's first week: no list, and no "Good news".
     this.cantTell = result.state !== "ready" || notUsedNotYet(result.window);
-    const found = result.state === "ready" ? result.items.map(({ item }) => item) : [];
+    const listed = result.state === "ready" ? result.items : [];
+    const found = listed.map(({ item }) => item);
+    // Each row's use as the list found it: the log is read once, not once a row.
     this.lastUsed = new Map(
-      found.map((item): [string, string] => [
+      listed.map(({ item, use }): [string, string] => [
         item.id,
-        lastUsedByAnyoneWords(
-          this.orgAnswer,
-          item.id,
-          this.orgMembers,
-          today,
-          this.t,
-          this.locale,
-        ) ?? "",
+        lastUseByAnyoneWords(this.orgAnswer, use, this.orgMembers, today, this.t, this.locale) ??
+          "",
       ]),
     );
     this.folders = new Map<string, string>();

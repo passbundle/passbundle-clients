@@ -341,7 +341,13 @@ export class ContextMenuClickedHandler {
           });
           // Keykeeper: copying a login's code is a use of it (DESIGN.md, "When
           // a login was last used"); its password's copy event notes that one.
+          // It goes to an organization's event log as a copied hidden field,
+          // as the web vault's lists report it.
           await noteKeykeeperUse(this.keykeeperStateProvider, activeUserId, cipher.id);
+          void this.eventCollectionService.collect(
+            EventType.Cipher_ClientCopiedHiddenField,
+            cipher.id,
+          );
         }
 
         break;

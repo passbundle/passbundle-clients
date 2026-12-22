@@ -157,6 +157,25 @@ describe("CopyCipherFieldService", () => {
         expect(platformUtilsService.copyToClipboard).toHaveBeenCalledWith("123456");
       });
 
+      // Keykeeper: as the web vault's lists report it.
+      it("reports the copied code as a copied hidden field", async () => {
+        cipher.organizationUseTotp = true;
+        totpService.getCode$.mockReturnValue(of({ code: "123456", period: 30 }));
+        await service.copy(valueToCopy, actionType, cipher, skipReprompt);
+        expect(eventCollectionService.collect).toHaveBeenCalledWith(
+          EventType.Cipher_ClientCopiedHiddenField,
+          cipher.id,
+          false,
+          cipher.organizationId,
+        );
+      });
+
+      it("reports nothing when no code was copied", async () => {
+        billingAccountProfileStateService.hasPremiumFromAnySource$.mockReturnValue(of(false));
+        await service.copy(valueToCopy, actionType, cipher, skipReprompt);
+        expect(eventCollectionService.collect).not.toHaveBeenCalled();
+      });
+
       it("should return early when the user is not allowed to use TOTP", async () => {
         billingAccountProfileStateService.hasPremiumFromAnySource$.mockReturnValue(of(false));
         const result = await service.copy(valueToCopy, actionType, cipher, skipReprompt);

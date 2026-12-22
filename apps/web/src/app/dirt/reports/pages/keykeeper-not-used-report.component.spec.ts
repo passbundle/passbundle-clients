@@ -20,7 +20,7 @@ import {
   LAST_USED_TYPE,
   monthDayInWords,
 } from "@bitwarden/common/vault/keykeeper/last-used";
-import { KEYKEEPER_LAST_USED } from "@bitwarden/common/vault/keykeeper/last-used-state";
+import { KEYKEEPER_LAST_USED_OPEN } from "@bitwarden/common/vault/keykeeper/last-used-state";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { LoginView } from "@bitwarden/common/vault/models/view/login.view";
 import { DialogService } from "@bitwarden/components";
@@ -48,7 +48,7 @@ function login(id: string, addedDaysAgo: number): CipherView {
 describe("KeykeeperNotUsedReportComponent", () => {
   async function open(since = addDays(today, -400)): Promise<KeykeeperNotUsedReportComponent> {
     const state = new FakeStateProvider(mockAccountServiceWith(userId));
-    await state.getUser(userId, KEYKEEPER_LAST_USED).update(() => ({
+    await state.getUser(userId, KEYKEEPER_LAST_USED_OPEN).update(() => ({
       type: LAST_USED_TYPE,
       since,
       items: { "used-60-days-ago": addDays(today, -60) },

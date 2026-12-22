@@ -123,21 +123,23 @@ export class KeykeeperSortedImport {
     };
   }
 
-  /** The personal account's own items, to compare a browser's logins with; none when it can't be read. */
+  /**
+   * The personal account's items as its server has them now, to compare a browser's logins with.
+   * Throws when they can't be read: comparing with none would bring in a login twice.
+   */
   async personalItems(target: SortTarget): Promise<CipherView[]> {
-    if (target.personalAccount == null || target.personal == null) {
+    if (target.personalAccount == null || target.personal == null || this.accounts == null) {
       return [];
     }
-    try {
-      return await this.cipherService.getAllDecrypted(target.personalAccount.userId);
-    } catch {
-      return [];
-    }
+    return this.accounts.freshItems(target.personalAccount.userId);
   }
 
-  /** The work account's own items, to compare a browser's logins with. */
+  /** The work account's items as its server has them now, as `personalItems`. */
   async workItems(target: SortTarget): Promise<CipherView[]> {
-    return this.cipherService.getAllDecrypted(target.userId);
+    if (this.accounts == null) {
+      return this.cipherService.getAllDecrypted(target.userId);
+    }
+    return this.accounts.freshItems(target.userId);
   }
 
   /** Scores a password as Health does, where this app can. */

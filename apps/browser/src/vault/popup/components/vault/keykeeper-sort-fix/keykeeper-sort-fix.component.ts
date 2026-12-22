@@ -1,13 +1,15 @@
 // Keykeeper: for 7 days after an import, its person can move a login the
 // import sorted to their other account, from the extension's item view while
 // both accounts are signed in and the other is unlocked (DESIGN.md, "Work and
-// personal", "Fixing a sort"). The copy, with everything the login has, is
-// saved in the other account first. Then a move out of Work goes through the
-// work account's server, which logs it in the organization's event log and
-// moves the item to the organization's trash; a move into Work puts the
-// personal one in the person's own trash. If that's refused, the copy is
-// deleted again. A login that can't move whole, or whose password the
-// organization hides, says why instead.
+// personal", "Fixing a sort"). The account it's in is the judge: its server
+// says first whether it may go, at the revision this has, and nothing is
+// written anywhere when it says no. Then the copy, with everything the login
+// has, is saved in the other account, then that server takes the login out
+// into its trash after checking everything again, and only then is the copy
+// marked. If that's refused, the copy is deleted again; when there's no clear
+// answer, the server is asked whether it went, and the copy is deleted only
+// once it says it didn't, else both stay. A login that can't move whole, or
+// whose password the organization hides, says why instead.
 
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from "@angular/core";
 import { Router } from "@angular/router";
@@ -29,15 +31,15 @@ import { CipherType } from "@bitwarden/common/vault/enums";
 import {
   markSorted,
   mayMoveSorted,
-  moveToPersonalOnServer,
+  moveCheck,
   opensWhole,
   sortedAtOf,
+  takeOut,
 } from "@bitwarden/common/vault/keykeeper/sorted-items";
 import {
   KeykeeperWorkPersonalAccounts,
   WorkPersonalAccount,
 } from "@bitwarden/common/vault/keykeeper/work-personal-accounts";
-import { CipherResponse } from "@bitwarden/common/vault/models/response/cipher.response";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { DialogService, LinkModule, ToastService, TypographyModule } from "@bitwarden/components";
 import { PasswordRepromptService } from "@bitwarden/vault";
@@ -149,6 +151,15 @@ export class KeykeeperSortFixComponent {
       if ((to === "personal") !== (cipher.organizationId != null)) {
         return;
       }
+      // Out of Work only from the person's own folder, and no other: one
+      // another folder's people reach isn't theirs to take out.
+      if (to === "personal") {
+        const own = await this.accounts.ownFolder(userId);
+        const folders = cipher.collectionIds ?? [];
+        if (own == null || folders.length !== 1 || folders[0] !== own.collectionId) {
+          return;
+        }
+      }
       const other = all.find((a) => a.userId !== userId && a.kind === to && a.unlocked);
       if (other == null) {
         return;
@@ -219,10 +230,9 @@ export class KeykeeperSortFixComponent {
   }
 
   /**
-   * The move itself, in its order: whether it may, the copy saved in the other
-   * account and marked with the import's date, then the item taken out of the
-   * account it was in, to that account's trash. If that's refused, the copy is
-   * deleted again and nothing has changed.
+   * The move itself, in its order: the login as it's stored now, the server's word that it may go
+   * at that revision, its copy saved in the other account, the login taken out of its own account
+   * by that account's server, then the copy marked with the import's date.
    */
   async moveTo(fix: SortFix, cipher: CipherView, userId: UserId): Promise<void> {
     if (this.accounts == null) {
@@ -233,61 +243,56 @@ export class KeykeeperSortFixComponent {
     if (why != null) {
       throw new Error(this.i18nService.t(why));
     }
-    const [copyId] = await this.accounts.saveInAccount(fix.other.userId, [copyOf(cipher)]);
+    // As it's stored now: unchanged since this opened, and without files.
+    const stored = await this.cipherService.get(cipher.id, userId);
+    if (
+      stored == null ||
+      stored.revisionDate?.getTime() !== cipher.revisionDate?.getTime() ||
+      (stored.attachments?.length ?? 0) > 0
+    ) {
+      throw new Error(this.i18nService.t("keykeeperMoveChanged"));
+    }
+    const revision = stored.revisionDate.toISOString();
+    // Its server's word first: a no throws, with nothing written anywhere.
+    if (await moveCheck(this.apiService, userId, cipher.id, revision)) {
+      throw new Error(this.i18nService.t("keykeeperMoveUnclear"));
+    }
+    const current = await this.cipherService.decrypt(stored, userId);
+    const [copyId] = await this.accounts.saveInAccount(fix.other.userId, [copyOf(current)]);
+    const deleteCopy = async () => {
+      await this.apiService.send("DELETE", `/ciphers/${copyId}`, null, fix.other.userId, false);
+      await this.cipherService.delete(copyId, fix.other.userId);
+    };
+    try {
+      await takeOut(this.apiService, userId, cipher.id, fix.to === "work", revision);
+    } catch (e) {
+      // Refused: it didn't go, so the copy goes again.
+      if (refused(e)) {
+        await deleteCopy();
+        throw e;
+      }
+      // No clear answer: its server says whether it went. When it can't,
+      // both stay.
+      let went: boolean;
+      try {
+        went = await moveCheck(this.apiService, userId, cipher.id, revision);
+      } catch (asked) {
+        if (!refused(asked)) {
+          throw new Error(this.i18nService.t("keykeeperMoveUnclear"));
+        }
+        went = false;
+      }
+      if (!went) {
+        await deleteCopy();
+        throw e;
+      }
+    }
     try {
       await markSorted(this.apiService, fix.other.userId, [copyId], fix.sortedAt);
     } catch {
-      // Only moving it back later isn't offered; the move goes on.
+      // Only moving it back later isn't offered; the move is done.
     }
-    if (fix.to === "work") {
-      await this.takeOut(cipher.id, userId, copyId, fix.other.userId, () =>
-        this.cipherService.softDeleteWithServer(cipher.id, userId),
-      );
-      return;
-    }
-    await this.takeOut(cipher.id, userId, copyId, fix.other.userId, () =>
-      moveToPersonalOnServer(this.apiService, userId, cipher.id),
-    );
     await this.cipherService.delete(cipher.id, userId);
-  }
-
-  /** Takes the moved item out of its account, or deletes the copy again. */
-  private async takeOut(
-    id: string,
-    userId: UserId,
-    copyId: string,
-    copyUserId: UserId,
-    take: () => Promise<unknown>,
-  ): Promise<void> {
-    try {
-      await take();
-    } catch (e) {
-      // No answer, or a server's own failure, isn't a refusal: it may have
-      // been taken out all the same, and then the copy is the only one left to
-      // the person. The server says; when it can't, both stay.
-      if (!refused(e)) {
-        const there = await this.stillThere(id, userId);
-        if (there === false) {
-          return;
-        }
-        if (there == null) {
-          throw e;
-        }
-      }
-      await this.apiService.send("DELETE", `/ciphers/${copyId}`, null, copyUserId, false);
-      await this.cipherService.delete(copyId, copyUserId);
-      throw e;
-    }
-  }
-
-  /** Whether the item is still in its account and out of the trash; null when nobody can say. */
-  private async stillThere(id: string, userId: UserId): Promise<boolean | null> {
-    try {
-      const answer = await this.apiService.send("GET", `/ciphers/${id}`, null, userId, true);
-      return new CipherResponse(answer).deletedDate == null;
-    } catch (e) {
-      return refused(e) ? false : null;
-    }
   }
 
   /** The name of the work account's organization, for the question. */
@@ -299,10 +304,12 @@ export class KeykeeperSortFixComponent {
   }
 }
 
-/** Whether the server answered with a refusal, rather than failing or not answering. */
+/**
+ * Whether the server answered with a refusal, in its words, rather than failing, not answering, or
+ * not finding the item: only a 400 says it didn't move.
+ */
 function refused(e: unknown): boolean {
-  const status = (e as { statusCode?: number })?.statusCode ?? 0;
-  return status >= 400 && status < 500;
+  return (e as { statusCode?: number })?.statusCode === 400;
 }
 
 /**

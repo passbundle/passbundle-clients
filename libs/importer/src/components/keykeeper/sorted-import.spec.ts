@@ -93,6 +93,7 @@ describe("KeykeeperSortedImport", () => {
     saveInAccount: jest.fn(async (_userId: UserId, ciphers: CipherView[]) =>
       ciphers.map((_c, i) => `personal-${i}`),
     ),
+    freshItems: jest.fn(async (_userId: UserId): Promise<CipherView[]> => []),
   };
 
   function make(withAccounts = true): KeykeeperSortedImport {
@@ -175,6 +176,24 @@ describe("KeykeeperSortedImport", () => {
 
       expect(target.ownFolder).toBeNull();
       expect(target.organization.name).toBe("Harbor Dental");
+    });
+  });
+
+  describe("comparing", () => {
+    it("reads each account's logins from its own server, and stops when one can't be read", async () => {
+      const sut = make();
+      const where = (await sut.target())!;
+      const mine = [item("p1", "ana.lopez@gmail.com")];
+      accounts.freshItems.mockImplementation(async (userId: UserId) =>
+        userId === PERSONAL ? mine : [],
+      );
+      await expect(sut.personalItems(where)).resolves.toBe(mine);
+      await expect(sut.workItems(where)).resolves.toEqual([]);
+      expect(accounts.freshItems).toHaveBeenCalledWith(PERSONAL);
+      expect(accounts.freshItems).toHaveBeenCalledWith(WORK);
+      expect(cipherService.getAllDecrypted).not.toHaveBeenCalled();
+      accounts.freshItems.mockRejectedValueOnce(new Error("Couldn't reach the server."));
+      await expect(sut.personalItems(where)).rejects.toThrow("Couldn't reach the server.");
     });
   });
 

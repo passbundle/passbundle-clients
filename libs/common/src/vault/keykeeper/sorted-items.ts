@@ -2,9 +2,7 @@
 // the person's other account for 7 days after the import, from the one place
 // that shows both accounts (DESIGN.md, "Work and personal", "Fixing a sort").
 // Each import marks what it sorted on the server of the account it went to,
-// and moving one out of Work goes through that account's server, which logs it
-// in the organization's event log and moves the item to the organization's
-// trash.
+// and that account's server is the judge of a move out of it, either way.
 
 import { firstValueFrom } from "rxjs";
 
@@ -34,41 +32,74 @@ export async function markSorted(
   sortedAt?: Date,
 ): Promise<string[]> {
   const all: string[] = [];
+  let failed: unknown = null;
+  // Every part is sent, whatever one before it answered; the first failure is thrown after.
   for (let at = 0; at < ids.length; at += MARK_AT_ONCE) {
     const body: { ids: string[]; sortedAt?: string } = { ids: ids.slice(at, at + MARK_AT_ONCE) };
     if (sortedAt != null) {
       body.sortedAt = sortedAt.toISOString();
     }
-    const response: { marked?: unknown } = await api.send(
-      "POST",
-      "/keykeeper/ciphers/sorted",
-      body,
-      userId,
-      true,
-    );
-    const marked = Array.isArray(response?.marked) ? response.marked : [];
-    all.push(...marked.filter((id): id is string => typeof id === "string"));
+    try {
+      const response: { marked?: unknown } = await api.send(
+        "POST",
+        "/keykeeper/ciphers/sorted",
+        body,
+        userId,
+        true,
+      );
+      const marked = Array.isArray(response?.marked) ? response.marked : [];
+      all.push(...marked.filter((id): id is string => typeof id === "string"));
+    } catch (e) {
+      failed ??= e;
+    }
+  }
+  if (failed != null) {
+    throw failed;
   }
   return all;
 }
 
 /**
- * Asks the work account's server to take an item the import sorted into Work
- * out of the organization, once its copy is saved in the personal account. The
- * server allows it only for its person, from their own folder, within 7 days,
- * and logs it in the organization's event log.
+ * The question before a login an import sorted is copied to the person's other account: its
+ * account's server is the judge (DESIGN.md, "Fixing a sort"). True when it moved already (the
+ * answer to a move whose reply was lost), false when it may move now, at this revision. Throws the
+ * server's refusal, in its words, when it may not.
  */
-export async function moveToPersonalOnServer(
+export async function moveCheck(
   api: ApiService,
   userId: UserId,
   cipherId: string,
+  revision: string,
+): Promise<boolean> {
+  const answer: { moved?: unknown } = await api.send(
+    "POST",
+    `/keykeeper/ciphers/${encodeURIComponent(cipherId)}/move-check`,
+    { revisionDate: revision },
+    userId,
+    true,
+  );
+  return answer?.moved === true;
+}
+
+/**
+ * Takes a login out of its account once its copy is saved in the other: out of Work into the
+ * organization's trash, out of Personal into the person's own, after the server checks everything
+ * again, which logs a move out of Work in the organization's event log.
+ */
+export async function takeOut(
+  api: ApiService,
+  userId: UserId,
+  cipherId: string,
+  toWork: boolean,
+  revision: string,
 ): Promise<void> {
+  const to = toWork ? "move-to-work" : "move-to-personal";
   await api.send(
     "POST",
-    `/keykeeper/ciphers/${encodeURIComponent(cipherId)}/move-to-personal`,
-    null,
+    `/keykeeper/ciphers/${encodeURIComponent(cipherId)}/${to}`,
+    { revisionDate: revision },
     userId,
-    false,
+    true,
   );
 }
 

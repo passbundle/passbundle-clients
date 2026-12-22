@@ -12,6 +12,7 @@ import { ValidationService } from "@bitwarden/common/platform/abstractions/valid
 import { CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
+import { LoginUriView } from "@bitwarden/common/vault/models/view/login-uri.view";
 import { DialogService } from "@bitwarden/components";
 
 import { ChromeCsvImporter } from "../../importers/chrome-csv-importer";
@@ -286,6 +287,34 @@ describe("KeykeeperBrowserImportComponent", () => {
 
       expect(sorter.save).not.toHaveBeenCalled();
       expect(lines(el)).toEqual([]);
+    });
+
+    it("compares with what each account has on its server now: one saved since isn't brought in again", async () => {
+      const there = new CipherView();
+      there.type = 1;
+      there.login.username = "ana.lopez@gmail.com";
+      there.login.password = "bank-pw";
+      there.login.uris = [Object.assign(new LoginUriView(), { uri: "https://www.chase.com/" })];
+      sorter.personalItems.mockResolvedValueOnce([there]);
+      const el = await render();
+
+      await importText(el, CHROME);
+
+      const [, , personal] = sorter.save.mock.calls[0];
+      expect(personal.map((c) => c.login.username)).toEqual(["ana"]);
+      expect(lines(el)).toContain("1 was already there.");
+    });
+
+    it("stops, saving nothing, when an account's logins can't be read", async () => {
+      sorter.personalItems.mockRejectedValueOnce(
+        new Error("PassBundle couldn't reach the server."),
+      );
+      const el = await render();
+
+      await importText(el, CHROME);
+
+      expect(sorter.save).not.toHaveBeenCalled();
+      expect(error(el)).toContain("couldn't reach the server");
     });
 
     it("says why when saving fails, in plain words", async () => {

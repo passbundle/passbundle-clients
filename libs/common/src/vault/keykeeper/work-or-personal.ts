@@ -85,8 +85,16 @@ export const PERSONAL_PROVIDERS: readonly string[] = [
 
 const PROVIDERS = new Set(PERSONAL_PROVIDERS);
 
-/** A domain as typed, compared: trimmed, lower case, without a leading "@" or trailing dots. */
+/**
+ * A domain as typed, compared: trimmed, lower case, without a leading "@" or trailing dots, and
+ * with other letters than ASCII in its `xn--` form (`asciiName`). Empty for one that has no such
+ * form.
+ */
 export function normalizeDomain(value: string | null | undefined): string {
+  return asciiName(trimmedName(value)) ?? "";
+}
+
+function trimmedName(value: string | null | undefined): string {
   let d = (value ?? "").trim().toLowerCase();
   if (d.startsWith("@")) {
     d = d.slice(1);
@@ -95,6 +103,24 @@ export function normalizeDomain(value: string | null | undefined): string {
     d = d.slice(0, -1);
   }
   return d;
+}
+
+/**
+ * A name as browsers read a website's host (WHATWG URL's domain to ASCII), the same in the apps'
+ * core and the vectors' checker: ASCII as it is; with other letters, its `xn--` form
+ * ("bücher.example" is "xn--bcher-kva.example"). Null for a name it refuses ("a⒈.example"): a
+ * login at such a website goes to the review (`sortLogin`).
+ */
+function asciiName(name: string): string | null {
+  // eslint-disable-next-line no-control-regex
+  if (/^[\x00-\x7f]*$/.test(name)) {
+    return name;
+  }
+  try {
+    return new URL(`http://${name}/`).hostname;
+  } catch {
+    return null;
+  }
 }
 
 function normalizeUsername(value: string | null | undefined): string {
@@ -116,14 +142,32 @@ export function emailDomain(username: string | null | undefined): string | null 
 }
 
 /**
- * A website's host, or null for anything that isn't a website: with "://",
- * only http and https; without, the whole text is the address, unless what
- * follows its first ":" isn't a port ("mailto:"). The host is what comes
- * before the first "/", "\\", "?", or "#" (browsers read a backslash there as
- * a slash), without anything up to an "@" and without a ":port"; an IPv6
- * address keeps its brackets. No URL parser, so every app reads it the same.
+ * A website's host, or null for anything that isn't a website: with "://", only http and https;
+ * without, the whole text is the address, as long as any ":" in its name comes after a domain and
+ * before a port ("example.com:8443"), so "mailto:", "tel:", and "javascript:" aren't. The host is
+ * what comes before the first "/", "\\", "?", or "#" (browsers read a backslash there as a slash),
+ * without anything up to an "@" and without a ":port"; an IPv6 address keeps its brackets. Then as
+ * a domain is (`normalizeDomain`), so a name with other letters than ASCII is in its `xn--` form;
+ * null for one that has no such form (`unresolvable`). No URL parser for the rest, so every app
+ * reads it the same.
  */
 export function websiteHost(uri: string | null | undefined): string | null {
+  const host = hostText(uri);
+  const ascii = host == null ? null : asciiName(host);
+  return ascii == null || ascii === "" ? null : ascii;
+}
+
+/**
+ * Whether a website's host has letters other than ASCII and no `xn--` form: nothing can say which
+ * site it is, so its login goes to the review.
+ */
+export function unresolvable(uri: string | null | undefined): boolean {
+  const host = hostText(uri);
+  return host != null && asciiName(host) == null;
+}
+
+/** `websiteHost`'s reading of the address, before the name's `xn--` form. */
+function hostText(uri: string | null | undefined): string | null {
   let rest = (uri ?? "").trim();
   const marker = rest.indexOf("://");
   if (marker >= 0) {
@@ -132,12 +176,18 @@ export function websiteHost(uri: string | null | undefined): string | null {
       return null;
     }
     rest = rest.slice(marker + 3);
+  } else if (!rest.startsWith("[")) {
+    const before = rest.split(/[/\\?#]/)[0];
+    const colon = before.indexOf(":");
+    if (colon >= 0) {
+      const name = before.slice(0, colon).split("@").pop() ?? "";
+      if (!name.includes(".") || !/^[0-9]*$/.test(before.slice(colon + 1))) {
+        return null;
+      }
+    }
   }
   const end = rest.search(/[/\\?#]/);
   let host = end >= 0 ? rest.slice(0, end) : rest;
-  if (marker < 0 && !host.startsWith("[") && /:.*[^0-9]/.test(host.slice(host.indexOf(":")))) {
-    return null;
-  }
   const at = host.lastIndexOf("@");
   if (at >= 0) {
     host = host.slice(at + 1);
@@ -148,7 +198,7 @@ export function websiteHost(uri: string | null | undefined): string | null {
   if (port >= 0) {
     host = host.slice(0, port);
   }
-  host = normalizeDomain(host);
+  host = trimmedName(host);
   return host === "" ? null : host;
 }
 
@@ -178,6 +228,10 @@ export function sortLogin(
   work: WorkSide,
   personal: PersonalSide | null | undefined,
 ): Sorting {
+  // A website nothing can name: the review asks.
+  if ((login.uris ?? []).some((u) => unresolvable(u))) {
+    return { answer: "unsure", work: [], personal: [] };
+  }
   const hosts = (login.uris ?? []).map((u) => websiteHost(u)).filter((h): h is string => h != null);
 
   // The organization's own sites: work, whatever the username.

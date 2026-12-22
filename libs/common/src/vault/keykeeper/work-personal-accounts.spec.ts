@@ -117,6 +117,29 @@ describe("a work account and a personal account side by side (DESIGN.md, Work an
     );
   });
 
+  it("reads an account's logins from its server, opened with its keys, and says when it can't", async () => {
+    apiService.send.mockResolvedValue({
+      data: [
+        { id: "a", type: 1, revisionDate: "2026-12-21T10:00:00Z" },
+        {
+          id: "b",
+          type: 1,
+          revisionDate: "2026-12-21T10:00:00Z",
+          deletedDate: "2026-12-21T11:00:00Z",
+        },
+      ],
+    });
+    cipherService.decrypt.mockImplementation(async (c) =>
+      Object.assign(new CipherView(), { id: c.id, deletedDate: c.deletedDate }),
+    );
+    const items = await sut.freshItems(HOME);
+    expect(apiService.send).toHaveBeenCalledWith("GET", "/ciphers", null, HOME, true);
+    expect(cipherService.decrypt).toHaveBeenCalledWith(expect.anything(), HOME);
+    expect(items.map((c) => c.id)).toEqual(["a"]);
+    apiService.send.mockRejectedValue(new Error("Couldn't reach the server."));
+    await expect(sut.freshItems(HOME)).rejects.toThrow("Couldn't reach the server.");
+  });
+
   it("lists every signed-in account as work or personal, locked ones too", async () => {
     await expect(sut.accounts()).resolves.toEqual([
       { userId: WORK, email: "ana@harbor-dental.example", kind: "work", unlocked: true },

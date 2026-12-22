@@ -17,10 +17,12 @@ import { Collection, CollectionTypes } from "../../admin-console/models/collecti
 import { AccountService } from "../../auth/abstractions/account.service";
 import { AuthService } from "../../auth/abstractions/auth.service";
 import { AuthenticationStatus } from "../../auth/enums/authentication-status";
+import { ListResponse } from "../../models/response/list.response";
 import { CollectionId, OrganizationId, UserId } from "../../types/guid";
 import { CipherService } from "../abstractions/cipher.service";
 import { CipherType } from "../enums";
 import { CipherData } from "../models/data/cipher.data";
+import { Cipher } from "../models/domain/cipher";
 import { CipherCreateRequest } from "../models/request/cipher-create.request";
 import { CipherRequest } from "../models/request/cipher.request";
 import { CipherResponse } from "../models/response/cipher.response";
@@ -208,6 +210,20 @@ export class KeykeeperWorkPersonalAccounts {
       ids.push(response.id);
     }
     return ids;
+  }
+
+  /**
+   * The account's items as its server has them now, opened with its keys, out of the trash: what
+   * an import compares with, so a login saved on another device since isn't brought in twice.
+   * Throws when they can't be read, rather than answering none.
+   */
+  async freshItems(userId: UserId): Promise<CipherView[]> {
+    const answer = await this.apiService.send("GET", "/ciphers", null, userId, true);
+    const listed = new ListResponse(answer, CipherResponse).data ?? [];
+    const opened = await Promise.all(
+      listed.map((r) => this.cipherService.decrypt(new Cipher(new CipherData(r)), userId)),
+    );
+    return opened.filter((c) => !c.isDeleted);
   }
 
   private async emailOf(userId: UserId): Promise<string> {

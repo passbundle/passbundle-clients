@@ -3189,6 +3189,12 @@
   "keykeeperMoveHasAttachments": {
     "message": "This login has attachments, which can't move with it, so it stays in this account."
   },
+  "keykeeperMoveChanged": {
+    "message": "This login changed since it opened. Open it again, then try again."
+  },
+  "keykeeperMoveUnclear": {
+    "message": "PassBundle couldn't tell whether the login moved, so both copies are kept. Check both accounts, and delete the one you don't want."
+  },
   "keykeeperMoveNotAllOpens": {
     "message": "Part of this login can't be opened here, so it can't move without losing it. Update PassBundle and try again."
   },

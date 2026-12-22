@@ -11,8 +11,9 @@ import {
   SORT_FIX_DAYS,
   markSorted,
   mayMoveSorted,
-  moveToPersonalOnServer,
+  moveCheck,
   sortedAtOf,
+  takeOut,
 } from "./sorted-items";
 
 const USER = "user-1" as UserId;
@@ -58,16 +59,55 @@ describe("logins an import sorted (DESIGN.md, Work and personal, Fixing a sort)"
     expect(sizes).toEqual([250, 250, 250, 250, 100]);
   });
 
-  it("move out of Work through the work account's server", async () => {
+  it("are marked in every part even when one part fails, and the failure is still said", async () => {
     const api = mock<ApiService>();
-    api.send.mockResolvedValue(null);
-    await moveToPersonalOnServer(api, USER, "item 1");
+    api.send.mockImplementation(async (_method, _path, body: any) => {
+      if (body.ids[0] === "item-250") {
+        throw new Error("Busy.");
+      }
+      return { marked: body.ids };
+    });
+    const ids = Array.from({ length: 600 }, (_v, i) => `item-${i}`);
+    await expect(markSorted(api, USER, ids)).rejects.toThrow("Busy.");
+    expect(api.send).toHaveBeenCalledTimes(3);
+  });
+
+  it("move only with their server's word, at the revision this app has", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({ moved: false });
+    await expect(moveCheck(api, USER, "item 1", "2026-12-21T10:00:00.000Z")).resolves.toBe(false);
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/ciphers/item%201/move-check",
+      { revisionDate: "2026-12-21T10:00:00.000Z" },
+      USER,
+      true,
+    );
+    api.send.mockResolvedValue({ moved: true });
+    await expect(moveCheck(api, USER, "item 1", "2026-12-21T10:00:00.000Z")).resolves.toBe(true);
+    // Only `true` itself is a receipt.
+    api.send.mockResolvedValue({ moved: "yes" });
+    await expect(moveCheck(api, USER, "item 1", "2026-12-21T10:00:00.000Z")).resolves.toBe(false);
+  });
+
+  it("are taken out of their account by its server: out of Work, or out of Personal", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({ moved: true });
+    await takeOut(api, USER, "item 1", false, "2026-12-21T10:00:00.000Z");
+    await takeOut(api, USER, "item 2", true, "2026-12-21T10:00:00.000Z");
     expect(api.send).toHaveBeenCalledWith(
       "POST",
       "/keykeeper/ciphers/item%201/move-to-personal",
-      null,
+      { revisionDate: "2026-12-21T10:00:00.000Z" },
       USER,
-      false,
+      true,
+    );
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/ciphers/item%202/move-to-work",
+      { revisionDate: "2026-12-21T10:00:00.000Z" },
+      USER,
+      true,
     );
   });
 

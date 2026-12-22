@@ -16,6 +16,7 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
+import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import {
   AsyncActionsModule,
   ButtonModule,
@@ -382,18 +383,20 @@ export class KeykeeperBrowserImportComponent implements OnInit {
       choices = answer;
     }
     const decided = decide(split, choices);
-    const work = prepareImport(
-      pickItems(candidates, decided.work),
-      await sorter.workItems(target),
-      null,
-    );
     const toPersonal = target.personal != null;
+    // What each account has on its server now, before anything is saved.
+    let workHas: CipherView[];
+    let personalHas: CipherView[];
+    try {
+      workHas = await sorter.workItems(target);
+      personalHas = toPersonal ? await sorter.personalItems(target) : [];
+    } catch (e) {
+      this.error.set(plainErrorMessage(e));
+      return;
+    }
+    const work = prepareImport(pickItems(candidates, decided.work), workHas, null);
     const personal = toPersonal
-      ? prepareImport(
-          pickItems(candidates, decided.personal),
-          await sorter.personalItems(target),
-          null,
-        )
+      ? prepareImport(pickItems(candidates, decided.personal), personalHas, null)
       : null;
     try {
       await sorter.save(target, work.result, personal?.result.ciphers ?? []);

@@ -32,6 +32,8 @@ const WORK = "work-user" as UserId;
 const HOME = "home-user" as UserId;
 const ORG = "org-1" as OrganizationId;
 const DAY = 24 * 60 * 60 * 1000;
+/** The revision of every login here, as the extension has it. */
+const REV = new Date("2026-12-21T10:00:00.000Z");
 
 const work: WorkPersonalAccount = {
   userId: WORK,
@@ -65,6 +67,10 @@ describe("moving a login an import sorted to the other account, in the extension
     c.id = id;
     c.name = "Amazon";
     c.organizationId = organizationId;
+    c.revisionDate = REV;
+    if (organizationId != null) {
+      c.collectionIds = ["own" as CollectionId];
+    }
     return c;
   }
 
@@ -117,7 +123,29 @@ describe("moving a login an import sorted to the other account, in the extension
       collectionId: "own" as CollectionId,
     });
     (sut as any).accounts = accounts;
+    // As stored: the revision the extension has, and no files.
+    cipherService.get.mockImplementation(
+      async (id: string) => ({ id, revisionDate: REV, attachments: [] }) as any,
+    );
+    cipherService.decrypt.mockImplementation(async (c: any) => item(c.id, ORG));
   });
+
+  /**
+   * The servers' answers: the move's question and marks answered, the move taken, unless `step`
+   * answers otherwise for a path.
+   */
+  const answering = (step?: (path: string) => unknown) =>
+    apiService.send.mockImplementation(async (_method: string, path: string) => {
+      const answer = step?.(path);
+      if (answer !== undefined) {
+        return answer instanceof Function ? answer() : answer;
+      }
+      if (path.endsWith("/move-check")) {
+        return { moved: false };
+      }
+      return path.endsWith("/sorted") ? { marked: ["copy-1"] } : { moved: true };
+    });
+  const paths = () => apiService.send.mock.calls.map(([, path]) => path);
 
   const offered = () => (sut as any).fix();
   const whyNot = () => (sut as any).whyNot();
@@ -155,7 +183,7 @@ describe("moving a login an import sorted to the other account, in the extension
     expect(offered()).toBeNull();
   });
 
-  it("moves out of Work in order: the copy saved and marked, then the server takes the item out", async () => {
+  it("moves out of Work in order: its server's word, the copy saved, the server takes it out, then the mark", async () => {
     sorted("a", 2);
     const cipher = item("a", ORG);
     await sut.load(cipher);
@@ -165,9 +193,9 @@ describe("moving a login an import sorted to the other account, in the extension
       order.push("copy");
       return ["copy-1"];
     });
-    apiService.send.mockImplementation(async (_method: string, path: string) => {
+    answering((path) => {
       order.push(path);
-      return path.endsWith("/sorted") ? { marked: ["copy-1"] } : null;
+      return undefined;
     });
 
     await sut.moveTo(fix, cipher, WORK);
@@ -176,15 +204,59 @@ describe("moving a login an import sorted to the other account, in the extension
       expect.objectContaining({ organizationId: undefined, collectionIds: [], id: "" }),
     ]);
     expect(order).toEqual([
+      "/keykeeper/ciphers/a/move-check",
       "copy",
-      "/keykeeper/ciphers/sorted",
       "/keykeeper/ciphers/a/move-to-personal",
+      "/keykeeper/ciphers/sorted",
     ]);
-    expect(apiService.send.mock.calls[0][2]).toEqual({
+    const sent = (path: string) => apiService.send.mock.calls.find(([, p]) => p === path)[2];
+    expect(sent("/keykeeper/ciphers/a/move-check")).toEqual({ revisionDate: REV.toISOString() });
+    expect(sent("/keykeeper/ciphers/a/move-to-personal")).toEqual({
+      revisionDate: REV.toISOString(),
+    });
+    expect(sent("/keykeeper/ciphers/sorted")).toEqual({
       ids: ["copy-1"],
       sortedAt: fix.sortedAt.toISOString(),
     });
     expect(cipherService.delete).toHaveBeenCalledWith("a", WORK);
+  });
+
+  it("writes nothing anywhere when its server says no first", async () => {
+    sorted("a", 2);
+    const cipher = item("a", ORG);
+    await sut.load(cipher);
+    const words = "Someone else at your organization has changed this item, so it stays in Work.";
+    answering((path) =>
+      path.endsWith("/move-check")
+        ? () => {
+            throw refusal(words);
+          }
+        : undefined,
+    );
+
+    await expect(sut.moveTo(offered(), cipher, WORK)).rejects.toThrow(words);
+
+    expect(accounts.saveInAccount).not.toHaveBeenCalled();
+    expect(paths()).toEqual(["/keykeeper/ciphers/a/move-check"]);
+    expect(cipherService.delete).not.toHaveBeenCalled();
+  });
+
+  it("copies the login as it's stored now: one changed since it opened, or with a file now, stays", async () => {
+    sorted("a", 2);
+    const cipher = item("a", ORG);
+    await sut.load(cipher);
+    const fix = offered();
+    answering();
+    for (const now of [
+      { revisionDate: new Date(REV.getTime() + 1000), attachments: [] },
+      { revisionDate: REV, attachments: [{ id: "file" }] },
+      null,
+    ]) {
+      cipherService.get.mockResolvedValue(now as any);
+      await expect(sut.moveTo(fix, cipher, WORK)).rejects.toThrow("keykeeperMoveChanged");
+    }
+    expect(accounts.saveInAccount).not.toHaveBeenCalled();
+    expect(apiService.send).not.toHaveBeenCalled();
   });
 
   it("deletes the copy again when the work account's server refuses the move", async () => {
@@ -192,33 +264,42 @@ describe("moving a login an import sorted to the other account, in the extension
     const cipher = item("a", ORG);
     await sut.load(cipher);
     accounts.saveInAccount.mockResolvedValue(["copy-1"]);
-    apiService.send.mockImplementation(async (method: string, path: string) => {
-      if (path.endsWith("/move-to-personal")) {
-        throw refusal(
-          "Items in Work can be moved to Personal only in the 7 days after an import sorted them.",
-        );
-      }
-      return method === "POST" ? { marked: [] } : null;
-    });
+    answering((path) =>
+      path.endsWith("/move-to-personal")
+        ? () => {
+            throw refusal(
+              "Items in Work can be moved to Personal only in the 7 days after an import sorted them.",
+            );
+          }
+        : undefined,
+    );
 
     await expect(sut.moveTo(offered(), cipher, WORK)).rejects.toThrow("only in the 7 days");
 
     expect(apiService.send).toHaveBeenCalledWith("DELETE", "/ciphers/copy-1", null, HOME, false);
     expect(cipherService.delete).toHaveBeenCalledWith("copy-1", HOME);
     expect(cipherService.delete).not.toHaveBeenCalledWith("a", WORK);
+    expect(paths()).not.toContain("/keykeeper/ciphers/sorted");
   });
 
-  it("moves into Work: the copy saved in the own folder and marked, then the personal one to the trash", async () => {
+  it("moves into Work: the copy saved in the own folder, the personal one taken out by its server, then the mark", async () => {
     active.next({ id: HOME });
     sorted("p", 1);
     const cipher = item("p");
     await sut.load(cipher);
     accounts.saveInAccount.mockResolvedValue(["copy-2"]);
-    apiService.send.mockResolvedValue({ marked: ["copy-2"] });
+    answering();
 
     await sut.moveTo(offered(), cipher, HOME);
 
     expect(accounts.saveInAccount).toHaveBeenCalledWith(WORK, [expect.any(CipherView)]);
+    expect(apiService.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/ciphers/p/move-to-work",
+      { revisionDate: REV.toISOString() },
+      HOME,
+      true,
+    );
     expect(apiService.send).toHaveBeenCalledWith(
       "POST",
       "/keykeeper/ciphers/sorted",
@@ -226,8 +307,20 @@ describe("moving a login an import sorted to the other account, in the extension
       WORK,
       true,
     );
-    expect(cipherService.softDeleteWithServer).toHaveBeenCalledWith("p", HOME);
+    expect(cipherService.delete).toHaveBeenCalledWith("p", HOME);
+    expect(cipherService.softDeleteWithServer).not.toHaveBeenCalled();
     expect(cipherService.deleteWithServer).not.toHaveBeenCalled();
+  });
+
+  it("offers nothing for a login in another folder too", async () => {
+    sorted("a", 1);
+    const cipher = item("a", ORG);
+    cipher.collectionIds = ["own" as CollectionId, "team" as CollectionId];
+    await sut.load(cipher);
+    expect(offered()).toBeNull();
+    accounts.ownFolder.mockResolvedValue(null);
+    await sut.load(item("a", ORG));
+    expect(offered()).toBeNull();
   });
 
   it("says why instead of offering it: hidden or not to be shared, with attachments, or not opened whole", async () => {
@@ -292,17 +385,18 @@ describe("moving a login an import sorted to the other account, in the extension
     const cipher = item("a", ORG);
     await sut.load(cipher);
     accounts.saveInAccount.mockResolvedValue(["copy-1"]);
-    apiService.send.mockImplementation(async (_method: string, path: string) => {
-      if (path.endsWith("/sorted")) {
-        throw refusal("Not here.");
-      }
-      return null;
-    });
+    answering((path) =>
+      path.endsWith("/sorted")
+        ? () => {
+            throw refusal("Not here.");
+          }
+        : undefined,
+    );
     await sut.moveTo(offered(), cipher, WORK);
     expect(cipherService.delete).toHaveBeenCalledWith("a", WORK);
   });
 
-  it("never deletes the only copy when the answer is lost: the server says whether it moved", async () => {
+  it("never deletes the only copy when the answer is lost: its server says whether it moved", async () => {
     sorted("a", 1);
     const cipher = item("a", ORG);
     await sut.load(cipher);
@@ -310,28 +404,57 @@ describe("moving a login an import sorted to the other account, in the extension
     accounts.saveInAccount.mockResolvedValue(["copy-1"]);
     const deleted = () =>
       apiService.send.mock.calls.filter(([method]) => method === "DELETE").length;
-    const answering = (there: () => unknown) =>
-      apiService.send.mockImplementation(async (method: string, path: string) => {
+    const status = (statusCode: number) =>
+      Object.assign(new Error(`status ${statusCode}`), { statusCode });
+    const lost = (asked: () => unknown, failed: unknown = new TypeError("Failed to fetch")) => {
+      let questions = 0;
+      answering((path) => {
         if (path.endsWith("/move-to-personal")) {
-          throw new TypeError("Failed to fetch");
+          return () => {
+            throw failed;
+          };
         }
-        return method === "GET" ? there() : null;
+        // The first question passes; the one after the lost answer is `asked`.
+        return path.endsWith("/move-check") && questions++ > 0 ? asked : undefined;
       });
+    };
 
-    // It moved: in the trash now.
-    answering(() => ({ id: "a", type: 1, deletedDate: "2026-12-21T10:00:00Z" }));
+    // It moved: the server's receipt.
+    lost(() => ({ moved: true }));
     await expect(sut.moveTo(fix, cipher, WORK)).resolves.toBeUndefined();
     expect(deleted()).toBe(0);
-    // Nobody can say: both stay.
-    answering(() => {
-      throw new TypeError("Failed to fetch");
-    });
-    await expect(sut.moveTo(fix, cipher, WORK)).rejects.toThrow("Failed to fetch");
-    expect(deleted()).toBe(0);
+    // Nobody can say: both stay, and it says so, whatever the lookup answers.
+    for (const lookup of [
+      new TypeError("Failed to fetch"),
+      status(429),
+      status(401),
+      status(403),
+      status(500),
+    ]) {
+      for (const failed of [
+        new TypeError("Failed to fetch"),
+        status(500),
+        status(404),
+        status(401),
+      ]) {
+        apiService.send.mockClear();
+        lost(() => {
+          throw lookup;
+        }, failed);
+        await expect(sut.moveTo(fix, cipher, WORK)).rejects.toThrow("keykeeperMoveUnclear");
+        expect(deleted()).toBe(0);
+      }
+    }
     // It didn't: the copy goes again.
-    answering(() => ({ id: "a", type: 1, deletedDate: null }));
+    apiService.send.mockClear();
+    lost(() => ({ moved: false }));
     await expect(sut.moveTo(fix, cipher, WORK)).rejects.toThrow("Failed to fetch");
     expect(deleted()).toBe(1);
+    // A server failing with its own words is no refusal: it asks.
+    apiService.send.mockClear();
+    lost(() => ({ moved: true }), Object.assign(new Error("Busy."), { statusCode: 503 }));
+    await expect(sut.moveTo(fix, cipher, WORK)).resolves.toBeUndefined();
+    expect(deleted()).toBe(0);
   });
 
   it("asks first, in the design's words, and moves nothing on Cancel", async () => {

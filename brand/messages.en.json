@@ -3558,5 +3558,32 @@
   },
   "keykeeperLostSecondStepSendCode": {
     "message": "Send a code to my email"
+  },
+  "keykeeperSignOutDevice": {
+    "message": "Sign out"
+  },
+  "keykeeperSignOutDeviceTitle": {
+    "message": "Sign out $DEVICE$?",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "Android"
+      }
+    }
+  },
+  "keykeeperSignOutDeviceDesc": {
+    "message": "Its session ends now, and anything it started to get back into your account is canceled. Signing in there again takes your master password, and your second step if you have one."
+  },
+  "keykeeperDeviceSignedOut": {
+    "message": "$DEVICE$ was signed out.",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "Android"
+      }
+    }
+  },
+  "keykeeperSignOutUseLogOut": {
+    "message": "To sign out here, use Sign out in your account menu."
   }
 }

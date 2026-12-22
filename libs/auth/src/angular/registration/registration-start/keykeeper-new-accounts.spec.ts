@@ -5,6 +5,10 @@ import { mock } from "jest-mock-extended";
 import { BehaviorSubject, of, ReplaySubject } from "rxjs";
 
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
+import {
+  forgetFamilySignUp,
+  keepFamilySignUp,
+} from "@bitwarden/common/auth/keykeeper/family-sign-up";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import {
@@ -221,6 +225,45 @@ describe("RegistrationStartComponent, on a server that may not take new accounts
     });
   });
 
+  // Keykeeper: someone who chose Create account on a family's join page
+  // (DESIGN.md, "A family's invite link", "Signing up with the link").
+  describe("with a family's invite link kept for sign-up", () => {
+    const link = {
+      organizationId: "0a3d6f9c-2e5b-4a8d-b1c4-7f0a3d6e9b27",
+      token: "dGhpcnR5LXR3byBieXRlcyBvZiBhIHRlc3QgdG9rZW4",
+    };
+
+    beforeEach(() => keepFamilySignUp(link));
+    afterEach(() => forgetFamilySignUp());
+
+    it("shows the form on a server that isn't taking new accounts, and sends the link with the first step", async () => {
+      registrationDisabled$.next(true);
+      await settle();
+
+      expect(form()).not.toBeNull();
+      expect(sentence()).toBeUndefined();
+
+      registerSendVerificationEmail.mockResolvedValue("a-token");
+      await signUpAs("sofia@example.com");
+
+      expect(registerSendVerificationEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ email: "sofia@example.com", keykeeperFamilyLink: link }),
+      );
+      expect(navigate).toHaveBeenCalledWith(["/finish-signup"], {
+        queryParams: { token: "a-token", email: "sofia@example.com" },
+      });
+    });
+
+    it("says the server isn't taking new accounts once the link is forgotten", async () => {
+      forgetFamilySignUp();
+      registrationDisabled$.next(true);
+      await settle();
+
+      expect(form()).toBeNull();
+      expect(sentence()).toBe("keykeeperNewAccountsOwnServer");
+    });
+  });
+
   describe("when the server takes the address", () => {
     beforeEach(async () => {
       registrationDisabled$.next(false);
@@ -231,6 +274,8 @@ describe("RegistrationStartComponent, on a server that may not take new accounts
       registerSendVerificationEmail.mockResolvedValue("a-token");
 
       await signUpAs("pat@allowed.example");
+
+      expect(registerSendVerificationEmail.mock.calls[0][0].keykeeperFamilyLink).toBeUndefined();
 
       expect(navigate).toHaveBeenCalledWith(["/finish-signup"], {
         queryParams: { token: "a-token", email: "pat@allowed.example" },

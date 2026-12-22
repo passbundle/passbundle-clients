@@ -6,6 +6,10 @@ import { FamilyLinkParts, readFamilyLink } from "@bitwarden/admin-console/common
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
+import {
+  forgetFamilySignUp,
+  keepFamilySignUp,
+} from "@bitwarden/common/auth/keykeeper/family-sign-up";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { SyncService } from "@bitwarden/common/platform/sync";
@@ -45,6 +49,9 @@ export function invitedLine(info: FamilyLinkInfo): string {
  * address, and to join. Joining sends the link's token and a proof made with
  * its join secret, which never leaves this browser. The address is kept while
  * they sign in (deepLinkGuard on the route), so they come back here.
+ * Create account keeps the family and the link's token for the sign-up form,
+ * which sends them, so a server that isn't taking new accounts makes the
+ * account in this family ("Signing up with the link").
  */
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -74,7 +81,9 @@ export function invitedLine(info: FamilyLinkInfo): string {
           </p>
           <div class="tw-flex tw-gap-2">
             <a bitButton buttonType="primary" routerLink="/login">Sign in</a>
-            <a bitButton buttonType="secondary" routerLink="/signup">Create account</a>
+            <a bitButton buttonType="secondary" routerLink="/signup" (click)="signUpHere()">
+              Create account
+            </a>
           </div>
         }
         @case ("locked") {
@@ -176,11 +185,21 @@ export class KeykeeperFamilyJoinComponent implements OnInit {
     }
     const status = await this.authService.getAuthStatus();
     if (status === AuthenticationStatus.Unlocked) {
+      // Back here signed in: sign-up, if it was this way, is done with it.
+      forgetFamilySignUp();
       this.state.set({ kind: "ready", info });
     } else if (status === AuthenticationStatus.Locked) {
       this.state.set({ kind: "locked", info });
     } else {
       this.state.set({ kind: "signedOut", info });
+    }
+  }
+
+  /** Keeps the family and the link's token for the sign-up form. */
+  protected signUpHere() {
+    const parts = this.parts();
+    if (parts != null) {
+      keepFamilySignUp({ organizationId: parts.organizationId, token: parts.token });
     }
   }
 

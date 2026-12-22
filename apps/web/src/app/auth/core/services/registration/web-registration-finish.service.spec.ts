@@ -3,6 +3,10 @@ import { of } from "rxjs";
 
 import { PasswordInputResult } from "@bitwarden/auth/angular";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
+import {
+  forgetFamilySignUp,
+  keepFamilySignUp,
+} from "@bitwarden/common/auth/keykeeper/family-sign-up";
 import { RegisterFinishRequest } from "@bitwarden/common/auth/models/request/registration/register-finish.request";
 import {
   DirectOrganizationInvite,
@@ -601,6 +605,36 @@ describe("WebRegistrationFinishService", () => {
       expect(registerCall.masterPasswordAuthentication).toBeDefined();
       expect(registerCall.masterPasswordUnlock).toBeDefined();
       expect(registerCall).toMatchSnapshot(HYBRID_KEYS);
+    });
+
+    // Keykeeper: a family's invite link kept for sign-up goes with the last
+    // step, as with the first (DESIGN.md, "A family's invite link", "Signing
+    // up with the link"); with none kept, nothing does.
+    it("sends a family's invite link kept for sign-up, with the email verification token", async () => {
+      const link = {
+        organizationId: "0a3d6f9c-2e5b-4a8d-b1c4-7f0a3d6e9b27",
+        token: "dGhpcnR5LXR3byBieXRlcyBvZiBhIHRlc3QgdG9rZW4",
+      };
+      keepFamilySignUp(link);
+      try {
+        await service.finishRegistration(email, passwordInputResult, emailVerificationToken);
+      } finally {
+        forgetFamilySignUp();
+      }
+
+      const registerCall = accountApiService.registerFinish.mock
+        .calls[0][0] as RegisterFinishRequest;
+      expect(registerCall.keykeeperFamilyLink).toEqual(link);
+      expect(registerCall.emailVerificationToken).toEqual(emailVerificationToken);
+    });
+
+    it("sends no family's invite link when none is kept", async () => {
+      forgetFamilySignUp();
+      await service.finishRegistration(email, passwordInputResult, emailVerificationToken);
+
+      const registerCall = accountApiService.registerFinish.mock
+        .calls[0][0] as RegisterFinishRequest;
+      expect(registerCall.keykeeperFamilyLink).toBeUndefined();
     });
   });
 

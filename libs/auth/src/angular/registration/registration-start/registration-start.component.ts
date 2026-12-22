@@ -14,6 +14,7 @@ import {
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { RegistrationCheckEmailIcon } from "@bitwarden/assets/svg";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
+import { familySignUp } from "@bitwarden/common/auth/keykeeper/family-sign-up";
 import { RegisterSendVerificationEmailRequest } from "@bitwarden/common/auth/models/request/registration/register-send-verification-email.request";
 import { RegisterStartOpenOrgInviteRequest } from "@bitwarden/common/auth/models/request/registration/register-start-open-org-invite.request";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
@@ -143,10 +144,13 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
 
     // Keykeeper: a server that isn't taking new accounts gets the plain
     // sentence, not a form that fails at the end.
+    // A family's invite link kept for sign-up opens the form there, for that
+    // family only (DESIGN.md, "A family's invite link", "Signing up with the
+    // link").
     this.keykeeperServerSettings.isUserRegistrationDisabled$
       .pipe(takeUntil(this.destroy$))
       .subscribe((disabled) => {
-        this.keykeeperClosed = disabled === true;
+        this.keykeeperClosed = disabled === true && familySignUp() == null;
       });
     this.email.valueChanges.pipe(takeUntil(this.destroy$)).subscribe(() => {
       this.keykeeperRefusal = null;
@@ -223,6 +227,11 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
       this.receiveMarketingEmails.value,
       openOrgInviteRequest,
     );
+    // Keykeeper: and a family's invite link kept for sign-up.
+    const familyLink = familySignUp();
+    if (familyLink != null) {
+      request.keykeeperFamilyLink = familyLink;
+    }
 
     // Keykeeper: a server that turns the address down and says why gets the
     // plain sentence in the form, not an error toast. Any other error goes on

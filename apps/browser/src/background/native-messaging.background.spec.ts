@@ -1,3 +1,5 @@
+import { webcrypto } from "node:crypto";
+
 import { mock, MockProxy } from "jest-mock-extended";
 import { of } from "rxjs";
 
@@ -5,17 +7,19 @@ import { Account, AccountService } from "@bitwarden/common/auth/abstractions/acc
 import { AppIdService } from "@bitwarden/common/platform/abstractions/app-id.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
-// eslint-disable-next-line no-restricted-imports
 import {
-  CryptoFunctionService,
-  EncryptService,
-  EncString,
-  SymmetricCryptoKey,
-} from "@bitwarden/legacy-crypto";
+  HybridKeyPair,
+  HybridPurpose,
+  fromBase64Strict,
+  wrapHybrid,
+} from "@bitwarden/key-management";
+// eslint-disable-next-line no-restricted-imports
+import { EncryptService, EncString, SymmetricCryptoKey } from "@bitwarden/legacy-crypto";
 import { UserId } from "@bitwarden/user-core";
 
 import { BrowserApi } from "../platform/browser/browser-api";
 
+import * as vector from "./native-messaging-v2.vectors.json";
 import { NativeMessagingBackground } from "./nativeMessaging.background";
 
 // Mock BrowserApi
@@ -24,7 +28,6 @@ jest.mock("../platform/browser/browser-api");
 describe("NativeMessagingBackground", () => {
   let sut: NativeMessagingBackground;
   let encryptService: MockProxy<EncryptService>;
-  let cryptoFunctionService: MockProxy<CryptoFunctionService>;
   let appIdService: MockProxy<AppIdService>;
   let platformUtilsService: MockProxy<PlatformUtilsService>;
   let logService: MockProxy<LogService>;
@@ -42,8 +45,7 @@ describe("NativeMessagingBackground", () => {
 
   const mockSharedSecret = new SymmetricCryptoKey(new Uint8Array(64));
   const mockSecureChannel = {
-    publicKey: new Uint8Array(64),
-    privateKey: new Uint8Array(64),
+    userId: mockUserId,
     sharedSecret: mockSharedSecret,
   };
 
@@ -59,7 +61,6 @@ describe("NativeMessagingBackground", () => {
 
   beforeEach(() => {
     encryptService = mock<EncryptService>();
-    cryptoFunctionService = mock<CryptoFunctionService>();
     appIdService = mock<AppIdService>();
     platformUtilsService = mock<PlatformUtilsService>();
     logService = mock<LogService>();
@@ -83,7 +84,6 @@ describe("NativeMessagingBackground", () => {
 
     sut = new NativeMessagingBackground(
       encryptService,
-      cryptoFunctionService,
       appIdService,
       platformUtilsService,
       logService,
@@ -148,7 +148,6 @@ describe("NativeMessagingBackground", () => {
     it("starts the reconnection loop on construction", () => {
       const instance = new NativeMessagingBackground(
         encryptService,
-        cryptoFunctionService,
         appIdService,
         platformUtilsService,
         logService,
@@ -267,6 +266,139 @@ describe("NativeMessagingBackground", () => {
           expect(logService.info).toHaveBeenCalledWith(
             "[Native Messaging IPC] Connection to Bitwarden Desktop app established!",
           );
+        });
+      });
+
+      describe("Keykeeper hybrid setup", () => {
+        const userId = vector.setup.userId;
+        const command = { command: "getBiometricsStatusForUser", userId };
+        const session = fromBase64Strict(vector.sessionKey)!;
+        let key: HybridKeyPair;
+
+        beforeEach(async () => {
+          await messageListener({ command: "connected" });
+          // jsdom does not provide crypto.subtle.
+          jest.spyOn(globalThis, "crypto", "get").mockReturnValue(webcrypto as Crypto);
+          key = await HybridKeyPair.fromSeed(fromBase64Strict(vector.seed)!);
+          jest.spyOn(HybridKeyPair, "generate").mockResolvedValue(key);
+        });
+
+        afterEach(() => {
+          jest.restoreAllMocks();
+        });
+
+        function reply(sharedSecret?: string) {
+          return messageListener({ command: "setupEncryption", appId: mockAppId, sharedSecret });
+        }
+
+        it("sends the extension key once and opens the agent's fixed reply for both commands", async () => {
+          const first = sut.encryptMessage(command);
+          const second = sut.encryptMessage(command);
+          await Promise.resolve();
+          expect(mockPort.postMessage).toHaveBeenCalledTimes(1);
+          expect(mockPort.postMessage).toHaveBeenCalledWith({
+            appId: mockAppId,
+            message: { ...vector.setup, timestamp: expect.any(Number) },
+          });
+          await reply(vector.sharedSecret);
+          await Promise.all([first, second]);
+          expect(encryptService.encryptString).toHaveBeenCalledTimes(2);
+          expect(encryptService.encryptString).toHaveBeenCalledWith(
+            JSON.stringify(command),
+            new SymmetricCryptoKey(session),
+          );
+        });
+
+        it("starts a new session on an account change and refuses the old user's wrap", async () => {
+          const first = sut.encryptMessage(command);
+          await Promise.resolve();
+          await reply(vector.sharedSecret);
+          await first;
+          const next = sut.encryptMessage({ ...command, userId: mockUserId });
+          await Promise.resolve();
+          expect(mockPort.postMessage).toHaveBeenCalledTimes(2);
+          await reply(vector.sharedSecret);
+          await expect(next).rejects.toThrow();
+          expect(encryptService.encryptString).toHaveBeenCalledTimes(1);
+        });
+
+        it("refuses a valid wrap of the wrong purpose", async () => {
+          const other = await wrapHybrid(
+            key.publicKey,
+            HybridPurpose.OrganizationKey,
+            [userId],
+            session,
+          );
+          const result = sut.encryptMessage(command);
+          await Promise.resolve();
+          await reply(other);
+          await expect(result).rejects.toThrow();
+          expect(encryptService.encryptString).not.toHaveBeenCalled();
+        });
+
+        it.each([undefined, "A".repeat(342) + "=="])(
+          "refuses missing or RSA-sized replies, then retries (%#)",
+          async (wrapped) => {
+            const result = sut.encryptMessage(command);
+            await Promise.resolve();
+            await reply(wrapped);
+            await expect(result).rejects.toThrow();
+            expect(encryptService.encryptString).not.toHaveBeenCalled();
+            const retry = sut.encryptMessage(command);
+            await Promise.resolve();
+            await reply(vector.sharedSecret);
+            await retry;
+            expect(HybridKeyPair.generate).toHaveBeenCalledTimes(2);
+          },
+        );
+
+        it("sends the active user's first command under a fresh session", async () => {
+          jest.mocked(HybridKeyPair.generate).mockRestore();
+          const posted = new Promise<{ publicKey: string; userId: string }>((resolve) => {
+            mockPort.postMessage.mockImplementationOnce(({ message }) => resolve(message));
+          });
+          const sending = sut.send({ command: command.command });
+          const setup = await posted;
+          expect(setup.userId).toBe(mockUserId);
+          expect(setup.publicKey).not.toBe(vector.setup.publicKey);
+          const wrapped = await wrapHybrid(
+            fromBase64Strict(setup.publicKey)!,
+            HybridPurpose.AgentSession,
+            [mockUserId],
+            session,
+          );
+          await reply(wrapped);
+          await sending;
+          expect(encryptService.encryptString).toHaveBeenCalledWith(
+            expect.stringContaining(mockUserId),
+            new SymmetricCryptoKey(session),
+          );
+        });
+
+        it("requires a user before sending a setup", async () => {
+          await expect(sut.encryptMessage({ command: command.command })).rejects.toThrow();
+          expect(mockPort.postMessage).not.toHaveBeenCalled();
+        });
+
+        it("drops an unanswered setup after ten seconds", async () => {
+          jest.useFakeTimers();
+          try {
+            const result = sut.encryptMessage(command);
+            await Promise.resolve();
+            jest.advanceTimersByTime(10_000);
+            await expect(result).rejects.toThrow();
+            expect((sut as any).secureChannel).toBeUndefined();
+          } finally {
+            jest.useRealTimers();
+          }
+        });
+
+        it("ends pending setup on disconnect", async () => {
+          const result = sut.encryptMessage(command);
+          await Promise.resolve();
+          disconnectListener({});
+          await expect(result).rejects.toThrow();
+          expectDisconnectedState();
         });
       });
 

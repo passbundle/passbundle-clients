@@ -4,20 +4,14 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { AppIdService } from "@bitwarden/common/platform/abstractions/app-id.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
+import { HybridKeyPair, HybridPurpose } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
-import {
-  CryptoFunctionService,
-  EncryptService,
-  EncString,
-  SymmetricCryptoKey,
-} from "@bitwarden/legacy-crypto";
+import { EncryptService, EncString, SymmetricCryptoKey } from "@bitwarden/legacy-crypto";
 
 import { BrowserApi } from "../platform/browser/browser-api";
 
 const MessageValidTimeout = 10 * 1000;
 const MessageNoResponseTimeout = 60 * 1000;
-const HashAlgorithmForEncryption = "sha1";
 
 type Message = {
   command: string;
@@ -62,11 +56,13 @@ type Callback = {
   rejecter: (reason?: any) => void;
 };
 
+// Keykeeper: one setup per user on this port, shared by concurrent commands.
+// Only the session key needs to survive setup.
 type SecureChannel = {
-  privateKey: Uint8Array;
-  publicKey: Uint8Array;
+  userId: string;
+  setup?: Promise<void>;
+  reply?: (wrapped?: string) => void;
   sharedSecret?: SymmetricCryptoKey;
-  setupResolve: (value?: unknown) => void;
 };
 
 export class NativeMessagingBackground {
@@ -85,7 +81,6 @@ export class NativeMessagingBackground {
   private callbacks = new Map<number, Callback>();
   constructor(
     private encryptService: EncryptService,
-    private cryptoFunctionService: CryptoFunctionService,
     private appIdService: AppIdService,
     private platformUtilsService: PlatformUtilsService,
     private logService: LogService,
@@ -158,30 +153,7 @@ export class NativeMessagingBackground {
               return;
             }
 
-            if (message.sharedSecret == null) {
-              this.logService.info(
-                "[Native Messaging IPC] Unable to create secureChannel channel, no shared secret",
-              );
-              return;
-            }
-            if (this.secureChannel == null) {
-              this.logService.info(
-                "[Native Messaging IPC] Unable to create secureChannel channel, no secureChannel communication setup",
-              );
-              return;
-            }
-
-            const encrypted = Utils.fromB64ToArray(message.sharedSecret);
-            const decrypted = await this.cryptoFunctionService.rsaDecrypt(
-              encrypted,
-              this.secureChannel.privateKey,
-              HashAlgorithmForEncryption,
-            );
-
-            this.secureChannel.sharedSecret = new SymmetricCryptoKey(decrypted);
-            this.logService.info("[Native Messaging IPC] Secure channel established");
-
-            this.secureChannel.setupResolve();
+            this.secureChannel?.reply?.(message.sharedSecret);
             break;
           }
           case "invalidateEncryption":
@@ -229,7 +201,7 @@ export class NativeMessagingBackground {
       this.port.onDisconnect.addListener((p: any) => {
         const error = chrome?.runtime?.lastError?.message ?? p.error?.message ?? "unknown";
 
-        this.secureChannel = undefined;
+        this.clearChannel();
         this.connected = false;
         this.connecting = false;
 
@@ -323,14 +295,23 @@ export class NativeMessagingBackground {
   }
 
   async encryptMessage(message: Message) {
-    if (this.secureChannel?.sharedSecret == null) {
-      await this.secureCommunication();
+    const userId = message.userId;
+    if (!userId) {
+      throw new Error("The agent needs a user id");
+    }
+    if (this.secureChannel?.userId !== userId) {
+      this.clearChannel();
+      const channel: SecureChannel = { userId };
+      this.secureChannel = channel;
+      channel.setup = this.secureCommunication(channel);
     }
 
-    return await this.encryptService.encryptString(
-      JSON.stringify(message),
-      this.secureChannel!.sharedSecret!,
-    );
+    const channel = this.secureChannel;
+    await channel.setup;
+    if (this.secureChannel !== channel || channel.sharedSecret == null) {
+      throw new Error("The agent session ended");
+    }
+    return this.encryptService.encryptString(JSON.stringify(message), channel.sharedSecret);
   }
 
   private postMessage(message: OuterMessage, messageId?: number) {
@@ -395,41 +376,57 @@ export class NativeMessagingBackground {
     }
   }
 
-  private async secureCommunication() {
-    const [publicKey, privateKey] = await this.cryptoFunctionService.rsaGenerateKeyPair(2048);
-    const userId = (await firstValueFrom(this.accountService.activeAccount$))?.id;
-
-    // FIXME: Verify that this floating promise is intentional. If it is, add an explanatory comment and ensure there is proper error handling.
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises
-    this.sendUnencrypted({
-      command: "setupEncryption",
-      publicKey: Utils.fromBufferToB64(publicKey),
-      userId: userId,
-      messageId: this.messageId++,
-    });
-
-    return new Promise((resolve) => {
-      this.secureChannel = {
-        publicKey,
-        privateKey,
-        setupResolve: resolve,
-      };
-    });
+  // Keykeeper: a fresh hybrid recipient for this setup only. Open the reply
+  // for the very same user even if the active account changes while we wait.
+  private async secureCommunication(channel: SecureChannel) {
+    try {
+      const key = await HybridKeyPair.generate();
+      if (this.secureChannel !== channel || !this.connected) {
+        throw new Error("The agent disconnected");
+      }
+      const wrapped = await new Promise<string>((resolve, reject) => {
+        const timeout = setTimeout(() => channel.reply?.(), MessageValidTimeout);
+        channel.reply = (value) => {
+          clearTimeout(timeout);
+          channel.reply = undefined;
+          if (value == null) {
+            reject(new Error("No session key from the agent"));
+          } else {
+            resolve(value);
+          }
+        };
+        this.postMessage({
+          appId: this.appId!,
+          message: {
+            command: "setupEncryption",
+            publicKey: key.publicKeyBase64(),
+            userId: channel.userId,
+            messageId: this.messageId++,
+            timestamp: Date.now(),
+          },
+        });
+      });
+      const bytes = await key.open(wrapped, HybridPurpose.AgentSession, [channel.userId]);
+      if (this.secureChannel === channel) {
+        channel.sharedSecret = new SymmetricCryptoKey(bytes);
+        this.logService.info("[Native Messaging IPC] Secure channel established");
+      }
+    } catch (error) {
+      if (this.secureChannel === channel) {
+        this.clearChannel();
+      }
+      throw error;
+    }
   }
 
-  private async sendUnencrypted(message: Message) {
-    if (!this.connected) {
-      await this.connect();
-    }
-
-    message.timestamp = Date.now();
-
-    this.postMessage({ appId: this.appId!, message: message });
+  private clearChannel() {
+    this.secureChannel?.reply?.();
+    this.secureChannel = undefined;
   }
 
   private disconnect() {
     // Clear state immediately in case the disconnect callback fails.
-    this.secureChannel = undefined;
+    this.clearChannel();
     this.connected = false;
     this.connecting = false;
     this.port?.disconnect();

@@ -463,6 +463,7 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
     name: string,
     preset: ClientPreset,
     owner?: string,
+    ownerName?: string,
   ): Promise<string> {
     const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
     const [, key] = await this.legacyCompatKeyService.makeOrgKey<OrgKey>(userId);
@@ -490,6 +491,8 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
         keykeeperKemPublicKey: hybrid.keykeeperKemPublicKey,
         keykeeperKemPrivateKey: hybrid.keykeeperKemPrivateKey,
         ...(owner != null && owner.trim() !== "" ? { owner: owner.trim() } : {}),
+        // Keykeeper: the owner's name, which the invitation fills in (D60).
+        ...(ownerName != null && ownerName.trim() !== "" ? { ownerName: ownerName.trim() } : {}),
       },
       true,
       true,

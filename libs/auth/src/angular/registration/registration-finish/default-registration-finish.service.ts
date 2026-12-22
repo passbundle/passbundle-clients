@@ -44,6 +44,7 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
     providerInviteToken?: string,
     providerUserId?: string,
     salesAssistedToken?: string,
+    keykeeperName?: string,
   ): Promise<void> {
     const ctx = "Could not finish registration.";
     assertTruthy(passwordInputResult.newPassword, "newPassword", ctx);
@@ -114,6 +115,12 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
       providerUserId,
       salesAssistedToken,
     );
+
+    // Keykeeper: the name from a sign-up the company asked for, which the
+    // server keeps over the one the invitation gave (D60).
+    if (keykeeperName != null && keykeeperName.trim() !== "") {
+      registerRequest.keykeeperName = keykeeperName.trim();
+    }
 
     return await this.accountApiService.registerFinish(registerRequest);
   }

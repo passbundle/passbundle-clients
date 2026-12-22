@@ -83,7 +83,19 @@
     ) {
       <bit-form-field>
         <bit-label>{{ "email" | i18n }}</bit-label>
-        <input id="emails" type="text" appAutoFocus bitInput formControlName="emails" />
+        <!-- Keykeeper: one person per line, with a name (D60). -->
+        <textarea
+          id="emails"
+          rows="4"
+          appAutoFocus
+          bitInput
+          formControlName="emails"
+          placeholder="Alice Kim, alice@example.com"
+        ></textarea>
+        <bit-hint data-testid="keykeeper-invite-names-hint"
+          >One person per line: a name and an email, or just an email. You can paste rows from a
+          spreadsheet.</bit-hint
+        >
         @if (inviteInfo.isDynamicSeatPlan) {
           <bit-hint>{{ "inviteMultipleEmailsNoSeatLimit" | i18n: inviteInfo.batchLimit }}</bit-hint>
         }

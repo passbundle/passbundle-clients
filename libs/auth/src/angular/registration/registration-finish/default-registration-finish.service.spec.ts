@@ -200,6 +200,46 @@ describe("DefaultRegistrationFinishService", () => {
       expect(registerCall).toMatchSnapshot(HYBRID_KEYS);
     });
 
+    // Keykeeper: the name from a sign-up the company asked for (DESIGN.md,
+    // "Joining without typing or clicking (D60)").
+    it("sends the name the person kept or typed, trimmed, and none when it's blank", async () => {
+      legacyCompatKeyService.makeUserKey.mockResolvedValue([userKey, userKeyEncString]);
+      legacyCompatKeyService.makeKeyPair.mockResolvedValue(userKeyPair);
+      accountApiService.registerFinish.mockResolvedValue();
+
+      await service.finishRegistration(
+        email,
+        passwordInputResult,
+        emailVerificationToken,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "  Alice Kim ",
+      );
+      expect(
+        (accountApiService.registerFinish.mock.calls[0][0] as RegisterFinishRequest).keykeeperName,
+      ).toBe("Alice Kim");
+
+      await service.finishRegistration(
+        email,
+        passwordInputResult,
+        emailVerificationToken,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "   ",
+      );
+      expect(
+        (accountApiService.registerFinish.mock.calls[1][0] as RegisterFinishRequest).keykeeperName,
+      ).toBeUndefined();
+    });
+
     it("does not invoke the SDK flow when the feature flag is off", async () => {
       legacyCompatKeyService.makeUserKey.mockResolvedValue([userKey, userKeyEncString]);
       legacyCompatKeyService.makeKeyPair.mockResolvedValue(userKeyPair);

@@ -1,5 +1,7 @@
 <vault-organization-user-notifications></vault-organization-user-notifications>
 <app-vault-banners [organizations]="organizations$ | async"></app-vault-banners>
+<!-- Keykeeper: an invitation waiting for this account's email (D61). -->
+<app-keykeeper-pending-invitations />
 <!-- Keykeeper: organizations waiting for this person to turn on two-step login -->
 <app-keykeeper-two-step-needed />
 <!-- Keykeeper: a nudge about two-step login, for someone whom no rule covers with none or with email codes alone -->

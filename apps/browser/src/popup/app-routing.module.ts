@@ -75,6 +75,7 @@ import { PhishingWarningComponent } from "../dirt/phishing-detection/popup/phish
 import { ProtectedByComponent } from "../dirt/phishing-detection/popup/protected-by-component";
 import { KeykeeperBrowserImportPageComponent } from "../keykeeper/popup/browser-import-page.component";
 import { KeykeeperJoinPageComponent } from "../keykeeper/popup/join-page.component";
+import { KeykeeperWorkSetupPageComponent } from "../keykeeper/popup/work-setup-page.component";
 import { KeykeeperLoginSecondaryContentComponent } from "../keykeeper/popup/login-secondary-content.component";
 import BrowserPopupUtils from "../platform/browser/browser-popup-utils";
 import { popupRouterCacheGuard } from "../platform/popup/view-cache/popup-router-cache.service";
@@ -264,6 +265,13 @@ const routes: Routes = [
       authGuard,
       canAccessFeature(FeatureFlag.PM32009NewItemTypes, true, undefined, false),
     ],
+    data: { elevation: 1 } satisfies RouteDataProperties,
+  },
+  {
+    // Keykeeper: setting up a work account with the install command's emailed
+    // code, for someone without an invitation (D60). Signed out, as sign-up is.
+    path: "keykeeper-setup",
+    component: KeykeeperWorkSetupPageComponent,
     data: { elevation: 1 } satisfies RouteDataProperties,
   },
   {

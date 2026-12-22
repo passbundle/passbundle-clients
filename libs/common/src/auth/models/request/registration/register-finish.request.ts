@@ -38,4 +38,11 @@ export class RegisterFinishRequest {
     // Open-org-invite data (only applies on web).
     public openOrgInvite?: OpenOrgInviteRequest,
   ) {}
+
+  /**
+   * Keykeeper: the name the person kept or typed on a sign-up the company
+   * asked for, from an invitation's link or the install command (DESIGN.md,
+   * "Joining without typing or clicking (D60)").
+   */
+  keykeeperName?: string;
 }

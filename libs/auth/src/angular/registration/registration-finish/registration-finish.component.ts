@@ -1,7 +1,8 @@
 // FIXME: Update this file to be type safe and remove this and next line
 // @ts-strict-ignore
 import { CommonModule } from "@angular/common";
-import { Component, OnDestroy, OnInit, signal } from "@angular/core";
+import { Component, OnDestroy, OnInit, inject, signal } from "@angular/core";
+import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, Params, Router, RouterModule } from "@angular/router";
 import { Subject, firstValueFrom } from "rxjs";
 
@@ -11,6 +12,7 @@ import { PremiumInterestStateService } from "@bitwarden/angular/billing/services
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { ExpiredIcon } from "@bitwarden/assets/svg";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
 import { DeepLinkRedirectService } from "@bitwarden/common/auth/deep-link-redirect";
 import { RegisterVerificationEmailClickedRequest } from "@bitwarden/common/auth/models/request/registration/register-verification-email-clicked.request";
@@ -19,6 +21,7 @@ import {
   OpenOrgInviteLinkData,
   OrganizationInviteService,
   OpenOrgInviteUnsealError,
+  OrgInviteKind,
 } from "@bitwarden/common/auth/organization-invite";
 import { HttpStatusCode } from "@bitwarden/common/enums";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
@@ -30,6 +33,7 @@ import { ValidationService } from "@bitwarden/common/platform/abstractions/valid
 import {
   AnonLayoutWrapperDataService,
   ButtonModule,
+  FormFieldModule,
   ToastService,
   IconModule,
 } from "@bitwarden/components";
@@ -45,6 +49,14 @@ import {
 } from "../../input-password/input-password.component";
 import { PasswordInputResult } from "../../input-password/password-input-result";
 
+import {
+  fromInstallCommand,
+  fromInvitation,
+  InvitationWho,
+  keykeeperSignUpHandoff,
+  KeykeeperInvitedSignUp,
+  nameToSend,
+} from "./keykeeper-invited-sign-up";
 import { RegistrationFinishService } from "./registration-finish.service";
 
 const MarketingInitiative = Object.freeze({
@@ -84,6 +96,9 @@ export type RegistrationFinishViewState =
     InputPasswordComponent,
     ButtonModule,
     IconModule,
+    // Keykeeper: the fixed email and the editable name (D60).
+    ReactiveFormsModule,
+    FormFieldModule,
   ],
 })
 export class RegistrationFinishComponent implements OnInit, OnDestroy {
@@ -158,6 +173,16 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
 
   masterPasswordPolicyOptions: MasterPasswordPolicyOptions | null = null;
 
+  /**
+   * Keykeeper: when the company asked (an emailed invitation's link, or the
+   * install command once its code proved the address), the page shows the
+   * email fixed and the name filled in, editable, so the person types only a
+   * master password. See DESIGN.md, "Joining without typing or clicking (D60)".
+   */
+  protected keykeeperSignUp: KeykeeperInvitedSignUp | null = null;
+  protected readonly keykeeperName = new FormControl("", { nonNullable: true });
+  private readonly keykeeperApi = inject(ApiService);
+
   constructor(
     private activatedRoute: ActivatedRoute,
     private router: Router,
@@ -203,6 +228,8 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       // fire this.
       await this.registerVerificationEmailClicked(this.email, this.emailVerificationToken);
     }
+
+    await this.keykeeperShowWho();
 
     this.viewState.set(RegistrationFinishViewState.PasswordForm);
   }
@@ -393,6 +420,56 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     return true;
   }
 
+  /**
+   * Keykeeper: who the page is for, when the company asked: what the
+   * extension's install command set-up handed over in memory, or, for a
+   * direct invitation's link, the server's answer to the link's own token.
+   */
+  private async keykeeperShowWho() {
+    const given = keykeeperSignUpHandoff.take(this.email);
+    let who = given != null ? fromInstallCommand(given) : null;
+    if (who == null) {
+      const invite = await this.organizationInviteService.getOrganizationInvite();
+      if (invite?.kind === OrgInviteKind.Direct && invite.email != null && invite.email !== "") {
+        who = fromInvitation(invite.email, await this.keykeeperWhoInvited(invite));
+        if (who != null) {
+          // The invitation's address is the account's: the server takes no other.
+          this.email = invite.email;
+        }
+      }
+    }
+    this.keykeeperSignUp = who;
+    if (who == null) {
+      return;
+    }
+    this.keykeeperName.setValue(who.name);
+    if (who.title != null) {
+      this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
+        pageTitle: who.title,
+        pageSubtitle: who.subtitle,
+      });
+    }
+  }
+
+  /** Whom a direct invitation is for, from the server, or null when it can't say. */
+  private async keykeeperWhoInvited(invite: {
+    organizationUserId: string;
+    token: string;
+  }): Promise<InvitationWho | null> {
+    try {
+      return await this.keykeeperApi.send(
+        "POST",
+        "/keykeeper/invitations/who",
+        { organizationUserId: invite.organizationUserId, token: invite.token },
+        false,
+        true,
+      );
+    } catch (e) {
+      this.logService.warning(`Keykeeper: couldn't ask whom the invitation is for: ${e}`);
+      return null;
+    }
+  }
+
   async handlePasswordFormSubmit(passwordInputResult: PasswordInputResult) {
     this.submitting = true;
     try {
@@ -405,6 +482,9 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
         this.emergencyAccessId,
         this.providerInviteToken,
         this.providerUserId,
+        undefined,
+        // Keykeeper: the name the person kept or typed (D60).
+        this.keykeeperSignUp != null ? nameToSend(this.keykeeperName.value) : undefined,
       );
     } catch (e) {
       const error = e?.message === "Expired token." ? this.i18nService.t("inviteAcceptFailed") : e;

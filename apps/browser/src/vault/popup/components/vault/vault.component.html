@@ -97,6 +97,8 @@
         </button>
       </bit-callout>
     }
+    <!-- Keykeeper: an invitation waiting for this account's email (D61) -->
+    <app-keykeeper-pending-invitations [class.!tw-hidden]="selection.active()" />
     <!-- Keykeeper: organizations waiting for this person to turn on two-step login -->
     <app-keykeeper-two-step-needed
       class="tw-mb-3 tw-block"

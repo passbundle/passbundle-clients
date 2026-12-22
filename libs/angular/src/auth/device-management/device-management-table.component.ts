@@ -54,6 +54,13 @@ export class DeviceManagementTableComponent implements OnChanges, OnInit {
   // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
   // eslint-disable-next-line @angular-eslint/prefer-output-emitter-ref
   @Output() onAuthRequestAnswered = new EventEmitter<DevicePendingAuthRequest>();
+  // Keykeeper: "Sign out" for each device signed in now, in a column of its own, not sorted.
+  // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
+  // eslint-disable-next-line @angular-eslint/prefer-signals
+  @Input() showSignOut = false;
+  // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
+  // eslint-disable-next-line @angular-eslint/prefer-output-emitter-ref
+  @Output() onSignOut = new EventEmitter<DeviceDisplayData>();
 
   protected tableDataSource = new TableDataSource<DeviceDisplayData>();
   protected columnConfig: {

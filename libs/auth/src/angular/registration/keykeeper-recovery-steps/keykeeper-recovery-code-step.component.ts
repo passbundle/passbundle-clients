@@ -309,7 +309,7 @@ type RecoveryCodeStepPhase = (typeof RecoveryCodeStepPhase)[keyof typeof Recover
                   formControlName="firstWord"
                   autocomplete="off"
                   autocapitalize="off"
-                  spellcheck="false"
+                  [spellcheck]="false"
                 />
               </bit-form-field>
 
@@ -323,7 +323,7 @@ type RecoveryCodeStepPhase = (typeof RecoveryCodeStepPhase)[keyof typeof Recover
                   formControlName="secondWord"
                   autocomplete="off"
                   autocapitalize="off"
-                  spellcheck="false"
+                  [spellcheck]="false"
                 />
               </bit-form-field>
 

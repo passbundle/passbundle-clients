@@ -188,6 +188,7 @@ describe("what a phone's MDM sets, on the install command's card", () => {
       keykeeperInstallScript: "Install-PassBundle.ps1",
       keykeeperInstallScriptMacLinux: "install-passbundle.sh",
       keykeeperMacProfile: "PassBundle.mobileconfig",
+      keykeeperProductName: "PassBundle",
     };
     await TestBed.configureTestingModule({
       imports: [KeykeeperOrgInstallComponent],

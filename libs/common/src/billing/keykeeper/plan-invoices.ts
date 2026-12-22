@@ -12,10 +12,18 @@ import { billedByTheDay, PlanWhose, Translate } from "./plan-words";
 export type KeykeeperPlanInvoice = {
   /** `YYYY-MM`, UTC. */
   month: string;
-  /** The month's seat-days that were billed: days before a free period ended aren't. */
+  /**
+   * The month's seat-days that were billed: days before a free period ended
+   * aren't, and neither are days the plan had ended.
+   */
   seatDays: number;
-  /** How many of the month's days weren't billed. */
+  /** How many of the month's first days were free. */
   freeDays: number;
+  /**
+   * How many of the month's days after those weren't billed because the plan
+   * had ended then. 0 from an older server.
+   */
+  endedDays: number;
   /** 28 to 31: what the seat-days are divided by. */
   daysInMonth: number;
   /** Seat-days over the days in the month, to two decimals. */
@@ -56,11 +64,13 @@ export function planInvoicesFrom(value: unknown): KeykeeperPlanInvoice[] {
     const v = (item ?? {}) as Record<string, unknown>;
     const ownFreeSeatDays = orZero(v.ownFreeSeatDays);
     const ownFreeSeats = orZero(v.ownFreeSeats);
+    const endedDays = orZero(v.endedDays);
     if (
       typeof v.month !== "string" ||
       !/^\d{4}-(0[1-9]|1[0-2])$/.test(v.month) ||
       !whole(v.seatDays) ||
       !whole(v.freeDays) ||
+      !whole(endedDays) ||
       !whole(v.daysInMonth) ||
       typeof v.prorated !== "number" ||
       !Number.isFinite(v.prorated) ||
@@ -82,6 +92,7 @@ export function planInvoicesFrom(value: unknown): KeykeeperPlanInvoice[] {
         month: v.month,
         seatDays: v.seatDays,
         freeDays: v.freeDays,
+        endedDays,
         daysInMonth: v.daysInMonth,
         prorated: v.prorated,
         priceCents: v.priceCents,
@@ -107,8 +118,10 @@ export function listsInvoices(plan: KeykeeperPlanEnforced, whose: PlanWhose): bo
 export type InvoiceRow = {
   month: string;
   seatDays: string;
-  /** "9 of 30 days free", or null when every day was billed. */
+  /** "9 of 30 days free", or null when none was free. */
   freeDays: string | null;
+  /** "10 days the plan had ended, not billed", or null when there were none. */
+  endedDays: string | null;
   prorated: string;
   price: string;
   amount: string;
@@ -165,6 +178,12 @@ export function invoiceRows(
         invoice.freeDays > 0
           ? t("keykeeperPlanInvoiceFreeDays", String(invoice.freeDays), String(invoice.daysInMonth))
           : null,
+      endedDays:
+        invoice.endedDays === 1
+          ? t("keykeeperPlanInvoiceEndedDay")
+          : invoice.endedDays > 1
+            ? t("keykeeperPlanInvoiceEndedDays", String(invoice.endedDays))
+            : null,
       prorated: invoice.prorated.toFixed(2),
       price: inMoney(invoice.priceCents),
       amount: inMoney(invoice.amountCents),

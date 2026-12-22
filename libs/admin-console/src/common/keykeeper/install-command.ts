@@ -39,13 +39,23 @@ export type InstallCommandParts = { secret: string; fingerprint: string };
  * What the command sets besides joining: the organization's choices for the
  * browsers, and for our apps. With `browserAutofillOff`, the scripts turn off
  * Chrome's, Edge's, and Firefox's own card and address autofill by policy
- * (DESIGN.md, "Addresses and cards"). With `allowLocalVaults`, they let
- * people make vaults that are only on their computer, which our apps
- * otherwise refuse wherever the command set the server or the key
- * fingerprint, and the phone settings say the same (DESIGN.md, "The managed
- * setting (piece 6)").
+ * (DESIGN.md, "Addresses and cards"). `pin` says whether our extension is
+ * pinned to Chrome's and Edge's toolbar (DESIGN.md, "Pinned to the toolbar"):
+ * the Windows and Linux scripts pin it unless it's false, when the command
+ * carries their option to leave it unpinned (which also takes back a pin an
+ * earlier run set); the Mac profile pins it only when it's true, with
+ * `--pin`, since a second profile's extension settings can replace the
+ * MDM's own without anyone noticing.
+ * With `allowLocalVaults`, they let people make vaults that are only on their
+ * computer, which our apps otherwise refuse wherever the command set the
+ * server or the key fingerprint, and the phone settings say the same
+ * (DESIGN.md, "The managed setting (piece 6)").
  */
-export type InstallCommandOptions = { browserAutofillOff?: boolean; allowLocalVaults?: boolean };
+export type InstallCommandOptions = {
+  browserAutofillOff?: boolean;
+  pin?: boolean;
+  allowLocalVaults?: boolean;
+};
 
 /** The organization's setting, as the install command's options. */
 export function installOptionsFor(browserAutofill: string | undefined): InstallCommandOptions {
@@ -99,6 +109,7 @@ export function installCommand(
       ? []
       : [`-JoinSecret ${quote(parts.secret)} -OrgKey ${quote(parts.fingerprint)}`]),
     ...(options?.browserAutofillOff ? ["-DisableCardAutofill -DisableAddressAutofill"] : []),
+    ...(options?.pin === false ? ["-NoPin"] : []),
     ...(options?.allowLocalVaults ? ["-AllowLocalVaults"] : []),
   ];
   return command.join(" ");
@@ -129,6 +140,13 @@ export function installSteps(
   if (!checkedToken(token, parts)) {
     return null;
   }
+  // Pinned on Linux unless asked not to, and on a Mac only when asked to.
+  let pinArgs: string[] = [];
+  if (platform === "macos" && options?.pin === true) {
+    pinArgs = ["--pin"];
+  } else if (platform === "linux" && options?.pin === false) {
+    pinArgs = ["--no-pin"];
+  }
   const args = [
     `--server-url ${shellLiteral(url)}`,
     `--enrollment-token ${shellLiteral(token)}`,
@@ -139,6 +157,7 @@ export function installSteps(
           `--org-key ${shellLiteral(parts.fingerprint)}`,
         ]),
     ...(options?.browserAutofillOff ? ["--disable-card-autofill --disable-address-autofill"] : []),
+    ...pinArgs,
     ...(options?.allowLocalVaults ? ["--allow-local-vaults"] : []),
   ].join(" ");
   if (platform === "linux") {

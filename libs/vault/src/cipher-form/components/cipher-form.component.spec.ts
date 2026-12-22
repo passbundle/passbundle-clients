@@ -122,6 +122,57 @@ describe("CipherFormComponent", () => {
       expect(mockAddEditFormService.saveCipher).not.toHaveBeenCalled();
       expect(cipherSavedSpy).not.toHaveBeenCalled();
     });
+
+    // Keykeeper: a save that got no answer says so in plain words, in the
+    // web vault and the extension alike (DESIGN.md, "Errors in plain words").
+    describe("with no answer from the server", () => {
+      beforeEach(() => {
+        mockAccountService.activeAccount$ = of({ id: "user-id" }) as Observable<Account | null>;
+        mockCipherArchiveService.userCanArchive$.mockReturnValue(of(true));
+      });
+
+      it("says the server couldn't be reached, not 'Failed to fetch', and keeps the item open", async () => {
+        const showToast = jest.spyOn(TestBed.inject(ToastService), "showToast");
+        mockAddEditFormService.saveCipher = jest
+          .fn()
+          .mockRejectedValue(new TypeError("Failed to fetch"));
+        const cipherSavedSpy = jest.fn();
+        component.cipherSaved.subscribe(cipherSavedSpy);
+
+        await expect(component.submit()).resolves.toBeUndefined();
+
+        expect(showToast).toHaveBeenCalledWith({
+          variant: "error",
+          title: null,
+          message: "Couldn't reach the server. Check your internet connection, then try again.",
+        });
+        expect(cipherSavedSpy).not.toHaveBeenCalled();
+      });
+
+      it("says the server took too long when the request timed out", async () => {
+        const showToast = jest.spyOn(TestBed.inject(ToastService), "showToast");
+        mockAddEditFormService.saveCipher = jest
+          .fn()
+          .mockRejectedValue(
+            Object.assign(new Error("signal timed out"), { name: "TimeoutError" }),
+          );
+
+        await component.submit();
+
+        expect(showToast).toHaveBeenCalledWith({
+          variant: "error",
+          title: null,
+          message: "The server took too long to answer. Try again in a minute.",
+        });
+      });
+
+      it("leaves the server's own answers to upstream's handling", async () => {
+        const refused = new Error("The client copy of this cipher is out of date.");
+        mockAddEditFormService.saveCipher = jest.fn().mockRejectedValue(refused);
+
+        await expect(component.submit()).rejects.toBe(refused);
+      });
+    });
   });
 
   describe("website", () => {

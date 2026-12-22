@@ -21,6 +21,11 @@ import { BehaviorSubject, firstValueFrom, Subject, switchMap } from "rxjs";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import {
+  isTimedOut,
+  isUnreachable,
+  plainErrorMessage,
+} from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { CipherArchiveService } from "@bitwarden/common/vault/abstractions/cipher-archive.service";
 import { CipherType, SecureNoteType } from "@bitwarden/common/vault/enums";
 import { maySeeSecrets, plainItem } from "@bitwarden/common/vault/keykeeper/hidden-secrets";
@@ -457,10 +462,24 @@ export class CipherFormComponent implements AfterViewInit, OnInit, OnChanges, Ci
       this.updatedCipherView.id = null;
     }
 
-    const savedCipher = await this.addEditFormService.saveCipher(
-      this.updatedCipherView,
-      this.config,
-    );
+    let savedCipher: CipherView;
+    try {
+      savedCipher = await this.addEditFormService.saveCipher(this.updatedCipherView, this.config);
+    } catch (e) {
+      // Keykeeper: a save that got no answer (offline, say) says so in plain
+      // words, not "An error has occurred. Failed to fetch", and the item
+      // stays open to save again (DESIGN.md, "Errors in plain words"). The
+      // server's own answers are shown as upstream shows them.
+      if (isUnreachable(e) || isTimedOut(e)) {
+        this.toastService.showToast({
+          variant: "error",
+          title: null,
+          message: plainErrorMessage(e),
+        });
+        return;
+      }
+      throw e;
+    }
 
     // Clear the cache after successful save
     this.cipherFormCacheService.clearCache();

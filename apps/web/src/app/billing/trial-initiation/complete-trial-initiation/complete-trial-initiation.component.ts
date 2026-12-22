@@ -417,7 +417,7 @@ export class CompleteTrialInitiationComponent implements OnInit, OnDestroy {
     // Keykeeper: the account is there and its master password couldn't be
     // checked against leaked passwords: its first sign-in here asks again.
     if (made != null && passwordInputResult.keykeeperBreachUnchecked === true) {
-      await this.keykeeperRecheck?.newAccountUnchecked(this.email);
+      void this.keykeeperRecheck?.newAccountUnchecked(this.email);
     }
     return made;
   }

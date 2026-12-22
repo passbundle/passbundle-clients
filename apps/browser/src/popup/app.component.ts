@@ -153,7 +153,9 @@ export class AppComponent implements OnInit, OnDestroy {
     this.keykeeperNewDeviceApprovals.start();
     // Keykeeper: the master password in a list of leaked passwords
     // (DESIGN.md, "Master password rules (D47.3)").
-    this.keykeeperLeakedNotice.start(() => keykeeperChangeMasterPassword(this.keykeeperInjector));
+    this.keykeeperLeakedNotice.start((userId) =>
+      keykeeperChangeMasterPassword(this.keykeeperInjector, userId),
+    );
 
     this.authService.activeAccountStatus$
       .pipe(

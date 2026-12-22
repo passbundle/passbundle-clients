@@ -4,15 +4,20 @@
 // new account's from its first sign-in here.
 
 import { mock, MockProxy } from "jest-mock-extended";
-import { BehaviorSubject, firstValueFrom } from "rxjs";
+import { BehaviorSubject, firstValueFrom, ReplaySubject } from "rxjs";
 
 import { FakeAccountService, FakeStateProvider, mockAccountInfoWith } from "../../../spec";
 import { AuditService } from "../../abstractions/audit.service";
+import { AccountInfo, AccountService } from "../../auth/abstractions/account.service";
 import { PwnedPasswordsUnavailableError } from "../../dirt/keykeeper/pwned-passwords";
 import { Environment, EnvironmentService } from "../../platform/abstractions/environment.service";
 import { UserId } from "../../types/guid";
 
-import { KeykeeperMasterPasswordRecheck } from "./master-password-recheck";
+import {
+  KEYKEEPER_MASTER_PASSWORD_CHECK,
+  KEYKEEPER_MASTER_PASSWORD_NEW_ACCOUNTS,
+  KeykeeperMasterPasswordRecheck,
+} from "./master-password-recheck";
 
 const ANA = "ana-user-id" as UserId;
 const BEN = "ben-user-id" as UserId;
@@ -37,6 +42,9 @@ function held<T>() {
   const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
   return { promise, resolve, reject };
 }
+
+/** Lets what's waiting run. */
+const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 describe("KeykeeperMasterPasswordRecheck", () => {
   let audit: MockProxy<AuditService>;
@@ -183,5 +191,95 @@ describe("KeykeeperMasterPasswordRecheck", () => {
     expect(await recheck.recheck(ANA, PASSWORD)).toBe("unreachable");
     audit.passwordLeaked.mockResolvedValueOnce(0);
     expect(await recheck.recheck(ANA, PASSWORD)).toBe("clean");
+  });
+
+  describe("when the disk won't take a new account's mark", () => {
+    const quota = () => Promise.reject(new Error("quota exceeded"));
+
+    it("is kept here, never holds anything up, and its first sign-in in this run still asks", async () => {
+      const list = states.global.getFake(KEYKEEPER_MASTER_PASSWORD_NEW_ACCOUNTS);
+      jest.spyOn(list, "update").mockImplementation(quota);
+      await expect(recheck.newAccountUnchecked("ana@example.test")).resolves.toBeUndefined();
+      audit.passwordLeaked.mockResolvedValueOnce(0);
+      expect(await recheck.recheck(ANA, PASSWORD)).toBe("clean");
+      expect(audit.passwordLeaked).toHaveBeenCalledTimes(1);
+      expect(await recheck.recheck(ANA, PASSWORD)).toBe("nothing");
+    });
+
+    it("is written once the disk takes it, and waits past a restart from then on", async () => {
+      const list = states.global.getFake(KEYKEEPER_MASTER_PASSWORD_NEW_ACCOUNTS);
+      const full = jest.spyOn(list, "update").mockImplementation(quota);
+      await recheck.newAccountUnchecked("ana@example.test");
+      full.mockRestore();
+      // Ben's sign-in is the next chance to write it.
+      expect(await recheck.recheck(BEN, PASSWORD)).toBe("nothing");
+      expect(await firstValueFrom(list.state$)).toEqual([
+        "https://vault.example.test/api|ana@example.test",
+      ]);
+      recheck = make();
+      audit.passwordLeaked.mockResolvedValueOnce(3);
+      expect(await recheck.recheck(ANA, PASSWORD)).toBe("leaked");
+    });
+
+    it("waits for a sign-in whose own state can't be written either, until it can", async () => {
+      await recheck.newAccountUnchecked("ana@example.test");
+      const own = states.singleUser.getFake(ANA, KEYKEEPER_MASTER_PASSWORD_CHECK);
+      const full = jest.spyOn(own, "update").mockImplementation(quota);
+      expect(await recheck.recheck(ANA, PASSWORD)).toBe("unreachable");
+      full.mockRestore();
+      audit.passwordLeaked.mockResolvedValueOnce(0);
+      expect(await recheck.recheck(ANA, PASSWORD)).toBe("clean");
+    });
+  });
+
+  describe("an unlock that waits for the accounts while a new password is saved", () => {
+    let accounts$: ReplaySubject<Record<UserId, AccountInfo>>;
+
+    beforeEach(() => {
+      accounts$ = new ReplaySubject(1);
+      recheck = new KeykeeperMasterPasswordRecheck(
+        states,
+        audit,
+        { accounts$ } as unknown as AccountService,
+        { environment$: server } as unknown as EnvironmentService,
+      );
+    });
+
+    const accountsAnswer = async () => accounts$.next(await firstValueFrom(accounts.accounts$));
+    const check = () => firstValueFrom(states.getUser(ANA, KEYKEEPER_MASTER_PASSWORD_CHECK).state$);
+
+    for (const seen of [0, 4]) {
+      it(`never answers ${seen > 0 ? "a match" : "clean"} for the newer password`, async () => {
+        await recheck.committed(ANA, true);
+        audit.passwordLeaked.mockResolvedValueOnce(seen);
+        const old = recheck.recheck(ANA, "the old master password!!");
+        await settle();
+        // A new one, whose check couldn't be made, is saved meanwhile.
+        await recheck.committed(ANA, true);
+        const replacement = (await check())!.revision;
+        await accountsAnswer();
+        expect(await old).toBe("superseded");
+        expect(await check()).toEqual({ unchecked: true, leaked: false, revision: replacement });
+        expect(await firstValueFrom(recheck.leaked$(ANA))).toBe(false);
+        // Its own unlock asks about it.
+        audit.passwordLeaked.mockResolvedValueOnce(0);
+        expect(await recheck.recheck(ANA, PASSWORD)).toBe("clean");
+      });
+    }
+
+    it("takes a new account's mark over only for the password it was made with", async () => {
+      await recheck.newAccountUnchecked("ana@example.test");
+      const old = recheck.recheck(ANA, "the first master password!!");
+      await settle();
+      // A new one, checked as it was saved, meanwhile.
+      await recheck.committed(ANA, false);
+      const replacement = (await check())!.revision;
+      await accountsAnswer();
+      expect(await old).toBe("nothing");
+      expect(audit.passwordLeaked).not.toHaveBeenCalled();
+      expect(await check()).toEqual({ unchecked: false, leaked: false, revision: replacement });
+      // And the mark is done with: nothing at the next unlock either.
+      expect(await recheck.recheck(ANA, PASSWORD)).toBe("nothing");
+    });
   });
 });

@@ -255,11 +255,27 @@ describe("InputPasswordComponent, with the master password rules", () => {
         "We couldn't check this password against leaked passwords, so nothing was saved. Try again in a moment.",
       );
       expect(emitted).toEqual([]);
-      // In a moment, it answers.
+      // In a moment, it answers: Save again, nothing retyped, asks again.
       audit.passwordLeaked.mockResolvedValueOnce(0);
-      type(GOOD);
       expect((await component.submit())?.newPassword).toBe(GOOD);
+      expect(audit.passwordLeaked).toHaveBeenCalledTimes(2);
       expect(emitted).toHaveLength(1);
+      expect(said()).toBeNull();
+    });
+
+    it("refuses every time the service can't answer, however often Save is pressed", async () => {
+      make(InputPasswordFlow.ChangePasswordDelegation);
+      audit.passwordLeaked.mockRejectedValue(new PwnedPasswordsUnavailableError());
+      type(GOOD);
+      for (let i = 0; i < 3; i++) {
+        expect(await component.submit()).toBeUndefined();
+      }
+      expect(audit.passwordLeaked).toHaveBeenCalledTimes(3);
+      expect(emitted).toEqual([]);
+      // A password the rules refuse is still refused before anything is asked.
+      type("short");
+      expect(await component.submit()).toBeUndefined();
+      expect(audit.passwordLeaked).toHaveBeenCalledTimes(3);
     });
 
     it("checks someone else's new master password too", async () => {
@@ -343,6 +359,63 @@ describe("InputPasswordComponent, with the master password rules", () => {
     expect(said()).toBe(
       "That's too easy to guess. Try a longer sentence that only you would write.",
     );
+  });
+
+  describe("a sign-up's name that arrives while the breach service is asked", () => {
+    const NAMED = "quintaviusbellingham1";
+    const NAME = "Quintavius Bellingham";
+    const TAKEN_EITHER_WAY = GOOD;
+
+    async function nameArrivesDuring(password: string) {
+      make(
+        InputPasswordFlow.SetInitialPasswordAccountRegistration,
+        (c) => (c.email = "ana@example.test"),
+      );
+      let answer!: (seen: number) => void;
+      audit.passwordLeaked.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      type(password);
+      expect(said()).toBeNull();
+      const submitting = component.submit();
+      component.keykeeperAccount = { email: "ana@example.test", name: NAME };
+      component.ngOnChanges({
+        keykeeperAccount: new SimpleChange(undefined, component.keykeeperAccount, false),
+      });
+      answer(0);
+      return await submitting;
+    }
+
+    it("stops a password the rules refuse for that name: nothing is emitted", async () => {
+      // The vectors: taken without the name, refused with it.
+      expect(masterPasswordProblem(NAMED, { email: "ana@example.test" })).toBeNull();
+      expect(
+        masterPasswordProblem(NAMED, { email: "ana@example.test", name: NAME }),
+      ).not.toBeNull();
+      expect(await nameArrivesDuring(NAMED)).toBeUndefined();
+      expect(emitted).toEqual([]);
+      expect(said()).toBe(
+        "That's too easy to guess. Try a longer sentence that only you would write.",
+      );
+    });
+
+    it("still takes one the rules take either way", async () => {
+      expect((await nameArrivesDuring(TAKEN_EITHER_WAY))?.newPassword).toBe(TAKEN_EITHER_WAY);
+      expect(emitted).toHaveLength(1);
+    });
+
+    it("stops it however the name gets there, even with no change notice", async () => {
+      make(
+        InputPasswordFlow.SetInitialPasswordAccountRegistration,
+        (c) => (c.email = "ana@example.test"),
+      );
+      let answer!: (seen: number) => void;
+      audit.passwordLeaked.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      type(NAMED);
+      const submitting = component.submit();
+      component.keykeeperAccount = { email: "ana@example.test", name: NAME };
+      answer(0);
+      expect(await submitting).toBeUndefined();
+      expect(emitted).toEqual([]);
+    });
   });
 
   it("suggests one the organization's policy takes, as its own check reads it", () => {

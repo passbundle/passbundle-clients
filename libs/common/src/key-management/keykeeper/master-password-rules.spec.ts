@@ -187,6 +187,11 @@ describe("master password rules", () => {
       ],
       ["40 characters", { minLength: 40 }],
       ["60 characters, and a digit", { minLength: 60, requireNumbers: true }],
+      ["256 characters, the most a master password can have", { minLength: 256 }],
+      [
+        "256 characters, with a capital, a digit and a symbol",
+        { minLength: 256, requireUpper: true, requireNumbers: true, requireSpecial: true },
+      ],
     ];
     it.each(policies)("meets one asking for %s, and the rules take it", (_, asked) => {
       const options = Object.assign(new MasterPasswordPolicyOptions(), asked);
@@ -195,7 +200,14 @@ describe("master password rules", () => {
         expect(suggested).not.toBeNull();
         expect(evaluate(suggested!, options)).toBe(true);
         expect(masterPasswordProblem(suggested!, { email: "ana@example.test" })).toBeNull();
+        expect(suggested!.length).toBeGreaterThanOrEqual(asked.minLength ?? 0);
       }
+    });
+
+    it("says it couldn't for one longer than a master password can be", () => {
+      expect(
+        suggestMasterPassword({ email: "ana@example.test" }, undefined, { minLength: 257 }),
+      ).toBeNull();
     });
   });
 });

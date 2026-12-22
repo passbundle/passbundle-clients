@@ -431,9 +431,10 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     // Keykeeper: the account is there. Its master password couldn't be checked
     // against leaked passwords as it was set, so its first sign-in here with
     // it asks again (KeykeeperMasterPasswordRecheck), the one below or a later
-    // one if this doesn't go through.
+    // one if this doesn't go through. Kept in memory at once; its write to the
+    // disk never holds up signing in.
     if (passwordInputResult.keykeeperBreachUnchecked === true) {
-      await this.keykeeperRecheck?.newAccountUnchecked(this.email);
+      void this.keykeeperRecheck?.newAccountUnchecked(this.email);
     }
 
     // Show acct created toast

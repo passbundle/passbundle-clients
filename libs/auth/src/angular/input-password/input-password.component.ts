@@ -476,6 +476,13 @@ export class InputPasswordComponent implements OnInit, OnChanges {
 
       this.verifyFlow();
 
+      // Keykeeper: the leaked-password service being out of reach last time
+      // says nothing about the password itself: Save asks again, unchanged.
+      const shown = this.formGroup.controls.newPassword.errors?.keykeeperMasterPassword;
+      if (shown?.transient === true) {
+        this.formGroup.controls.newPassword.updateValueAndValidity();
+      }
+
       this.formGroup.markAllAsTouched();
 
       if (this.formGroup.invalid) {
@@ -693,11 +700,20 @@ export class InputPasswordComponent implements OnInit, OnChanges {
     if (this.keykeeperTyped() !== typed) {
       return false;
     }
-    const refuse = (key: string) => {
+    // Whose password it is may have changed meanwhile too (a sign-up's name
+    // that arrived late): the rules again, for the account as it is now, and
+    // nothing is emitted for a password they no longer take.
+    this.formGroup.controls.newPassword.updateValueAndValidity({ emitEvent: false });
+    if (this.formGroup.invalid) {
+      this.formGroup.controls.newPassword.markAsTouched();
+      this.cdr.markForCheck();
+      return false;
+    }
+    const refuse = (key: string, transient = false) => {
       const control = this.formGroup.controls.newPassword;
       control.setErrors({
         ...(control.errors ?? {}),
-        keykeeperMasterPassword: { message: this.i18nService.t(key) },
+        keykeeperMasterPassword: { message: this.i18nService.t(key), transient },
       });
       control.markAsTouched();
       this.cdr.markForCheck();
@@ -707,7 +723,7 @@ export class InputPasswordComponent implements OnInit, OnChanges {
       return false;
     }
     if (unchecked && mustBeChecked) {
-      refuse("keykeeperMasterPasswordCheckUnavailable");
+      refuse("keykeeperMasterPasswordCheckUnavailable", true);
       return false;
     }
     this.keykeeperBreachUnchecked = unchecked;

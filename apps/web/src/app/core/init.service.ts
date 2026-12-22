@@ -138,10 +138,12 @@ export class InitService {
       this.keykeeperRecoveryAtUnlock.start();
       this.keykeeperNewDeviceApprovals.start();
       // The router only once Change it is pressed: it isn't ready while the
-      // app starts.
-      this.keykeeperLeakedNotice.start(() =>
-        this.keykeeperInjector.get(Router).navigate(["/settings/security/password"]),
-      );
+      // app starts. Only for the account the notice was about, still shown.
+      this.keykeeperLeakedNotice.start(async (userId) => {
+        if (await this.keykeeperLeakedNotice.stillShown(userId)) {
+          await this.keykeeperInjector.get(Router).navigate(["/settings/security/password"]);
+        }
+      });
       this.keykeeperGeneratorSettings.start();
 
       // Opportunistic sweep of any sealed open-org-invite secrets whose TTL has expired

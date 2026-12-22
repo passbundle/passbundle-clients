@@ -13,7 +13,9 @@
 // answer or a dismissal applies only to the revision it was for, so an old
 // check never clears or flags a newer password. A new account's mark waits by
 // its server and email until it's signed in to here (`newAccountUnchecked`),
-// so a first sign-in that doesn't go through loses nothing.
+// so a first sign-in that doesn't go through loses nothing: it's in memory at
+// once, and written to the disk behind it, so a write that fails or waits
+// never holds up the sign-in, and is tried again at the next.
 
 import { firstValueFrom, map, Observable } from "rxjs";
 
@@ -83,6 +85,14 @@ export type MasterPasswordRecheckOutcome =
   | "superseded";
 
 export class KeykeeperMasterPasswordRecheck {
+  /** New accounts' entries this run knows, until a sign-in takes them over. */
+  private readonly newAccountsHere = new Set<string>();
+  /** Entries to add to, and take out of, the disk's list, until it takes them. */
+  private readonly toAdd = new Set<string>();
+  private readonly toRemove = new Set<string>();
+  /** Each `newAccountUnchecked` until its entry is in memory. */
+  private knowing: Promise<void>[] = [];
+
   constructor(
     private readonly stateProvider: StateProvider,
     private readonly auditService: AuditService,
@@ -114,13 +124,46 @@ export class KeykeeperMasterPasswordRecheck {
 
   /**
    * A new account the server has, whose master password couldn't be
-   * checked: its first sign-in here with it takes this over (`recheck`).
+   * checked: its first sign-in here with it takes this over (`recheck`). Kept
+   * in memory before anything is written, and never rejects: the disk's copy
+   * follows, and a write that fails is tried again later, so the sign-in
+   * that comes next never waits on it.
    */
-  async newAccountUnchecked(email: string): Promise<void> {
-    const entry = await this.newAccountEntry(email);
-    await this.newAccounts().update((list) =>
-      (list ?? []).includes(entry) ? (list ?? []) : [...(list ?? []), entry],
-    );
+  newAccountUnchecked(email: string): Promise<void> {
+    let known!: () => void;
+    this.knowing.push(new Promise<void>((resolve) => (known = resolve)));
+    return (async () => {
+      try {
+        const entry = await this.newAccountEntry(email);
+        this.newAccountsHere.add(entry);
+        this.toRemove.delete(entry);
+        this.toAdd.add(entry);
+      } catch {
+        // No server to say it for: nothing to keep.
+      } finally {
+        known();
+      }
+      await this.saveNewAccounts();
+    })();
+  }
+
+  /** Writes what the disk's list is still owed. Never rejects. */
+  private async saveNewAccounts(): Promise<void> {
+    if (this.toAdd.size === 0 && this.toRemove.size === 0) {
+      return;
+    }
+    const adding = [...this.toAdd];
+    const removing = [...this.toRemove];
+    try {
+      await this.newAccounts().update((list) => [
+        ...(list ?? []).filter((e) => !removing.includes(e) && !adding.includes(e)),
+        ...adding,
+      ]);
+      adding.forEach((e) => this.toAdd.delete(e));
+      removing.forEach((e) => this.toRemove.delete(e));
+    } catch {
+      // Kept here; written at the next try.
+    }
   }
 
   /** The server signed in to, as its API's address, and the email, in lowercase. */
@@ -132,23 +175,49 @@ export class KeykeeperMasterPasswordRecheck {
     return `${environment?.getApiUrl() ?? ""}|${email.trim().toLowerCase()}`;
   }
 
-  /** A new account's mark, waiting for this account, becomes its own. */
-  private async takeOverNewAccount(userId: UserId): Promise<void> {
+  /**
+   * A new account's mark, waiting for this account, becomes its own: only
+   * while the account's check is still at `revision`, the one read before
+   * this began, so a password saved meanwhile is never marked with an older
+   * one's. Its new check, or null when there was nothing to take over.
+   */
+  private async takeOverNewAccount(
+    userId: UserId,
+    revision: string | null,
+  ): Promise<MasterPasswordCheck | null> {
+    const knowing = this.knowing;
+    this.knowing = [];
+    await Promise.all(knowing);
+    await this.saveNewAccounts();
     if (this.accountService == null) {
-      return;
+      return null;
     }
     const accounts = await firstValueFrom(this.accountService.accounts$);
     const email = accounts[userId]?.email;
     if (email == null || email === "") {
-      return;
+      return null;
     }
     const entry = await this.newAccountEntry(email);
-    const waiting = (await firstValueFrom(this.newAccounts().state$)) ?? [];
-    if (!waiting.includes(entry)) {
-      return;
+    let onDisk: string[] = [];
+    try {
+      onDisk = (await firstValueFrom(this.newAccounts().state$)) ?? [];
+    } catch {
+      onDisk = [];
     }
-    await this.committed(userId, true);
-    await this.newAccounts().update((list) => (list ?? []).filter((e) => e !== entry));
+    if (!this.newAccountsHere.has(entry) && !onDisk.includes(entry)) {
+      return null;
+    }
+    let taken: MasterPasswordCheck | null = null;
+    await this.state(userId).update(
+      () => (taken = { unchecked: true, leaked: false, revision: Utils.newGuid() }),
+      { shouldUpdate: (now) => (now?.revision ?? null) === revision },
+    );
+    // Taken over, or a newer password was saved meanwhile: either way it's done.
+    this.newAccountsHere.delete(entry);
+    this.toAdd.delete(entry);
+    this.toRemove.add(entry);
+    await this.saveNewAccounts();
+    return taken;
   }
 
   /**
@@ -163,8 +232,10 @@ export class KeykeeperMasterPasswordRecheck {
     masterPassword: string | null,
   ): Promise<MasterPasswordRecheckOutcome> {
     try {
-      await this.takeOverNewAccount(userId);
-      const check = await firstValueFrom(this.state(userId).state$);
+      // The revision first, before any wait: what's asked below is about it.
+      const before = await firstValueFrom(this.state(userId).state$);
+      const taken = await this.takeOverNewAccount(userId, before?.revision ?? null);
+      const check = taken ?? before;
       if (check?.unchecked !== true || masterPassword == null || masterPassword === "") {
         return "nothing";
       }

@@ -225,6 +225,8 @@ export type MasterPasswordSuggestionPolicy = {
 
 /** How many suggestions are made before giving up (none is likely to be turned down). */
 const SUGGESTION_TRIES = 100;
+/** Words picked for one suggestion, at most, to reach a policy's minimum. */
+const SUGGESTION_PICKS = 200;
 
 /** The symbols an organization's policy counts (DefaultPolicyService). */
 const POLICY_SYMBOLS = "!@#$%^&*";
@@ -244,6 +246,11 @@ export function suggestMasterPassword(
   policy: MasterPasswordSuggestionPolicy | null = null,
 ): string | null {
   const word = () => EFFLongWordList[randomBelow(EFFLongWordList.length, random)];
+  const least = policy?.minLength ?? 0;
+  if (least > MASTER_PASSWORD_MOST) {
+    // Longer than any master password can be: none fits.
+    return null;
+  }
   for (let tries = 0; tries < SUGGESTION_TRIES; tries++) {
     const words: string[] = [];
     for (let i = 0; i < SUGGESTION_WORDS; i++) {
@@ -263,15 +270,17 @@ export function suggestMasterPassword(
       return written.join("-") + end;
     };
     let suggested = shaped();
-    while (
-      policy?.minLength != null &&
-      suggested.length < policy.minLength &&
-      masterPasswordCharacters(suggested) < MASTER_PASSWORD_MOST - 10
-    ) {
+    // Words added until it's as long as the policy asks; one that would make
+    // it longer than a master password can be is put back for another.
+    for (let picks = 0; suggested.length < least && picks < SUGGESTION_PICKS; picks++) {
       words.push(word());
       suggested = shaped();
+      if (masterPasswordCharacters(suggested) > MASTER_PASSWORD_MOST) {
+        words.pop();
+        suggested = shaped();
+      }
     }
-    if (masterPasswordProblem(suggested, account) == null) {
+    if (suggested.length >= least && masterPasswordProblem(suggested, account) == null) {
       return suggested;
     }
   }

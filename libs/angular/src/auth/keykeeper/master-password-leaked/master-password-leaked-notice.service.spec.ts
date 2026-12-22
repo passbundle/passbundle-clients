@@ -79,6 +79,7 @@ describe("KeykeeperMasterPasswordLeakedNoticeService", () => {
       }),
     );
     expect(changeIt).toHaveBeenCalledTimes(1);
+    expect(changeIt).toHaveBeenCalledWith(ANA);
 
     // Said once.
     status.next(AuthenticationStatus.Locked);
@@ -145,5 +146,84 @@ describe("KeykeeperMasterPasswordLeakedNoticeService", () => {
     await settle();
     await settle();
     expect(changeIt).not.toHaveBeenCalled();
+  });
+
+  describe("when putting it away can't be written", () => {
+    let diskFull: boolean;
+    let writes: jest.SpyInstance;
+
+    beforeEach(() => {
+      diskFull = true;
+      const write = recheck.clearLeaked.bind(recheck);
+      writes = jest
+        .spyOn(recheck, "clearLeaked")
+        .mockImplementation((userId, revision) =>
+          diskFull && userId === ANA
+            ? Promise.reject(new Error("disk full"))
+            : write(userId, revision),
+        );
+    });
+
+    const showing = async (userId: UserId) =>
+      accounts.activeAccountSubject.next({
+        id: userId,
+        ...(await firstValueFrom(accounts.accounts$))[userId],
+      });
+
+    it("isn't said again, another account's still comes, and it's written once it can be", async () => {
+      await accounts.addAccount(
+        BEN,
+        mockAccountInfoWith({ email: "ben@example.test", name: "Ben" }),
+      );
+      await foundLeaked(ANA);
+      await foundLeaked(BEN);
+      await showing(ANA);
+      dialog.openSimpleDialog.mockResolvedValue(false);
+      status.next(AuthenticationStatus.Unlocked);
+      notice.start(changeIt);
+      for (let i = 0; i < 4; i++) {
+        await settle();
+      }
+      // Ana's, once: Close, its write fails, and it isn't back.
+      expect(dialog.openSimpleDialog).toHaveBeenCalledTimes(1);
+      expect(await firstValueFrom(recheck.leaked$(ANA))).toBe(true);
+      // Tried again when what's due was looked at after it closed.
+      expect(writes.mock.calls.filter(([id]) => id === ANA).length).toBeGreaterThanOrEqual(2);
+
+      // Ben's own comes, and goes.
+      await showing(BEN);
+      await settle();
+      await settle();
+      expect(dialog.openSimpleDialog).toHaveBeenCalledTimes(2);
+      expect(await firstValueFrom(recheck.leaked$(BEN))).toBe(false);
+
+      // Back to Ana: nothing again.
+      await showing(ANA);
+      await settle();
+      await settle();
+      expect(dialog.openSimpleDialog).toHaveBeenCalledTimes(2);
+
+      // The disk takes it now: the next look writes it, and still says nothing.
+      diskFull = false;
+      status.next(AuthenticationStatus.Locked);
+      status.next(AuthenticationStatus.Unlocked);
+      await settle();
+      await settle();
+      expect(await firstValueFrom(recheck.leaked$(ANA))).toBe(false);
+      expect(dialog.openSimpleDialog).toHaveBeenCalledTimes(2);
+    });
+
+    it("Change it still goes, once", async () => {
+      await foundLeaked(ANA);
+      dialog.openSimpleDialog.mockResolvedValue(true);
+      status.next(AuthenticationStatus.Unlocked);
+      notice.start(changeIt);
+      for (let i = 0; i < 4; i++) {
+        await settle();
+      }
+      expect(changeIt).toHaveBeenCalledTimes(1);
+      expect(changeIt).toHaveBeenCalledWith(ANA);
+      expect(dialog.openSimpleDialog).toHaveBeenCalledTimes(1);
+    });
   });
 });

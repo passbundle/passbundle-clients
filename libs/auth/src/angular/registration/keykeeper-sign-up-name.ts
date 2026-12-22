@@ -6,6 +6,8 @@
 
 const KEY = "keykeeperSignUpName";
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** More sign-ups than this on one device in a day, and the oldest goes. */
+const MOST = 20;
 
 type Kept = { email: string; name: string; at: number };
 
@@ -17,19 +19,52 @@ function storage(): Storage | null {
   }
 }
 
-/** Keeps the name typed for this email (or forgets one, for no name). */
+const normal = (email: string) => email.trim().toLowerCase();
+
+/** What's kept, one entry an email, without any older than a day (or from later). */
+function read(kept: Storage, now: number): Kept[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(kept.getItem(KEY) ?? "[]");
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter(
+    (e): e is Kept =>
+      e != null &&
+      typeof e.email === "string" &&
+      typeof e.name === "string" &&
+      typeof e.at === "number" &&
+      now - e.at <= DAY_MS &&
+      now >= e.at,
+  );
+}
+
+function write(kept: Storage, entries: Kept[]): void {
+  if (entries.length === 0) {
+    kept.removeItem(KEY);
+  } else {
+    kept.setItem(KEY, JSON.stringify(entries.slice(-MOST)));
+  }
+}
+
+/** Keeps the name typed for this email (or forgets this email's, for no name). */
 export function rememberSignUpName(email: string, name: string | null, now = Date.now()): void {
   const kept = storage();
   if (kept == null) {
     return;
   }
   try {
+    const address = normal(email);
+    const others = read(kept, now).filter((e) => e.email !== address);
     if (name == null || name.trim() === "") {
-      kept.removeItem(KEY);
+      write(kept, others);
       return;
     }
-    const value: Kept = { email: email.trim().toLowerCase(), name: name.trim(), at: now };
-    kept.setItem(KEY, JSON.stringify(value));
+    write(kept, [...others, { email: address, name: name.trim(), at: now }]);
   } catch {
     // A browser that keeps nothing: the rules go without the name.
   }
@@ -42,18 +77,10 @@ export function signUpNameFor(email: string | null | undefined, now = Date.now()
     return null;
   }
   try {
-    const value = JSON.parse(kept.getItem(KEY) ?? "null") as Kept | null;
-    if (
-      value == null ||
-      typeof value.name !== "string" ||
-      value.email !== email.trim().toLowerCase() ||
-      typeof value.at !== "number" ||
-      now - value.at > DAY_MS ||
-      now < value.at
-    ) {
-      return null;
-    }
-    return value.name;
+    const entries = read(kept, now);
+    // Older ones go as soon as anything looks.
+    write(kept, entries);
+    return entries.find((e) => e.email === normal(email))?.name ?? null;
   } catch {
     return null;
   }

@@ -30,13 +30,17 @@ import { DialogService } from "@bitwarden/components";
  * InitService and the extension's popup, each with where Change it goes.
  * One at a time: after each closes, what's due is looked at again, so another
  * account switched to meanwhile gets its own; and Change it goes only while
- * the account it was about is still the unlocked one shown.
+ * the account it was about is still the unlocked one shown. A notice put away
+ * whose putting away couldn't be written isn't said again: it's remembered
+ * here, and the write is tried again each time what's due is looked at.
  */
 @Injectable({ providedIn: "root" })
 export class KeykeeperMasterPasswordLeakedNoticeService implements OnDestroy {
   private subscription: Subscription | null = null;
   /** Nudged after each notice closes, so what's due now is looked at again. */
   private readonly closed$ = new BehaviorSubject<void>(undefined);
+  /** Notices put away whose putting away isn't written yet: the account's password, by revision. */
+  private readonly putAway = new Map<UserId, string | null>();
 
   constructor(
     private accountService: AccountService,
@@ -46,8 +50,11 @@ export class KeykeeperMasterPasswordLeakedNoticeService implements OnDestroy {
     private logService: LogService,
   ) {}
 
-  /** Watches for the notice; `changeIt` opens the page that changes the master password. */
-  start(changeIt: () => Promise<unknown>) {
+  /**
+   * Watches for the notice; `changeIt` opens the page that changes the master
+   * password, for the account given, and only while `stillShown` says it is.
+   */
+  start(changeIt: (userId: UserId) => Promise<unknown>) {
     if (this.subscription != null) {
       return;
     }
@@ -71,30 +78,52 @@ export class KeykeeperMasterPasswordLeakedNoticeService implements OnDestroy {
       switchMap(([account, status]) =>
         account == null || status !== AuthenticationStatus.Unlocked
           ? of(null)
-          : this.recheck
-              .leakedRevision$(account.id)
-              .pipe(
-                map((revision) =>
-                  revision === undefined ? null : { userId: account.id, revision },
-                ),
-              ),
+          : this.recheck.leakedRevision$(account.id).pipe(
+              map((revision) => {
+                if (revision === undefined) {
+                  return null;
+                }
+                if (this.putAway.has(account.id) && this.putAway.get(account.id) === revision) {
+                  // Put away already: only its write is still owed.
+                  void this.putItAway(account.id, revision);
+                  return null;
+                }
+                return { userId: account.id, revision };
+              }),
+            ),
       ),
       filter((due): due is { userId: UserId; revision: string | null } => due != null),
     );
   }
 
-  /** Whether `userId` is still the account shown, unlocked. */
-  private async stillShown(userId: UserId): Promise<boolean> {
+  /**
+   * Whether `userId` is still the account shown, unlocked: asked by Change it
+   * after its last wait, right before it goes anywhere.
+   */
+  async stillShown(userId: UserId): Promise<boolean> {
     const [account, status] = await firstValueFrom(
       combineLatest([this.accountService.activeAccount$, this.authService.activeAccountStatus$]),
     );
     return account?.id === userId && status === AuthenticationStatus.Unlocked;
   }
 
+  /** Writes that this password's notice is put away; remembered here until it's written. */
+  private async putItAway(userId: UserId, revision: string | null): Promise<void> {
+    this.putAway.set(userId, revision);
+    try {
+      await this.recheck.clearLeaked(userId, revision);
+      if (this.putAway.has(userId) && this.putAway.get(userId) === revision) {
+        this.putAway.delete(userId);
+      }
+    } catch (e) {
+      this.logService.error("Keykeeper: couldn't put the leaked password notice away", e);
+    }
+  }
+
   private async show(
     userId: UserId,
     revision: string | null,
-    changeIt: () => Promise<unknown>,
+    changeIt: (userId: UserId) => Promise<unknown>,
   ): Promise<void> {
     try {
       const change = await this.dialogService.openSimpleDialog({
@@ -104,10 +133,11 @@ export class KeykeeperMasterPasswordLeakedNoticeService implements OnDestroy {
         acceptButtonText: { key: "keykeeperMasterPasswordChangeIt" },
         cancelButtonText: { key: "close" },
       });
-      // Said once: Close and Change it both put it away, for this password only.
-      await this.recheck.clearLeaked(userId, revision);
+      // Said once: Close and Change it both put it away, for this password
+      // only, and Change it goes whether or not that could be written.
+      await this.putItAway(userId, revision);
       if (change && (await this.stillShown(userId))) {
-        await changeIt();
+        await changeIt(userId);
       }
     } catch (e) {
       this.logService.error("Keykeeper: couldn't say the master password is leaked", e);

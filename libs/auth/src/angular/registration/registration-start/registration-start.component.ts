@@ -1,7 +1,15 @@
 // FIXME: Update this file to be type safe and remove this and next line
 // @ts-strict-ignore
 import { CommonModule } from "@angular/common";
-import { Component, EventEmitter, inject, OnDestroy, OnInit, Output } from "@angular/core";
+import {
+  Component,
+  EventEmitter,
+  inject,
+  OnDestroy,
+  OnInit,
+  Output,
+  viewChild,
+} from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, Router } from "@angular/router";
 import { Subject, takeUntil } from "rxjs";
@@ -11,9 +19,12 @@ import {
   KeykeeperNewAccountsClosedComponent,
   KeykeeperNewAccountsReason,
 } from "@bitwarden/angular/auth/keykeeper/new-accounts-closed.component";
+// Keykeeper: an invite or referral code at sign-up.
+import { KeykeeperSignupCodeComponent } from "@bitwarden/angular/auth/keykeeper/signup-code.component";
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { RegistrationCheckEmailIcon } from "@bitwarden/assets/svg";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
+import { rememberSignupCode } from "@bitwarden/common/auth/keykeeper/signup-code";
 import { RegisterSendVerificationEmailRequest } from "@bitwarden/common/auth/models/request/registration/register-send-verification-email.request";
 import { RegisterStartOpenOrgInviteRequest } from "@bitwarden/common/auth/models/request/registration/register-start-open-org-invite.request";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
@@ -69,6 +80,7 @@ const DEFAULT_MARKETING_EMAILS_PREF_BY_REGION: Record<Region, boolean> = {
     SvgModule,
     RegistrationEnvSelectorComponent,
     KeykeeperNewAccountsClosedComponent,
+    KeykeeperSignupCodeComponent,
   ],
 })
 export class RegistrationStartComponent implements OnInit, OnDestroy {
@@ -117,6 +129,13 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
   protected keykeeperRefusal: KeykeeperNewAccountsReason | null = null;
 
   private keykeeperServerSettings = inject(DefaultServerSettingsService);
+
+  /**
+   * Keykeeper: the optional invite or referral code (DESIGN.md, "Perks,
+   * referral codes and the price lock"), kept for the last step unless the
+   * server refused it.
+   */
+  private readonly keykeeperSignupCode = viewChild(KeykeeperSignupCodeComponent);
 
   private destroy$ = new Subject<void>();
 
@@ -213,6 +232,14 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
       return;
     }
 
+    // Keykeeper: the code is checked now if it wasn't yet. One refused only
+    // now holds the form once, so the person sees why; pressing Continue again
+    // makes the account without it.
+    const keykeeperCode = await this.keykeeperSignupCode()?.codeToCarry();
+    if (keykeeperCode?.stop) {
+      return;
+    }
+
     // The app expects null for name and not empty string.
     const sanitizedName = this.name.value === "" ? null : this.name.value;
 
@@ -239,6 +266,10 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
       this.keykeeperRefusal = refusal;
       return;
     }
+
+    // Keykeeper: the code waits in this browser for the last step, which the
+    // email's link may open in another tab; no code forgets one kept before.
+    rememberSignupCode(this.email.value, keykeeperCode?.code ?? null);
 
     if (typeof result === "string") {
       // we received a token, so the env doesn't support email verification

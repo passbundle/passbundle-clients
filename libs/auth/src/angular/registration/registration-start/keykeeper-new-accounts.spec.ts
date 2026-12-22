@@ -4,8 +4,10 @@ import { ActivatedRoute, Router } from "@angular/router";
 import { mock } from "jest-mock-extended";
 import { BehaviorSubject, of, ReplaySubject } from "rxjs";
 
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
+import { ClientType } from "@bitwarden/common/enums";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import {
   EnvironmentService,
@@ -87,7 +89,12 @@ describe("RegistrationStartComponent, on a server that may not take new accounts
           provide: EnvironmentService,
           useValue: { globalEnvironment$: of({ getRegion: () => Region.SelfHosted }) },
         },
-        { provide: PlatformUtilsService, useValue: { isSelfHost: () => true } },
+        {
+          provide: PlatformUtilsService,
+          useValue: { isSelfHost: () => true, getClientType: () => ClientType.Web },
+        },
+        // The sign-up code field (keykeeper-signup-code.spec.ts), folded and unused here.
+        { provide: ApiService, useValue: mock<ApiService>() },
         {
           provide: LoginEmailService,
           useValue: { loginEmail$: new BehaviorSubject<string | null>(null) },

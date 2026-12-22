@@ -41,6 +41,9 @@
       <input id="register-start_form_input_name" bitInput type="text" formControlName="name" />
     </bit-form-field>
 
+    <!-- Keykeeper: an optional invite or referral code, folded until asked for. -->
+    <auth-keykeeper-signup-code></auth-keykeeper-signup-code>
+
     <!-- Keykeeper: no "Receive updates" checkbox. The server takes no list of who wants
          emails and sends none, so the box would promise something nothing does. The request
          still carries receiveMarketingEmails (false) because the API has the field. -->

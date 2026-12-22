@@ -92,6 +92,7 @@ import {
   rememberedMsp,
   rememberMsp,
 } from "./msp-choice";
+import { clientPerkLine } from "./msp-client-perk";
 import { KeykeeperMspJoiningComponent } from "./msp-joining.component";
 import { KeykeeperMspLinkCodesComponent } from "./msp-link-codes.component";
 import { getMspMemberHealth, MspMemberHealthClient, ownHealthLine } from "./msp-member-health";
@@ -307,6 +308,12 @@ const CLIENT_FEATURES = {
                   <tr bitRow [attr.data-testid]="'msp-client-' + client.name">
                     <td bitCell>
                       {{ client.name }}
+                      <!-- Keykeeper: its perk, if it has one (DESIGN.md, "Perks, referral codes and the price lock"). -->
+                      @if (clientPerkLine(client); as perk) {
+                        <div class="tw-text-xs tw-text-muted" data-testid="msp-client-perk">
+                          {{ perk }}
+                        </div>
+                      }
                       @if (client.provisioning; as p) {
                         <div class="tw-text-xs tw-text-muted" data-testid="msp-client-provisioning">
                           Microsoft Entra ID:
@@ -1704,6 +1711,10 @@ export class KeykeeperMspComponent implements OnInit {
   protected readonly removedByClientLine = removedByClientLine;
   protected readonly replaceTokenPrompt = (removedSinceToken: number | undefined) =>
     replaceTokenPrompt(removedSinceToken);
+
+  // Keykeeper: a client's perk, on its row (DESIGN.md, "Perks, referral codes and the price lock").
+  private readonly perkI18n = inject(I18nService);
+  protected readonly clientPerkLine = (client: MspClient) => clientPerkLine(client, this.perkI18n);
 
   /**
    * A client an MSP admin holds the key of that this browser can't check is

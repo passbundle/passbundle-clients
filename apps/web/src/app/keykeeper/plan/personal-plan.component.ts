@@ -12,6 +12,7 @@ import { HeaderModule } from "../../layouts/header/header.module";
 import { SharedModule } from "../../shared";
 
 import { KeykeeperPlanViewComponent } from "./plan-view.component";
+import { KeykeeperReferralCodeComponent } from "./referral-code.component";
 
 /**
  * Keykeeper: a person's Plan page, in Settings where upstream's Subscription
@@ -21,7 +22,7 @@ import { KeykeeperPlanViewComponent } from "./plan-view.component";
 @Component({
   selector: "app-keykeeper-personal-plan",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SharedModule, HeaderModule, KeykeeperPlanViewComponent],
+  imports: [SharedModule, HeaderModule, KeykeeperPlanViewComponent, KeykeeperReferralCodeComponent],
   template: `
     <app-header></app-header>
     <bit-container>
@@ -32,6 +33,8 @@ import { KeykeeperPlanViewComponent } from "./plan-view.component";
             [whose]="{ kind: 'person' }"
             [premiumThroughOrganization]="p.throughOrganization"
           />
+          <!-- Keykeeper: their referral code, where they have one (DESIGN.md, "Referral codes"). -->
+          <app-keykeeper-referral-code [plan]="plan" [whose]="{ kind: 'person' }" />
         }
       }
     </bit-container>

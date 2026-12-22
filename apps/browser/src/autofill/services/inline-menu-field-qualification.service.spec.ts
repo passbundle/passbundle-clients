@@ -1666,4 +1666,70 @@ describe("InlineMenuFieldQualificationService", () => {
       );
     });
   });
+
+  // Keykeeper: a one-time code box masked like a password is a code box for
+  // the menu, never a password field (keykeeper/code-field-fill.ts).
+  describe("Keykeeper: a code box masked like a password", () => {
+    const field = (opid: string, elementNumber: number, custom: Partial<AutofillField> = {}) =>
+      createAutofillFieldMock({
+        opid,
+        elementNumber,
+        htmlID: opid,
+        htmlName: opid,
+        htmlClass: "",
+        title: "",
+        "label-left": "",
+        "label-right": "",
+        "label-top": "",
+        "label-tag": "",
+        "label-aria": "",
+        placeholder: "",
+        autoCompleteType: "",
+        maxLength: 999,
+        form: "f",
+        ...custom,
+      });
+    const username = () => field("username", 0, { "label-tag": "Username" });
+    const password = () => field("password", 1, { type: "password", "label-tag": "Password" });
+    const bare = () =>
+      field("f1", 2, { type: "password", "label-tag": "Enter the 6-digit code we sent you" });
+    const verification = () =>
+      field("verification", 2, { type: "password", "label-tag": "Verification", maxLength: 6 });
+    const page = (fields: AutofillField[]) => {
+      pageDetails.forms = { f: createAutofillFormMock({ opid: "f" }) };
+      pageDetails.fields = fields;
+      return pageDetails;
+    };
+
+    it("is a one-time code field, never a password field", () => {
+      for (const code of [bare(), verification()]) {
+        expect(inlineMenuFieldQualificationService.isTotpField(code)).toBe(true);
+        expect(inlineMenuFieldQualificationService.isCurrentPasswordField(code)).toBe(false);
+      }
+      expect(inlineMenuFieldQualificationService.isTotpField(password())).toBe(false);
+      const pin = field("pin", 2, { type: "password", "label-tag": "PIN", maxLength: 4 });
+      expect(inlineMenuFieldQualificationService.isTotpField(pin)).toBe(false);
+    });
+
+    it("gets the logins' codes in its menu, alone or beside a password", () => {
+      inlineMenuFieldQualificationService["premiumEnabled"] = true;
+      expect(
+        inlineMenuFieldQualificationService.isFieldForLoginForm(bare(), page([username(), bare()])),
+      ).toBe(true);
+      // Short and masked, it looks like a PIN beside the password too.
+      expect(
+        inlineMenuFieldQualificationService.isFieldForLoginForm(
+          verification(),
+          page([username(), password(), verification()]),
+        ),
+      ).toBe(true);
+    });
+
+    it("gets no logins' menu where codes don't show", () => {
+      inlineMenuFieldQualificationService["premiumEnabled"] = false;
+      expect(
+        inlineMenuFieldQualificationService.isFieldForLoginForm(bare(), page([username(), bare()])),
+      ).toBe(false);
+    });
+  });
 });

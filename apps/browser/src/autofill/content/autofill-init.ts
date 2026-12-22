@@ -1,5 +1,6 @@
 import { EVENTS } from "@bitwarden/common/autofill/constants";
 
+import { withFieldsInUse } from "../keykeeper/code-field-fill";
 import AutofillPageDetails from "../models/autofill-page-details";
 import { AutofillInlineMenuContentService } from "../overlay/inline-menu/abstractions/autofill-inline-menu-content.service";
 import { OverlayNotificationsContentService } from "../overlay/notifications/abstractions/overlay-notifications-content.service";
@@ -148,8 +149,13 @@ class AutofillInit implements AutofillInitInterface {
   ): Promise<AutofillPageDetails | void> {
     // Explicit request must not depend on passive shadow DOM discovery.
     this.collectAutofillContentService.prepareForExplicitCollection();
-    const pageDetails: AutofillPageDetails =
-      await this.collectAutofillContentService.getPageDetails();
+    // Keykeeper: with the field the cursor is in and the one last
+    // right-clicked, for a fill started from a one-time code box
+    // (keykeeper/code-field-fill.ts).
+    const pageDetails: AutofillPageDetails = withFieldsInUse(
+      await this.collectAutofillContentService.getPageDetails(),
+      this.lastContextMenuClickedElement,
+    );
     if (sendDetailsInResponse) {
       return pageDetails;
     }

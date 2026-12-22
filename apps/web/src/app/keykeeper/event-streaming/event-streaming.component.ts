@@ -53,7 +53,9 @@ type Made = { name: string; secret: string };
           Send this organization's events to your SIEM or MDR service (Huntress, Blumira, Microsoft
           Sentinel, and others) as they happen.
         }
-        Events name people by email and items by id, never what's in the vault.
+        Events name people by email and items by id, never what's in the vault. They include every
+        sign-in to a member's account, with its IP address, from their own phone or home computer
+        too.
       </p>
 
       @if (refused()) {

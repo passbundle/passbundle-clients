@@ -263,11 +263,30 @@ export function mayChangePassword(
   item: PasswordChangeItem | null | undefined,
   organizationAllows: (organizationId: string) => boolean = () => false,
 ): boolean {
+  return mayChangeListedPassword(item, item, organizationAllows);
+}
+
+/** What the person's own vault says they may do with an item. */
+export type OwnItemPermissions = { edit?: boolean; viewPassword?: boolean };
+
+/**
+ * `mayChangePassword` for an item a list loaded, with the person's
+ * permissions from their own vault's copy of it (`own`, from their sync). An
+ * organization's items as its admin console loads them don't say whether the
+ * person may edit them, so every one reads as "can't". An item that isn't in
+ * the person's own vault can't be changed: the extension doesn't have it.
+ */
+export function mayChangeListedPassword(
+  item: PasswordChangeItem | null | undefined,
+  own: OwnItemPermissions | null | undefined,
+  organizationAllows: (organizationId: string) => boolean = () => false,
+): boolean {
   if (
     item == null ||
     item.type !== CipherType.Login ||
     item.isDeleted === true ||
-    item.edit !== true ||
+    own?.edit !== true ||
+    own.viewPassword !== true ||
     item.viewPassword !== true ||
     typeof item.login?.password !== "string" ||
     item.login.password === "" ||

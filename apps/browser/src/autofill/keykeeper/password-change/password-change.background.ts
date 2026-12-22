@@ -19,6 +19,12 @@
 //
 // Every step reads the tab again first. The content script
 // (password-change-content.ts) only answers this, at the address it checked.
+//
+// The web vault can hand it a login with the list it's on (the offboarding
+// list, Health's reports): that starts nothing. It keeps the list and opens
+// the extension's own list page, where the person starts each change with a
+// click, and after each one the note on the site's page points to the toolbar
+// button for the next (DESIGN.md, "From the web vault, a list at a time").
 
 import { firstValueFrom } from "rxjs";
 
@@ -30,6 +36,10 @@ import {
   UriMatchStrategy,
   UriMatchStrategySetting,
 } from "@bitwarden/common/models/domain/domain-service";
+import {
+  KEYKEEPER_PASSWORD_CHANGE_MEMORY,
+  UserKeyDefinition,
+} from "@bitwarden/common/platform/state";
 import { changePasswordUrlFor } from "@bitwarden/common/tools/keykeeper/change-password-urls";
 import {
   PasswordChangeRecipe,
@@ -52,6 +62,14 @@ import {
   withChangeState,
   withNewPassword,
 } from "@bitwarden/common/vault/keykeeper/password-change";
+import {
+  HandOffAnswer,
+  HandOffList,
+  HandOffRefusal,
+  readHandOffRequest,
+  readResultsRequest,
+  WalkResult,
+} from "@bitwarden/common/vault/keykeeper/password-change-hand-off";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 
 import { fromExtensionPage } from "../../../keykeeper/extension-sender";
@@ -67,6 +85,7 @@ import {
   PAGE_WATCH,
   PageReading,
   StartAnswer,
+  WalkState,
 } from "./password-change-messages";
 
 export { PASSWORD_CHANGE_START, PASSWORD_CHANGE_STATUS } from "./password-change-messages";
@@ -182,6 +201,8 @@ type Run = {
   shownNote: NoteKey | null;
   /** The new password is being saved: a stop now waits for the save to end. */
   saving: boolean;
+  /** Started from the list page, for the login the list offered: its notes point to the next one. */
+  walk: boolean;
   /** A page without the form is read again on a load, a return to the front, or after this. */
   nextReadAt: number;
   stopRequested: StopReason | null;
@@ -196,7 +217,41 @@ export type PasswordChangeStatus = {
   text: string;
   /** How it ended, once it has. */
   result?: PasswordChangeState | "changed" | "stopped";
+  /** The note's line about a list's next login, when there is one. */
+  next?: string;
 };
+
+/** A list the web vault handed over, for the account that was unlocked then. */
+type Walk = {
+  userId: UserId;
+  list: HandOffList;
+  /** The list's logins, in the web vault's order: the account's own, and only those the person may change. */
+  ids: string[];
+  /** The login the person picked in the web vault, offered first whatever happened to it before. */
+  picked: string | null;
+  /** Where the list goes on from: after the last login started or skipped. */
+  from: number;
+};
+
+/** The list and its results, as they're kept across the background's restarts: ids and states only. */
+export type KeptLists = {
+  walk: Walk | null;
+  results: Record<string, WalkResult>;
+};
+
+/**
+ * The browser stops an idle background after half a minute and starts it
+ * again when it's needed, so the list is kept in the browser's memory, never
+ * on disk, and cleared when the account locks or signs out.
+ */
+export const PASSWORD_CHANGE_LISTS = new UserKeyDefinition<KeptLists>(
+  KEYKEEPER_PASSWORD_CHANGE_MEMORY,
+  "lists",
+  {
+    deserializer: (kept) => kept,
+    clearOn: ["lock", "logout"],
+  },
+);
 
 export type PasswordChangeDependencies = {
   cipherService: Pick<CipherService, "getAllDecrypted" | "updateWithServer">;
@@ -231,6 +286,20 @@ export type PasswordChangeDependencies = {
   collectEvent?: (type: number, cipherId: string, organizationId: string) => Promise<void>;
   recipeFor?: (host: string) => PasswordChangeRecipe | null;
   changePageFor?: (host: string) => string | null;
+  /**
+   * The origin of the account's web vault, as the extension's settings have
+   * it: a hand-off is taken only from a page there. Without it, none is.
+   */
+  webVaultOrigin?: (userId: UserId) => Promise<string | null>;
+  /** Where the list and its results are kept across the background's restarts (`PASSWORD_CHANGE_LISTS`). */
+  lists?: {
+    load: (userId: UserId) => Promise<KeptLists | null>;
+    save: (userId: UserId, lists: KeptLists | null) => Promise<void>;
+  };
+  /** Opens the extension's list page in a window of its own, beside the given window. */
+  openWalkPage?: (windowId: number | undefined) => Promise<void>;
+  /** Points the toolbar button at the list page, or back at the items. */
+  showWalkInToolbar?: (show: boolean) => Promise<void>;
   logError: (error: unknown) => void;
   now?: () => number;
 };
@@ -258,12 +327,41 @@ const isMismatch = (answer: unknown): answer is Mismatch =>
 /** Reads a start request, or null when it isn't one. */
 export function readStartRequest(
   message: unknown,
-): { cipherId: string; repromptPassed: boolean } | null {
-  const m = message as { cipherId?: unknown; repromptPassed?: unknown } | null;
+): { cipherId: string; repromptPassed: boolean; walk: boolean } | null {
+  const m = message as { cipherId?: unknown; repromptPassed?: unknown; walk?: unknown } | null;
   if (m == null || typeof m.cipherId !== "string" || m.cipherId === "") {
     return null;
   }
-  return { cipherId: m.cipherId, repromptPassed: m.repromptPassed === true };
+  return { cipherId: m.cipherId, repromptPassed: m.repromptPassed === true, walk: m.walk === true };
+}
+
+/** The address of a web page that sent a message: its tab's top frame, never an extension page. */
+function webPageOf(sender: chrome.runtime.MessageSender | undefined): string | null {
+  if (
+    sender == null ||
+    sender.id !== chrome.runtime.id ||
+    sender.tab?.id == null ||
+    sender.frameId !== 0 ||
+    typeof sender.url !== "string" ||
+    sender.url.startsWith(chrome.runtime.getURL(""))
+  ) {
+    return null;
+  }
+  return sender.url;
+}
+
+/** How a change's last word reads on a list. */
+function walkResultOf(note: NoteKey, result: PasswordChangeStatus["result"]): WalkResult {
+  switch (result) {
+    case "changed":
+    case "refused":
+    case "stopped":
+      return result;
+    case "unsure":
+    case "pending":
+      return "unsure";
+  }
+  return note.startsWith("handover") ? "handover" : "running";
 }
 
 export class KeykeeperPasswordChange {
@@ -272,18 +370,41 @@ export class KeykeeperPasswordChange {
   private busy = false;
   private again = false;
   private ticker: ReturnType<typeof setInterval> | null = null;
+  /** The list the web vault handed over last, if the person hasn't said they're done with it. */
+  private walk: Walk | null = null;
+  /** How each login's change went in this browser, by id, for the account in `listsUser`. */
+  private readonly results = new Map<string, WalkResult>();
+  /** The account the list and the results are for. Locking or switching accounts forgets both. */
+  private listsUser: UserId | null = null;
+  /** The list kept from before the background restarted has been read. */
+  private ready: Promise<void> = Promise.resolve();
+  /** The lists' saves, one after another, so the last one is what's kept. */
+  private keeping: Promise<void> = Promise.resolve();
+  /**
+   * Goes up at each lock, sign-out, and switch of accounts. Work that waited
+   * on something meanwhile checks it before it keeps or opens anything.
+   */
+  private epoch = 0;
+  /** The active account as last seen, to tell a switch from the first look. */
+  private seenAccount: UserId | null | undefined;
   private readonly now: () => number;
   private readonly organizationsAllowing: (
     userId: UserId,
   ) => Promise<(organizationId: string) => boolean>;
   private readonly recipeFor: (host: string) => PasswordChangeRecipe | null;
   private readonly changePageFor: (host: string) => string | null;
+  private readonly webVaultOrigin: (userId: UserId) => Promise<string | null>;
+  private readonly openWalkPage: (windowId: number | undefined) => Promise<void>;
+  private readonly showWalkInToolbar: (show: boolean) => Promise<void>;
 
   constructor(private readonly deps: PasswordChangeDependencies) {
     this.now = deps.now ?? (() => Date.now());
     this.organizationsAllowing = deps.organizationsAllowing ?? (async () => allowedIn([]));
     this.recipeFor = deps.recipeFor ?? ((host) => recipeForHost(host));
     this.changePageFor = deps.changePageFor ?? ((host) => changePasswordUrlFor(host));
+    this.webVaultOrigin = deps.webVaultOrigin ?? (async () => null);
+    this.openWalkPage = deps.openWalkPage ?? (async () => {});
+    this.showWalkInToolbar = deps.showWalkInToolbar ?? (async () => {});
   }
 
   init() {
@@ -325,17 +446,69 @@ export class KeykeeperPasswordChange {
         },
       );
     }
-    // Locking, signing out, or switching accounts stops it.
+    // Locking, signing out, or switching accounts stops it, and forgets the list and its results.
     this.deps.authService.activeAccountStatus$.subscribe((status) => {
       if (this.run != null && status !== AuthenticationStatus.Unlocked) {
         void this.stop(this.run, "locked");
+      }
+      if (status !== AuthenticationStatus.Unlocked) {
+        this.forgetLists();
       }
     });
     this.deps.accountService.activeAccount$.subscribe((account) => {
       if (this.run != null && account?.id !== this.run.userId) {
         void this.stop(this.run, "locked");
       }
+      const switched = this.seenAccount !== undefined && this.seenAccount !== (account?.id ?? null);
+      this.seenAccount = account?.id ?? null;
+      if (switched) {
+        this.forgetLists();
+      }
     });
+    this.ready = this.restoreLists();
+  }
+
+  /**
+   * A background that just started goes on with the list it kept, if the same
+   * account is still unlocked, and points the toolbar button accordingly.
+   */
+  private async restoreLists() {
+    const epoch = this.epoch;
+    try {
+      const userId = await this.activeUnlockedUser();
+      const kept = userId == null ? null : await this.deps.lists?.load(userId);
+      if (kept != null && epoch === this.epoch) {
+        this.listsUser = userId;
+        this.walk = kept.walk == null ? null : { ...kept.walk };
+        for (const [id, result] of Object.entries(kept.results)) {
+          // Nobody watches the tab of a change that was under way then: its item asks.
+          const over = result === "running" || result === "handover" ? "unsure" : result;
+          this.results.set(id, over);
+        }
+      }
+    } catch (error) {
+      this.deps.logError(error);
+    }
+    await this.toolbar();
+  }
+
+  /** Keeps the list and its results as they are now, for a background that restarts. */
+  private keepLists() {
+    const userId = this.listsUser;
+    if (userId == null) {
+      return;
+    }
+    const lists: KeptLists = {
+      walk: this.walk == null ? null : { ...this.walk },
+      results: Object.fromEntries(this.results),
+    };
+    this.save(userId, lists);
+  }
+
+  private save(userId: UserId, lists: KeptLists | null) {
+    this.keeping = this.keeping
+      .then(() => this.deps.lists?.save(userId, lists))
+      .catch((error) => this.deps.logError(error));
   }
 
   /** What the change for an item last said, while it runs and after. For the item's card and tests. */
@@ -361,6 +534,21 @@ export class KeykeeperPasswordChange {
     if (request == null || !fromExtensionPage(sender)) {
       return { started: false, reason: "notAllowed" };
     }
+    await this.ready;
+    const epoch = this.epoch;
+    if (request.walk) {
+      // The list page starts only the login its list offers, for its account.
+      const walking = await this.activeUnlockedUser();
+      if (this.walk?.userId !== walking || this.offered() !== request.cipherId) {
+        return { started: false, reason: "notAllowed" };
+      }
+      // Going on from a hand-over, which the list page says: that change ends as "can't tell", and
+      // its item asks, wherever it was started from.
+      const handedOver = this.run;
+      if (handedOver?.phase === "handover") {
+        await this.finish(handedOver, "unsure");
+      }
+    }
     if (this.run != null) {
       return { started: false, reason: "running" };
     }
@@ -379,12 +567,19 @@ export class KeykeeperPasswordChange {
     if (start == null) {
       return { started: false, reason: "noWebsite" };
     }
+    if (this.epoch !== epoch) {
+      return { started: false, reason: "locked" };
+    }
     if (this.run != null) {
       return { started: false, reason: "running" };
     }
     const tab = await BrowserApi.createNewTab(start.url, true);
     if (tab?.id == null) {
       return { started: false, reason: "notAllowed" };
+    }
+    if (this.epoch !== epoch) {
+      // Locked while the tab opened: it stays as any other tab, and nothing works in it.
+      return { started: false, reason: "locked" };
     }
     const now = this.now();
     this.run = {
@@ -405,12 +600,258 @@ export class KeykeeperPasswordChange {
       navigatedSinceFill: false,
       shownNote: null,
       saving: false,
+      walk: request.walk,
       stopRequested: null,
       nextReadAt: 0,
     };
+    this.useLists(userId);
+    if (request.walk) {
+      this.wentOn(cipher.id);
+    }
     this.setStatus(this.run, "finding", true);
     this.ticker ??= setInterval(() => this.trigger(), TICK_MS);
     return { started: true };
+  }
+
+  /**
+   * The web vault hands over a login with the list it's on. Taken only from
+   * the top frame of a page at the account's own web vault, while it's
+   * unlocked, for one of that account's logins the person may change. It
+   * starts nothing: it keeps the list and opens the extension's own list
+   * page, where the person starts the change with a click. Any other page
+   * gets no answer (null), decided before anything else is looked at.
+   */
+  async handOff(
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+  ): Promise<HandOffAnswer | null> {
+    const refuse = (reason: HandOffRefusal): HandOffAnswer => ({ handedOver: false, reason });
+    const epoch = this.epoch;
+    if (!(await this.fromWebVault(sender))) {
+      return null;
+    }
+    await this.ready;
+    const request = readHandOffRequest(message);
+    if (request == null) {
+      return refuse("notAllowed");
+    }
+    const userId = await this.activeUnlockedUser();
+    if (userId == null) {
+      return refuse("locked");
+    }
+    if (this.run != null && this.run.phase !== "handover") {
+      return refuse("running");
+    }
+    const ciphers = await this.deps.cipherService.getAllDecrypted(userId);
+    const byId = new Map(ciphers.map((c) => [c.id, c]));
+    if (!byId.has(request.cipherId)) {
+      return refuse("otherAccount");
+    }
+    const allows = await this.organizationsAllowing(userId);
+    const may = (id: string) => mayChangePassword(byId.get(id), allows);
+    if (!may(request.cipherId)) {
+      return refuse("notAllowed");
+    }
+    const ids = request.ids.filter(may);
+    if (this.epoch !== epoch) {
+      // Locked, or another account, since the page asked.
+      return refuse("locked");
+    }
+    this.useLists(userId);
+    this.walk = {
+      userId,
+      list: request.list,
+      ids: ids.includes(request.cipherId) ? ids : [request.cipherId],
+      picked: request.cipherId,
+      from: 0,
+    };
+    this.keepLists();
+    try {
+      await this.openWalkPage(sender.tab?.windowId);
+    } catch (error) {
+      this.deps.logError(error);
+    }
+    await this.toolbar();
+    return { handedOver: true };
+  }
+
+  /**
+   * The web vault asks how the logins it lists went: for the ids it names,
+   * what this browser knows since it last unlocked. Only for the web vault
+   * of the account that's unlocked; any other page gets no answer.
+   */
+  async resultsFor(
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+  ): Promise<{ results: Record<string, WalkResult> } | null> {
+    const epoch = this.epoch;
+    if (!(await this.fromWebVault(sender))) {
+      return null;
+    }
+    await this.ready;
+    const request = readResultsRequest(message);
+    const userId = await this.activeUnlockedUser();
+    if (request == null || userId == null || this.epoch !== epoch) {
+      return null;
+    }
+    const results: Record<string, WalkResult> = {};
+    if (this.listsUser === userId) {
+      for (const id of request.ids) {
+        const result = this.results.get(id);
+        if (result != null) {
+          results[id] = result;
+        }
+      }
+    }
+    return { results };
+  }
+
+  /** The list, for the extension's list page: its logins and results, the next one, and a change running. */
+  async walkState(sender: chrome.runtime.MessageSender): Promise<WalkState | null> {
+    if (!fromExtensionPage(sender)) {
+      return null;
+    }
+    await this.ready;
+    const walk = this.walk;
+    if (walk == null) {
+      return null;
+    }
+    const run = this.run;
+    return {
+      list: walk.list,
+      rows: walk.ids.map((cipherId) => ({ cipherId, result: this.results.get(cipherId) ?? null })),
+      next: this.offered(),
+      running:
+        run == null
+          ? null
+          : {
+              cipherId: run.cipherId,
+              text: this.last?.cipherId === run.cipherId ? this.last.text : "",
+              handedOver: run.phase === "handover",
+            },
+    };
+  }
+
+  /** The list page skips the login it offers. Answers whether it did. */
+  async skip(message: unknown, sender: chrome.runtime.MessageSender): Promise<boolean> {
+    const cipherId = (message as { cipherId?: unknown } | null)?.cipherId;
+    if (!fromExtensionPage(sender) || typeof cipherId !== "string") {
+      return false;
+    }
+    await this.ready;
+    if (this.walk == null || this.offered() !== cipherId) {
+      return false;
+    }
+    this.results.set(cipherId, "skipped");
+    this.wentOn(cipherId);
+    return true;
+  }
+
+  /** The list page is done with the list: it's forgotten, and the toolbar button opens the items. */
+  async endWalk(sender: chrome.runtime.MessageSender): Promise<boolean> {
+    if (!fromExtensionPage(sender)) {
+      return false;
+    }
+    await this.ready;
+    this.walk = null;
+    this.keepLists();
+    await this.toolbar();
+    return true;
+  }
+
+  /** The login the list offers now: the one picked in the web vault, then the next one not done yet. */
+  private offered(): string | null {
+    const walk = this.walk;
+    if (walk == null) {
+      return null;
+    }
+    if (walk.picked != null) {
+      return walk.picked;
+    }
+    return walk.ids.slice(walk.from).find((id) => this.notDone(id)) ?? null;
+  }
+
+  /** How many logins the list still offers, the one it offers now among them. */
+  private left(): number {
+    const walk = this.walk;
+    if (walk == null) {
+      return 0;
+    }
+    const rest = walk.ids.slice(walk.from).filter((id) => id !== walk.picked && this.notDone(id));
+    return rest.length + (walk.picked != null ? 1 : 0);
+  }
+
+  /** A login the list still offers: nothing happened to it in this browser, or a change stopped with nothing changed. */
+  private notDone(cipherId: string): boolean {
+    const result = this.results.get(cipherId);
+    return result == null || result === "stopped";
+  }
+
+  /** The list goes on after a login it started or skipped. */
+  private wentOn(cipherId: string) {
+    const walk = this.walk;
+    if (walk == null) {
+      return;
+    }
+    walk.picked = null;
+    walk.from = walk.ids.indexOf(cipherId) + 1;
+    this.keepLists();
+    void this.toolbar();
+  }
+
+  /** The list and the results are this account's from now on; another account's are forgotten. */
+  private useLists(userId: UserId) {
+    if (this.listsUser !== userId) {
+      this.walk = null;
+      this.results.clear();
+      this.listsUser = userId;
+    }
+  }
+
+  /** Locked, signed out, or another account: the list and its results are gone, and nothing under way brings them back. */
+  private forgetLists() {
+    this.epoch++;
+    if (this.listsUser != null) {
+      this.save(this.listsUser, null);
+    }
+    const had = this.walk != null;
+    this.walk = null;
+    this.results.clear();
+    this.listsUser = null;
+    if (had) {
+      void this.toolbar();
+    }
+  }
+
+  /** The toolbar button opens the list page while the list offers a login, and the items otherwise. */
+  private async toolbar() {
+    try {
+      await this.showWalkInToolbar(this.offered() != null);
+    } catch (error) {
+      this.deps.logError(error);
+    }
+  }
+
+  /**
+   * Whether a message came from the top frame of a page at the web vault of
+   * the extension's account, by its origin exactly. The same whether the
+   * account is locked or not, and never without an account.
+   */
+  private async fromWebVault(sender: chrome.runtime.MessageSender): Promise<boolean> {
+    const page = webPageOf(sender);
+    if (page == null) {
+      return false;
+    }
+    try {
+      const account = await firstValueFrom(
+        this.deps.accountService.activeAccount$.pipe(getOptionalUserId),
+      );
+      const vault = account == null ? null : await this.webVaultOrigin(account);
+      return vault != null && originOf(page) === vault;
+    } catch (error) {
+      this.deps.logError(error);
+      return false;
+    }
   }
 
   /**
@@ -962,8 +1403,37 @@ export class KeykeeperPasswordChange {
     result?: PasswordChangeStatus["result"],
   ): string {
     const text = this.deps.t(NOTE_MESSAGES[note], run.site);
+    const outcome = walkResultOf(note, result);
+    if (run.userId === this.listsUser) {
+      this.results.set(run.cipherId, outcome);
+      this.keepLists();
+    }
+    const next = this.nextLine(run, outcome);
     this.last = { cipherId: run.cipherId, tabId: run.tabId, running, note, text, result };
+    if (next != null) {
+      this.last.next = next;
+    }
     return text;
+  }
+
+  /**
+   * The note's line about the list's next login, once a change from the list
+   * ends or hands over: how many are left, and the toolbar button. Never the
+   * next login's name, which isn't this site's to see.
+   */
+  private nextLine(run: Run, outcome: WalkResult): string | undefined {
+    if (!run.walk || outcome === "running" || this.walk?.userId !== run.userId) {
+      return undefined;
+    }
+    const left = this.left();
+    if (left === 0) {
+      return undefined;
+    }
+    return this.deps.t(
+      "keykeeperPasswordChangeNoteNext",
+      String(left),
+      this.deps.t("keykeeperProductName"),
+    );
   }
 
   /** Says what's happening on the page, and remembers it for the item's card. */
@@ -975,6 +1445,7 @@ export class KeykeeperPasswordChange {
     quiet = false,
   ) {
     const text = this.setStatus(run, key, running, result);
+    const next = this.last?.next ?? null;
     if (quiet || run.shownNote === key) {
       return;
     }
@@ -990,7 +1461,12 @@ export class KeykeeperPasswordChange {
       }
       const shown = await this.ask(
         run,
-        { command: PAGE_NOTE, title: this.deps.t("keykeeperPasswordChangeNoteTitle"), text },
+        {
+          command: PAGE_NOTE,
+          title: this.deps.t("keykeeperPasswordChangeNoteTitle"),
+          text,
+          next,
+        },
         true,
       );
       if (shown != null && !isMismatch(shown)) {

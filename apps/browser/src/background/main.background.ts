@@ -397,8 +397,14 @@ import {
   keykeeperSiteRules as siteRuleHooks,
 } from "../autofill/keykeeper/fill-rules";
 import { KeykeeperOpenAndFill } from "../autofill/keykeeper/open-and-fill";
-import { PASSWORD_CHANGE_SCRIPT } from "../autofill/keykeeper/password-change/password-change-messages";
-import { KeykeeperPasswordChange } from "../autofill/keykeeper/password-change/password-change.background";
+import {
+  PASSWORD_CHANGE_SCRIPT,
+  PASSWORD_CHANGE_WALK_PAGE,
+} from "../autofill/keykeeper/password-change/password-change-messages";
+import {
+  KeykeeperPasswordChange,
+  PASSWORD_CHANGE_LISTS,
+} from "../autofill/keykeeper/password-change/password-change.background";
 import { KeykeeperSiteFixes } from "../autofill/keykeeper/site-fixes";
 import { KeykeeperSiteNeverFill } from "../autofill/keykeeper/site-never-fill";
 import { KeykeeperSiteRules } from "../autofill/keykeeper/site-rules";
@@ -432,6 +438,7 @@ import { BrowserActionsService } from "../platform/actions/browser-actions.servi
 import { DefaultBadgeBrowserApi } from "../platform/badge/badge-browser-api";
 import { BadgeService } from "../platform/badge/badge.service";
 import { BrowserApi } from "../platform/browser/browser-api";
+import BrowserPopupUtils from "../platform/browser/browser-popup-utils";
 import { devFlagEnabled, devFlagValue, flagEnabled } from "../platform/flags";
 import { IpcBackgroundService } from "../platform/ipc/ipc-background.service";
 import { IpcContentScriptManagerService } from "../platform/ipc/ipc-content-script-manager.service";
@@ -2094,6 +2101,37 @@ export default class MainBackground {
       // Upstream's client events, sent at once: the organization's log says how it changed.
       collectEvent: (type, cipherId, organizationId) =>
         this.eventCollectionService.collect(type as EventType, cipherId, true, organizationId),
+      // The web vault's hand-offs come only from the account's own web vault
+      // (DESIGN.md, "From the web vault, a list at a time").
+      webVaultOrigin: async (userId) => {
+        const environment = await firstValueFrom(this.environmentService.getEnvironment$(userId));
+        try {
+          return new URL(environment.getWebVaultUrl()).origin;
+        } catch {
+          return null;
+        }
+      },
+      // The list outlives the background, which the browser stops when it's idle.
+      lists: {
+        load: (userId) =>
+          firstValueFrom(this.stateProvider.getUser(userId, PASSWORD_CHANGE_LISTS).state$),
+        save: async (userId, lists) => {
+          await this.stateProvider.getUser(userId, PASSWORD_CHANGE_LISTS).update(() => lists);
+        },
+      },
+      // The list page in a window of its own, beside the web vault's, as the
+      // master password prompt opens; one at a time.
+      openWalkPage: async (windowId) => {
+        await BrowserPopupUtils.openPopout(PASSWORD_CHANGE_WALK_PAGE, {
+          singleActionKey: "keykeeper_passwordChangeWalk",
+          senderWindowId: windowId,
+        });
+      },
+      showWalkInToolbar: async (show) => {
+        await BrowserApi.getBrowserAction().setPopup({
+          popup: show ? PASSWORD_CHANGE_WALK_PAGE : ExtensionPageUrls.Index,
+        });
+      },
       logError: (error) => this.logService.error(error),
     });
     this.keykeeperPasswordChange.init();

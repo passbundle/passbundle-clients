@@ -1664,6 +1664,112 @@
   "keykeeperPasswordChangeLockedAfterSave": {
     "message": "Locked after the new password was saved. Unlock and open the item to say whether it worked."
   },
+  "keykeeperPasswordChangeNoteNext": {
+    "message": "$COUNT$ more on your list. To change the next one, click $PRODUCT$ in the browser's toolbar.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      },
+      "product": {
+        "content": "$2",
+        "example": "PassBundle"
+      }
+    }
+  },
+  "keykeeperChangePasswordsTitle": {
+    "message": "Change passwords"
+  },
+  "keykeeperChangeListOffboarding": {
+    "message": "Logins someone you removed could see, from the web vault."
+  },
+  "keykeeperChangeListWeak": {
+    "message": "Weak passwords, from the web vault's reports."
+  },
+  "keykeeperChangeListReused": {
+    "message": "Reused passwords, from the web vault's reports."
+  },
+  "keykeeperChangeListExposed": {
+    "message": "Exposed passwords, from the web vault's reports."
+  },
+  "keykeeperChangePasswordsNext": {
+    "message": "Next: $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Front desk PC"
+      }
+    }
+  },
+  "keykeeperChangePasswordsGoOn": {
+    "message": "Going on leaves $NAME$ asking \"Did the new password work?\" until you answer it in the item.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Front desk PC"
+      }
+    }
+  },
+  "keykeeperChangePasswordsEnd": {
+    "message": "That's the end of the list."
+  },
+  "keykeeperChangePasswordsList": {
+    "message": "On this list"
+  },
+  "keykeeperChangePasswordsNone": {
+    "message": "There's no list to go through. In the web vault, use Change on the site in the list of logins someone you removed could see, or in the weak, reused, or exposed passwords reports."
+  },
+  "keykeeperChangeResultRunning": {
+    "message": "Changing"
+  },
+  "keykeeperChangeResultHandover": {
+    "message": "Finish on the site"
+  },
+  "keykeeperChangeResultChanged": {
+    "message": "Changed"
+  },
+  "keykeeperChangeResultRefused": {
+    "message": "Not taken"
+  },
+  "keykeeperChangeResultUnsure": {
+    "message": "Did it work?"
+  },
+  "keykeeperChangeResultStopped": {
+    "message": "Nothing changed"
+  },
+  "keykeeperChangeResultSkipped": {
+    "message": "Skipped"
+  },
+  "keykeeperChangeOnSite": {
+    "message": "Change on the site"
+  },
+  "keykeeperChangeOnSiteFor": {
+    "message": "Change the password of $NAME$ on its site",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Front desk PC"
+      }
+    }
+  },
+  "keykeeperChangeOnSiteHandedOver": {
+    "message": "Opened in the browser extension. Press Change password there to start."
+  },
+  "keykeeperChangeOnSiteNoAnswer": {
+    "message": "The browser extension didn't answer. Install it in this browser and sign in to this account, then try again."
+  },
+  "keykeeperChangeOnSiteLocked": {
+    "message": "Unlock the browser extension, then try again."
+  },
+  "keykeeperChangeOnSiteOtherAccount": {
+    "message": "The browser extension here is signed in to another account. Sign in to this one there, then try again."
+  },
+  "keykeeperChangeOnSiteNotAllowed": {
+    "message": "The browser extension can't change this login's password."
+  },
+  "keykeeperChangeOnSiteRunning": {
+    "message": "Another password change is still running in this browser. Finish it or close its tab first."
+  },
   "keykeeperPasswordChangedItemId": {
     "message": "Changed the password of item $ID$ on its website.",
     "placeholders": {

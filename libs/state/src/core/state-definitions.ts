@@ -355,3 +355,12 @@ export const KEYKEEPER_PASSKEYS_DISK = new StateDefinition("keykeeperPasskeys", 
  * account recovery (DESIGN.md, "Enrolling at unlock"), per account.
  */
 export const KEYKEEPER_RECOVERY_MEMORY = new StateDefinition("keykeeperRecovery", "memory");
+/**
+ * The list of logins the web vault handed to the extension for assisted
+ * password change, and how each went, per account (DESIGN.md, "From the web
+ * vault, a list at a time"): item ids and states only.
+ */
+export const KEYKEEPER_PASSWORD_CHANGE_MEMORY = new StateDefinition(
+  "keykeeperPasswordChange",
+  "memory",
+);

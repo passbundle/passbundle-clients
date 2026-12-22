@@ -4,6 +4,7 @@ import { mock, MockProxy } from "jest-mock-extended";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { CipherType } from "@bitwarden/common/vault/enums";
+import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { DialogRef, DialogService, ToastService } from "@bitwarden/components";
 
 import {
@@ -136,6 +137,25 @@ describe("KeykeeperSeenPasswordsDialogComponent", () => {
       queryParams: { itemId: "bank", action: "view" },
     });
     expect(dialogRef.close).not.toHaveBeenCalled();
+  });
+
+  it("gives Change on the site the list's logins in the order it shows them", () => {
+    const item = (id: string, name: string) => Object.assign(new CipherView(), { id, name });
+    const wifi = item("wifi", "Wi-Fi");
+    const bank = item("bank", "Bank");
+    // The decrypted items come in any order; one the list names may be missing.
+    const component = create(
+      data({
+        items: new Map([
+          ["bank", bank],
+          ["wifi", wifi],
+        ]),
+      }),
+    );
+    expect(component.changeRows()).toEqual([wifi, bank]);
+
+    const onlyBank = create(data({ items: new Map([["bank", bank]]) }));
+    expect(onlyBank.changeRows()).toEqual([bank]);
   });
 
   it("shows the list at once, or after a click for someone who saw every item", () => {

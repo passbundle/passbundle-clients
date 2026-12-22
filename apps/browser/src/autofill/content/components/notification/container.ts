@@ -1,5 +1,5 @@
 import { css } from "@emotion/css";
-import { html, nothing } from "lit";
+import { html, nothing, TemplateResult } from "lit";
 
 import { Theme, ThemeTypes } from "@bitwarden/common/platform/enums";
 
@@ -30,6 +30,8 @@ export type NotificationContainerProps = NotificationBarIframeInitData & {
   headerMessage?: string;
   i18n: I18n;
   isLoading?: boolean;
+  /** Keykeeper: the offer to save in the other account, under the prompt's question. */
+  keykeeperNudge?: TemplateResult;
   organizations?: OrgView[];
   personalVaultIsAllowed?: boolean;
   notificationTestId: string;
@@ -46,6 +48,7 @@ export function NotificationContainer({
   headerMessage,
   i18n,
   isLoading,
+  keykeeperNudge,
   organizations,
   personalVaultIsAllowed = true,
   notificationTestId,
@@ -73,6 +76,7 @@ export function NotificationContainer({
             })
           : nothing
       }
+      ${keykeeperNudge ?? nothing}
       ${NotificationFooter({
         handleSaveAction,
         collections,

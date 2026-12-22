@@ -96,6 +96,7 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
       isVaultLocked: typeData.isVaultLocked,
       theme: typeData.theme,
       removeIndividualVault: typeData.removeIndividualVault,
+      keykeeper: typeData.keykeeper,
       importType: typeData.importType,
       launchTimestamp: typeData.launchTimestamp,
       showAnimations: typeData.showAnimations,

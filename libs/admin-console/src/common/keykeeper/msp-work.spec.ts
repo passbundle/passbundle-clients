@@ -11,6 +11,7 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
+import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
@@ -464,5 +465,101 @@ describe("Duplicate template copies", () => {
         new Set(),
       ),
     ).toEqual([]);
+  });
+});
+
+// DESIGN.md, "Work and personal", "When no confirm made it".
+describe("Members' own folders in the background", () => {
+  function ready() {
+    const made = setup();
+    made.requests.list.mockResolvedValue([]);
+    return made;
+  }
+
+  const missing = (organizationId: string, memberId: string) => ({
+    organizationId,
+    memberId,
+    email: `${memberId}@example.test`,
+  });
+
+  it("are made where the person is an owner or admin, named with the organization's key, after confirming", async () => {
+    const { work, requests, organizationService, organizationUserService } = ready();
+    organizationService.organizations$.mockReturnValue(
+      of([
+        { id: "dental", name: "Acme Dental", isOwner: true, isAdmin: true } as Organization,
+        { id: "bakery", name: "Bakery", isOwner: false, isAdmin: false } as Organization,
+      ]),
+    );
+    requests.ownFoldersMissing.mockResolvedValue([
+      missing("dental", "ana"),
+      missing("bakery", "ben"),
+      missing("unknown-org", "cy"),
+    ]);
+    organizationUserService.keykeeperOwnFolderName.mockImplementation((organization) =>
+      of(`2.my-items-for-${organization.id}`),
+    );
+    requests.makeOwnFolder.mockResolvedValue({ id: "folder-1", created: true });
+    const order: string[] = [];
+    requests.organizationsWaiting.mockImplementation(async () => {
+      order.push("confirm");
+      return { pending: [], joining: [] };
+    });
+    requests.makeOwnFolder.mockImplementation(async () => {
+      order.push("folder");
+      return { id: "folder-1", created: true };
+    });
+    const updated = jest.fn();
+    work.updated$.subscribe(updated);
+
+    await expect(work.run()).resolves.toEqual([]);
+
+    expect(requests.makeOwnFolder.mock.calls).toEqual([["dental", "ana", "2.my-items-for-dental"]]);
+    expect(order).toEqual(["confirm", "folder"]);
+    expect(updated).toHaveBeenCalled();
+  });
+
+  it("asks nothing for someone who is nobody's owner or admin", async () => {
+    const { work, requests, organizationService } = ready();
+    organizationService.organizations$.mockReturnValue(
+      of([{ id: "dental", name: "Acme Dental", isOwner: false, isAdmin: false } as Organization]),
+    );
+    await work.run();
+    expect(requests.ownFoldersMissing).not.toHaveBeenCalled();
+  });
+
+  it("stops asking a server without the route", async () => {
+    const { work, requests } = ready();
+    requests.ownFoldersMissing.mockResolvedValue(null);
+    await work.run();
+    await work.run();
+    expect(requests.ownFoldersMissing).toHaveBeenCalledTimes(1);
+    expect(requests.makeOwnFolder).not.toHaveBeenCalled();
+  });
+
+  it("reports a folder it couldn't make once a session, and tries again when asked to", async () => {
+    const { work, requests, organizationUserService } = ready();
+    requests.ownFoldersMissing.mockResolvedValue([missing("dental", "ana")]);
+    organizationUserService.keykeeperOwnFolderName.mockReturnValue(of("2.my-items"));
+    const refused = new Error("The server refused it");
+    requests.makeOwnFolder.mockRejectedValue(refused);
+
+    await expect(work.run()).resolves.toEqual([
+      `ana@example.test's own folder in Acme Dental: ${plainErrorMessage(refused)}`,
+    ]);
+    await expect(work.run()).resolves.toEqual([]);
+    expect(requests.makeOwnFolder).toHaveBeenCalledTimes(1);
+    await work.run(true);
+    expect(requests.makeOwnFolder).toHaveBeenCalledTimes(2);
+  });
+
+  it("says nothing changed when another app made it first", async () => {
+    const { work, requests, organizationUserService } = ready();
+    requests.ownFoldersMissing.mockResolvedValue([missing("dental", "ana")]);
+    organizationUserService.keykeeperOwnFolderName.mockReturnValue(of("2.my-items"));
+    requests.makeOwnFolder.mockResolvedValue({ id: "folder-1", created: false });
+    const updated = jest.fn();
+    work.updated$.subscribe(updated);
+    await work.run();
+    expect(updated).not.toHaveBeenCalled();
   });
 });

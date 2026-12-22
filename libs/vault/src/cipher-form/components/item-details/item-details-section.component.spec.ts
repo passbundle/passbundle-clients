@@ -1040,6 +1040,27 @@ describe("ItemDetailsSectionComponent", () => {
       expect(options.find((o: any) => o.value === "org:org1:c2").icon).toBe("bwi-lock");
     });
 
+    // DESIGN.md, "Work and personal": the person's own folder, first; someone else's never.
+    it("lists the person's own folder first in its organization, and never someone else's", async () => {
+      const mine = createMockCollection("own", "My Items", "org1");
+      mine.keykeeper = FOLDER_PRESETS.edit;
+      const theirs = createMockCollection("bo", "My Items", "org1");
+      theirs.keykeeper = FOLDER_PRESETS.edit;
+      theirs.defaultUserCollectionEmail = "bo@example.test";
+      component.config.collections = [...component.config.collections, theirs, mine];
+      await component.ngOnInit();
+      const options = (component as any).placeOptions;
+      expect(
+        options.filter((o: any) => o.value.startsWith("org:")).map((o: any) => o.value),
+      ).toEqual(["org:org1:own", "org:org1:c1", "org:org1:c2"]);
+      expect(options.find((o: any) => o.value === "org:org1:own").icon).toBe("bwi-user");
+
+      await (component as any).pickPlace("org:org1:own");
+      expect(component.itemDetailsForm.controls.collectionIds.value.map((c: any) => c.id)).toEqual([
+        "own",
+      ]);
+    });
+
     it("never puts the item in a locked shared folder", async () => {
       await component.ngOnInit();
       await (component as any).pickPlace("org:org1:c2");

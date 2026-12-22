@@ -3117,5 +3117,91 @@
   },
   "keykeeperConfirmOrgPasskeyAskAgain": {
     "message": "Confirm it's you to change when this organization's people are asked again before signing in with a passkey."
+  },
+  "keykeeperNudgeWork": {
+    "message": "This looks like a work login. Save it in Work instead?"
+  },
+  "keykeeperNudgePersonal": {
+    "message": "This looks like a personal login. Save it in Personal instead?"
+  },
+  "keykeeperSaveInWork": {
+    "message": "Save in Work"
+  },
+  "keykeeperSaveInPersonal": {
+    "message": "Save in Personal"
+  },
+  "keykeeperNudgeNo": {
+    "message": "No"
+  },
+  "keykeeperSavedInWork": {
+    "message": "Saved in Work"
+  },
+  "keykeeperSavedInPersonal": {
+    "message": "Saved in Personal"
+  },
+  "keykeeperMovedToPersonalItemId": {
+    "message": "Moved item $ID$ to its person's personal account. It's in the organization's trash, where an owner or admin can restore it.",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "Google"
+      }
+    }
+  },
+  "keykeeperMoveToPersonal": {
+    "message": "Move to Personal"
+  },
+  "keykeeperMoveToWork": {
+    "message": "Move to Work"
+  },
+  "keykeeperMoveToPersonalConfirm": {
+    "message": "Move $NAME$ to your personal account? It goes to $ORGANIZATION$'s trash, where its owners and admins can restore it, and $ORGANIZATION$'s event log shows that one of your items moved to your personal account.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Netflix"
+      },
+      "organization": {
+        "content": "$2",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperMoveToWorkConfirm": {
+    "message": "Move $NAME$ to Work? $ORGANIZATION$'s owners and admins will be able to see it. The one in Personal goes to your trash.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "QuickBooks"
+      },
+      "organization": {
+        "content": "$2",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperMove": {
+    "message": "Move"
+  },
+  "keykeeperMoveNotAllowed": {
+    "message": "Your organization doesn't let you see this login's password and share it, so it stays in Work."
+  },
+  "keykeeperMoveHasAttachments": {
+    "message": "This login has attachments, which can't move with it, so it stays in this account."
+  },
+  "keykeeperMoveChanged": {
+    "message": "This login changed since it opened. Open it again, then try again."
+  },
+  "keykeeperMoveUnclear": {
+    "message": "PassBundle couldn't tell whether the login moved, so both copies are kept. Check both accounts, and delete the one you don't want."
+  },
+  "keykeeperMoveNotAllOpens": {
+    "message": "Part of this login can't be opened here, so it can't move without losing it. Update PassBundle and try again."
+  },
+  "keykeeperMovedToPersonal": {
+    "message": "Moved to Personal."
+  },
+  "keykeeperMovedToWork": {
+    "message": "Moved to Work."
   }
 }

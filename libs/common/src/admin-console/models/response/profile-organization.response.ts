@@ -4,6 +4,7 @@ import { KeykeeperPlan, keykeeperPlanFrom } from "../../../billing/keykeeper/key
 import { BaseResponse } from "../../../models/response/base.response";
 import { OrganizationUserStatusType, OrganizationUserType, ProviderType } from "../../enums";
 import { BrowserAutofillMode, browserAutofillMode } from "../../keykeeper/browser-autofill";
+import { orgSiteList } from "../../keykeeper/org-sites";
 import { orgPasskeyAskAgainFrom, PasskeyAskAgain } from "../../keykeeper/passkey-ask-again";
 import { PermissionsApi } from "../api/permissions.api";
 
@@ -76,6 +77,12 @@ export class ProfileOrganizationResponse extends BaseResponse {
   keykeeperPasskeyAskAgain: PasskeyAskAgain;
   /** Keykeeper: whether this membership came from an MSP. */
   keykeeperFromMsp: boolean;
+  /** Keykeeper: the organization's email domains (its install command's and verified single sign-on's). */
+  keykeeperEmailDomains: string[];
+  /** Keykeeper: the sites its owners and admins listed as work sites. */
+  keykeeperWorkSites: string[];
+  /** Keykeeper: the MSP that manages the organization, by name, or null. */
+  keykeeperMspName: string | null;
   /** Keykeeper: the organization's plan, for the Plan page and the plan banners. */
   keykeeperPlan: KeykeeperPlan;
   useMyItems: boolean;
@@ -170,6 +177,14 @@ export class ProfileOrganizationResponse extends BaseResponse {
     // Keykeeper: a server that doesn't say leaves the member under the organization's policies
     // (DESIGN.md, "MSP console").
     this.keykeeperFromMsp = this.getResponseProperty("KeykeeperFromMsp") === true;
+    // Keykeeper: for telling work logins from personal ones on the device (DESIGN.md, "Work and
+    // personal"). A server that doesn't say has none.
+    this.keykeeperEmailDomains = orgSiteList(this.getResponseProperty("KeykeeperEmailDomains"));
+    this.keykeeperWorkSites = orgSiteList(this.getResponseProperty("KeykeeperWorkSites"));
+    // Keykeeper: for the sentence on what a work account's contents are (DESIGN.md, "Saying plainly
+    // what's the company's"). A server that doesn't say names none.
+    const mspName = this.getResponseProperty("KeykeeperMspName");
+    this.keykeeperMspName = typeof mspName === "string" && mspName.trim() !== "" ? mspName : null;
     // Keykeeper: a server that doesn't say doesn't enforce plans (DESIGN.md, "Plans and billing").
     this.keykeeperPlan = keykeeperPlanFrom(this.getResponseProperty("KeykeeperPlan"));
     this.useMyItems = this.getResponseProperty("UseMyItems") ?? false;

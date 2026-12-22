@@ -11,6 +11,7 @@ import {
   KeykeeperNewAccountsClosedComponent,
   KeykeeperNewAccountsReason,
 } from "@bitwarden/angular/auth/keykeeper/new-accounts-closed.component";
+import { KeykeeperWorkAccountInviteComponent } from "@bitwarden/angular/auth/keykeeper/work-account-invite.component";
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { RegistrationCheckEmailIcon } from "@bitwarden/assets/svg";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
@@ -69,6 +70,7 @@ const DEFAULT_MARKETING_EMAILS_PREF_BY_REGION: Record<Region, boolean> = {
     SvgModule,
     RegistrationEnvSelectorComponent,
     KeykeeperNewAccountsClosedComponent,
+    KeykeeperWorkAccountInviteComponent,
   ],
 })
 export class RegistrationStartComponent implements OnInit, OnDestroy {

@@ -355,3 +355,16 @@ export const KEYKEEPER_PASSKEYS_DISK = new StateDefinition("keykeeperPasskeys", 
  * account recovery (DESIGN.md, "Enrolling at unlock"), per account.
  */
 export const KEYKEEPER_RECOVERY_MEMORY = new StateDefinition("keykeeperRecovery", "memory");
+/**
+ * The sites where someone said "No" to the save prompt's offer to save in their other account
+ * (DESIGN.md, "Work and personal", "Nudges both ways"): for the device, never sent anywhere.
+ */
+export const KEYKEEPER_WORK_PERSONAL_DISK = new StateDefinition("keykeeperWorkPersonal", "disk");
+/**
+ * The organizations whose sentence on what a work account's contents are someone has seen, per
+ * account (DESIGN.md, "Saying plainly what's the company's"). Kept across browser sessions in the
+ * web vault, so it's said once on each device.
+ */
+export const KEYKEEPER_WORK_NOTICE_DISK = new StateDefinition("keykeeperWorkNotice", "disk", {
+  web: "disk-local",
+});

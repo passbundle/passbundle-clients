@@ -15,6 +15,13 @@ export type JoinRequest = {
    * servers leave it out.
    */
   memberHealth?: boolean;
+  /**
+   * The organization has "Remove individual vault" on, so the window says a work account's
+   * contents are the company's, naming its MSP where it has one (DESIGN.md, "Saying plainly
+   * what's the company's"). Older servers leave both out.
+   */
+  workAccount?: boolean;
+  mspName?: string | null;
   /** The organization's fingerprint phrase, when it has a public key. */
   fingerprint: string[] | null;
   /** Organizations where the person is an owner or admin, which account recovery would reach too. */

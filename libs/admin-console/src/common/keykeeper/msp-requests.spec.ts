@@ -200,3 +200,47 @@ describe("reading whether someone is confirmed now", () => {
     expect(await requests.isConfirmed(ORG, "member-1")).toBe(false);
   });
 });
+
+// DESIGN.md, "Work and personal", "When no confirm made it".
+describe("members' own folders", () => {
+  it("are listed where the person is an owner or admin, and none from a server without the route", async () => {
+    const apiService = mock<ApiService>();
+    const requests = new KeykeeperMspRequests(apiService);
+    const missing = { organizationId: ORG, memberId: "member-1", email: "ana@example.test" };
+    apiService.send.mockResolvedValue({ object: "list", data: [missing] });
+    await expect(requests.ownFoldersMissing()).resolves.toEqual([missing]);
+    expect(apiService.send).toHaveBeenCalledWith(
+      "GET",
+      "/keykeeper/own-folders/missing",
+      null,
+      true,
+      true,
+    );
+    apiService.send.mockRejectedValue({ statusCode: 404 });
+    await expect(requests.ownFoldersMissing()).resolves.toBeNull();
+    apiService.send.mockRejectedValue({ statusCode: 500 });
+    await expect(requests.ownFoldersMissing()).rejects.toEqual({ statusCode: 500 });
+  });
+
+  it("are made with a name the organization's key encrypted, and say whether this call made it", async () => {
+    const apiService = mock<ApiService>();
+    const requests = new KeykeeperMspRequests(apiService);
+    apiService.send.mockResolvedValue({ id: "folder-1", created: true });
+    await expect(requests.makeOwnFolder(ORG, "member-1", "2.name")).resolves.toEqual({
+      id: "folder-1",
+      created: true,
+    });
+    expect(apiService.send).toHaveBeenCalledWith(
+      "POST",
+      `/keykeeper/organizations/${ORG}/users/member-1/own-folder`,
+      { name: "2.name" },
+      true,
+      true,
+    );
+    apiService.send.mockResolvedValue({ id: "folder-1", created: false });
+    await expect(requests.makeOwnFolder(ORG, "member-1", "2.name")).resolves.toEqual({
+      id: "folder-1",
+      created: false,
+    });
+  });
+});

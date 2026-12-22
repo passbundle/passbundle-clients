@@ -208,12 +208,14 @@ const keyOf = (cipher: CipherView) =>
  * password are skipped, and a login whose password differs from one the
  * person already has for that site and username goes into `checkFolder`,
  * imported, for them to compare. Items whose passwords the person can't see
- * aren't compared at all.
+ * aren't compared at all. With no `checkFolder` (into someone's own folder in
+ * an organization, where items aren't in folders of the person's own), a
+ * login with a different password is imported plainly and counted the same.
  */
 export function prepareImport(
   parsed: ImportResult,
   existing: CipherView[],
-  checkFolder: string,
+  checkFolder: string | null,
 ): PreparedImport {
   const known = new Map<string, Set<string>>();
   const remember = (cipher: CipherView) => {
@@ -250,12 +252,14 @@ export function prepareImport(
     }
     result.ciphers.push(cipher);
     if (passwords != null) {
-      if (checkIndex < 0) {
-        const folder = new FolderView();
-        folder.name = checkFolder;
-        checkIndex = result.folders.push(folder) - 1;
+      if (checkFolder != null) {
+        if (checkIndex < 0) {
+          const folder = new FolderView();
+          folder.name = checkFolder;
+          checkIndex = result.folders.push(folder) - 1;
+        }
+        result.folderRelationships.push([result.ciphers.length - 1, checkIndex]);
       }
-      result.folderRelationships.push([result.ciphers.length - 1, checkIndex]);
       prepared.toCheck++;
     } else {
       prepared.added++;

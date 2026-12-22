@@ -33,6 +33,10 @@ import {
 
 import { CollectionService } from "@bitwarden/admin-console/common";
 import {
+  KeykeeperOwnFolderLineComponent,
+  KeykeeperWorkAccountNoticeComponent,
+} from "@bitwarden/angular/admin-console/keykeeper/work-account-notice.component";
+import {
   KeykeeperPlanBannersComponent,
   KeykeeperPricingLinkComponent,
 } from "@bitwarden/angular/billing/keykeeper";
@@ -143,6 +147,8 @@ const NEW_EXPERIENCE_DARK_IMG = "../../../../images/new-experience/new-experienc
     KeykeeperTwoStepNeededComponent,
     KeykeeperTwoStepNudgeComponent,
     KeykeeperBrowserAutofillNoticeComponent,
+    KeykeeperOwnFolderLineComponent,
+    KeykeeperWorkAccountNoticeComponent,
     BlockedInjectionBanner,
     FillAssistActiveBannerComponent,
     PopupPageComponent,
@@ -255,6 +261,10 @@ export class VaultComponent implements OnInit, OnDestroy {
   protected readonly archive = () => this.selection.archive();
   protected readonly moveToTrash = () => this.selection.moveToTrash();
   protected allFilters$ = this.vaultPopupListFiltersService.allFilters$;
+  /** Keykeeper: the shared folder picked in the folder filter, for the line on the person's own. */
+  protected keykeeperPickedFolder$ = this.vaultPopupListFiltersService.pickedPlace$.pipe(
+    map((place) => place?.filters.collection ?? null),
+  );
   private readonly vaultPopupListTableService = inject(VaultPopupListTableService);
 
   /**

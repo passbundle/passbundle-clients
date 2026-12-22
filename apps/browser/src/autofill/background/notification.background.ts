@@ -41,6 +41,7 @@ import { FolderService } from "@bitwarden/common/vault/abstractions/folder/folde
 import { CipherType } from "@bitwarden/common/vault/enums";
 import { VaultMessages } from "@bitwarden/common/vault/enums/vault-messages.enum";
 import { buildCipherIcon } from "@bitwarden/common/vault/icon/build-cipher-icon";
+import { KeykeeperWorkPersonalAccounts } from "@bitwarden/common/vault/keykeeper/work-personal-accounts";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { LoginUriView } from "@bitwarden/common/vault/models/view/login-uri.view";
 import { LoginView } from "@bitwarden/common/vault/models/view/login.view";
@@ -67,10 +68,13 @@ import { CollectionView } from "../content/components/common-types";
 import { NotificationType } from "../enums/notification-type.enum";
 import { Fido2Background } from "../fido2/background/abstractions/fido2.background";
 import { isHiddenPassword, lastFillHides } from "../keykeeper/hidden-fills";
+import { KeykeeperWorkPersonalNudges, NudgeOffer } from "../keykeeper/work-personal-nudge";
+import { KeykeeperSaveExtras } from "../keykeeper/work-personal-types";
 import { AutofillService } from "../services/abstractions/autofill.service";
 
 import {
   AddChangePasswordNotificationQueueMessage,
+  AddLoginNotificationData,
   AddLoginQueueMessage,
   AddLoginMessageData,
   AtRiskPasswordQueueMessage,
@@ -124,6 +128,8 @@ export default class NotificationBackground {
     ExtensionCommand.AutofillIdentity,
   ]);
   private unlockPopoutTabId?: number;
+  /** Keykeeper: the offer each tab's save prompt shows to save in the other account, by tab. */
+  private keykeeperOffers = new Map<number, NudgeOffer>();
   private readonly extensionMessageHandlers: NotificationBackgroundExtensionMessageHandlers = {
     bgAdjustNotificationBar: ({ message, sender }) =>
       this.handleAdjustNotificationBarMessage(message, sender),
@@ -142,6 +148,10 @@ export default class NotificationBackground {
     bgGetCollectionData: ({ message }) => this.getCollectionData(message),
     bgGetOrgData: () => this.getOrgData(),
     bgNeverSave: ({ sender }) => this.withSenderTab(sender, (tab) => this.saveNever(tab)),
+    bgKeykeeperSaveInOtherAccount: ({ sender }) =>
+      this.withSenderTab(sender, (tab) => this.keykeeperSaveInOtherAccount(tab)),
+    bgKeykeeperNudgeNo: ({ sender }) =>
+      this.withSenderTab(sender, (tab) => this.keykeeperNudgeNo(tab)),
     bgOpenAddEditVaultItemPopout: ({ message, sender }) =>
       this.withSenderTab(sender, (tab) => this.openAddEditVaultItem(message, tab)),
     bgOpenViewVaultItemPopout: ({ message, sender }) =>
@@ -181,6 +191,9 @@ export default class NotificationBackground {
     private fido2Background: Fido2Background,
     private intraprocessMessageSender: IntraprocessMessageSender,
     private messageListener: MessageListener,
+    /** Keykeeper: the person's work and personal accounts side by side (DESIGN.md, "Work and personal"). */
+    private keykeeperWorkPersonal?: KeykeeperWorkPersonalAccounts,
+    private keykeeperNudges?: KeykeeperWorkPersonalNudges,
   ) {}
 
   init() {
@@ -506,6 +519,18 @@ export default class NotificationBackground {
     switch (notificationType) {
       case NotificationType.AddLogin:
         typeData.removeIndividualVault = await this.removeIndividualVault();
+        // Keykeeper: Save straight into the person's own folder, and the offer to save in
+        // their other account (DESIGN.md, "Work and personal").
+        if (!isVaultLocked) {
+          const keykeeper = await this.keykeeperSaveExtras(
+            tab,
+            data as AddLoginNotificationData,
+            typeData.removeIndividualVault,
+          );
+          if (keykeeper != null) {
+            typeData.keykeeper = keykeeper;
+          }
+        }
         break;
     }
 
@@ -1519,6 +1544,13 @@ export default class NotificationBackground {
           ? folderId
           : undefined;
       const newCipher = this.convertAddLoginQueueMessageToCipherView(queueMessage, folderId);
+      // Keykeeper: under "Remove individual vault", Save puts it in the person's own folder.
+      if (!resolvedEdit) {
+        await this.keykeeperIntoOwnFolder(newCipher, activeUserId);
+      }
+      if (tab.id != null) {
+        this.keykeeperOffers.delete(tab.id);
+      }
 
       if (resolvedEdit) {
         await this.editItem(newCipher, activeUserId, tab);
@@ -1797,6 +1829,109 @@ export default class NotificationBackground {
   private async getWebVaultUrl(): Promise<string> {
     const env = await firstValueFrom(this.environmentService.environment$);
     return env.getWebVaultUrl();
+  }
+
+  /**
+   * Keykeeper: what the save prompt is told about the person's accounts: whether Save goes
+   * straight into their own folder (where "Remove individual vault" binds them and the folder is
+   * there), and the offer to save in their other account. Kept for the tab, so the prompt's
+   * answer acts on what it was shown and nothing else. Never fails the prompt.
+   */
+  private async keykeeperSaveExtras(
+    tab: chrome.tabs.Tab,
+    data: AddLoginNotificationData,
+    removeIndividualVault: boolean,
+  ): Promise<KeykeeperSaveExtras | undefined> {
+    const tabId = tab.id;
+    if (this.keykeeperWorkPersonal == null || tabId == null) {
+      return undefined;
+    }
+    this.keykeeperOffers.delete(tabId);
+    try {
+      const userId = await firstValueFrom(
+        this.accountService.activeAccount$.pipe(getOptionalUserId),
+      );
+      if (userId == null) {
+        return undefined;
+      }
+      const extras: KeykeeperSaveExtras = {};
+      if (removeIndividualVault && (await this.keykeeperWorkPersonal.ownFolder(userId)) != null) {
+        extras.ownFolder = true;
+      }
+      const offer = await this.keykeeperNudges?.offer(userId, {
+        username: data?.username,
+        uri: data?.uri,
+      });
+      if (offer != null) {
+        this.keykeeperOffers.set(tabId, offer);
+        extras.nudge = { to: offer.to, email: offer.account.email };
+      }
+      return extras;
+    } catch (error) {
+      this.logService.error(error);
+      return undefined;
+    }
+  }
+
+  /** Keykeeper: a new login goes into the person's own folder where the policy binds them. */
+  private async keykeeperIntoOwnFolder(cipher: CipherView, userId: UserId): Promise<void> {
+    if (this.keykeeperWorkPersonal == null || !(await this.removeIndividualVault())) {
+      return;
+    }
+    const own = await this.keykeeperWorkPersonal.ownFolder(userId);
+    if (own != null) {
+      cipher.organizationId = own.organizationId;
+      cipher.collectionIds = [own.collectionId];
+      cipher.folderId = undefined;
+    }
+  }
+
+  /**
+   * Keykeeper: "Save in Work" or "Save in Personal": saves the tab's login into the other account
+   * the prompt offered, with that account's own keys and session, into its own folder where
+   * "Remove individual vault" binds it, and says where it went.
+   */
+  private async keykeeperSaveInOtherAccount(tab: chrome.tabs.Tab): Promise<void> {
+    const tabId = tab.id;
+    const offer = tabId == null ? undefined : this.keykeeperOffers.get(tabId);
+    if (tabId == null || offer == null || this.keykeeperWorkPersonal == null) {
+      return;
+    }
+    const index = this.notificationQueue.findIndex(
+      (m) =>
+        m.tab.id === tabId &&
+        m.type === NotificationType.AddLogin &&
+        this.queueMessageIsFromTabOrigin(m, tab),
+    );
+    if (index < 0) {
+      return;
+    }
+    const queueMessage = this.notificationQueue[index] as AddLoginQueueMessage;
+    const cipher = this.convertAddLoginQueueMessageToCipherView(queueMessage);
+    try {
+      await this.keykeeperWorkPersonal.saveInAccount(offer.account.userId, [cipher]);
+      this.notificationQueue.splice(index, 1);
+      this.keykeeperOffers.delete(tabId);
+      await BrowserApi.tabSendMessageData(tab, "saveCipherAttemptCompleted", {
+        itemName: cipher.name,
+        keykeeperSavedIn: offer.to,
+      });
+    } catch (error) {
+      await BrowserApi.tabSendMessageData(tab, "saveCipherAttemptCompleted", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /** Keykeeper: "No": the prompt's site never offers the other account again on this device. */
+  private async keykeeperNudgeNo(tab: chrome.tabs.Tab): Promise<void> {
+    const tabId = tab.id;
+    const offer = tabId == null ? undefined : this.keykeeperOffers.get(tabId);
+    if (tabId == null || offer == null) {
+      return;
+    }
+    this.keykeeperOffers.delete(tabId);
+    await this.keykeeperNudges?.rememberNo(offer.site);
   }
 
   private async removeIndividualVault(): Promise<boolean> {

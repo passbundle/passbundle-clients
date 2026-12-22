@@ -251,6 +251,7 @@ import { TotpService as TotpServiceAbstraction } from "@bitwarden/common/vault/a
 import { VaultSettingsService as VaultSettingsServiceAbstraction } from "@bitwarden/common/vault/abstractions/vault-settings/vault-settings.service";
 import { CipherRepromptType, ExtensionPageUrls } from "@bitwarden/common/vault/enums";
 import { allowedIn } from "@bitwarden/common/vault/keykeeper/password-change";
+import { KeykeeperWorkPersonalAccounts } from "@bitwarden/common/vault/keykeeper/work-personal-accounts";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import {
   DefaultEndUserNotificationService,
@@ -402,6 +403,7 @@ import { KeykeeperPasswordChange } from "../autofill/keykeeper/password-change/p
 import { KeykeeperSiteFixes } from "../autofill/keykeeper/site-fixes";
 import { KeykeeperSiteNeverFill } from "../autofill/keykeeper/site-never-fill";
 import { KeykeeperSiteRules } from "../autofill/keykeeper/site-rules";
+import { KeykeeperWorkPersonalNudges } from "../autofill/keykeeper/work-personal-nudge";
 import { AutofillLifecycleService } from "../autofill/services/abstractions/autofill-lifecycle.service";
 import { AutofillService as AutofillServiceAbstraction } from "../autofill/services/abstractions/autofill.service";
 import { AutofillBadgeUpdaterService } from "../autofill/services/autofill-badge-updater.service";
@@ -1723,6 +1725,16 @@ export default class MainBackground {
       this.domainSettingsService,
     );
 
+    // Keykeeper: a work account and a personal account side by side (DESIGN.md, "Work and personal").
+    const keykeeperWorkPersonal = new KeykeeperWorkPersonalAccounts(
+      this.accountService,
+      this.authService,
+      this.policyService,
+      this.organizationService,
+      this.cipherService,
+      this.collectionService,
+      this.apiService,
+    );
     this.notificationBackground = new NotificationBackground(
       this.accountService,
       this.authService,
@@ -1744,6 +1756,8 @@ export default class MainBackground {
       this.fido2Background,
       this.#intraprocessMessageSender,
       this.messageListener,
+      keykeeperWorkPersonal,
+      new KeykeeperWorkPersonalNudges(keykeeperWorkPersonal, this.globalStateProvider),
     );
 
     this.overlayNotificationsBackground = new OverlayNotificationsBackground(

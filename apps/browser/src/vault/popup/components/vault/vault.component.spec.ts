@@ -15,6 +15,10 @@ import { mock, MockProxy } from "jest-mock-extended";
 import { BehaviorSubject, Observable, Subject, of } from "rxjs";
 
 import { CollectionService } from "@bitwarden/admin-console/common";
+import {
+  KeykeeperOwnFolderLineComponent,
+  KeykeeperWorkAccountNoticeComponent,
+} from "@bitwarden/angular/admin-console/keykeeper/work-account-notice.component";
 import { PremiumUpgradeDialogComponent } from "@bitwarden/angular/billing/components";
 import { KeykeeperPlanBannersComponent } from "@bitwarden/angular/billing/keykeeper";
 import { NudgeType, NudgesService, PremiumUpsellService } from "@bitwarden/angular/vault";
@@ -207,6 +211,24 @@ class KeykeeperPlanBannersStubComponent {
 }
 
 @Component({
+  selector: "app-keykeeper-work-account-notice",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperWorkAccountNoticeStubComponent {}
+
+@Component({
+  selector: "app-keykeeper-own-folder-line",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperOwnFolderLineStubComponent {
+  readonly folder = input<unknown>(null);
+}
+
+@Component({
   selector: "app-autofill-vault-list-items",
   standalone: true,
   template: "",
@@ -329,6 +351,8 @@ describe("VaultComponent", () => {
     organizations$: new BehaviorSubject<any[]>([]),
     filterVisibilityState$: new BehaviorSubject<any>({}),
     numberOfAppliedFilters$: new BehaviorSubject<number>(0),
+    // Keykeeper: the place picked in the folder filter, for the line on the person's own folder.
+    pickedPlace$: new BehaviorSubject<any>(undefined),
   };
 
   const loadingSvc: any = {
@@ -521,6 +545,8 @@ describe("VaultComponent", () => {
           KeykeeperTwoStepNeededComponent,
           KeykeeperTwoStepNudgeComponent,
           KeykeeperBrowserAutofillNoticeComponent,
+          KeykeeperOwnFolderLineComponent,
+          KeykeeperWorkAccountNoticeComponent,
           KeykeeperPlanBannersComponent,
           VaultPopupListTableComponent,
           VaultSwitcherComponent,
@@ -546,6 +572,8 @@ describe("VaultComponent", () => {
           KeykeeperTwoStepNeededStubComponent,
           KeykeeperTwoStepNudgeStubComponent,
           KeykeeperBrowserAutofillNoticeStubComponent,
+          KeykeeperWorkAccountNoticeStubComponent,
+          KeykeeperOwnFolderLineStubComponent,
           KeykeeperPlanBannersStubComponent,
           VaultPopupListTableStubComponent,
           VaultSwitcherStubComponent,

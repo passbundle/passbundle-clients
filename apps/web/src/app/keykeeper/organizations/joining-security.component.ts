@@ -15,12 +15,13 @@ import { KeykeeperOrgInstallComponent } from "./org-install.component";
 import { KeykeeperPasskeyAskAgainSettingComponent } from "./passkey-ask-again-setting.component";
 import { KeykeeperPasswordChangeSettingComponent } from "./password-change-setting.component";
 import { KeykeeperScriptAccessComponent } from "./script-access.component";
+import { KeykeeperWorkSitesSettingComponent } from "./work-sites-setting.component";
 
 /**
  * Keykeeper: an organization's "Joining and security" page, under Settings,
  * for its owners and admins: a family's invite link, two-step login for
  * admins, how people join, the install command, script access, assisted password change, Members' own
- * passwords, the browsers' card and address autofill, and asking again before a
+ * passwords, work sites, the browsers' card and address autofill, and asking again before a
  * passkey sign-in. Organization info,
  * where these were, is upstream's owners-only page, and it loads an
  * owners-only endpoint, so a company's own IT admin couldn't reach them
@@ -46,6 +47,7 @@ import { KeykeeperScriptAccessComponent } from "./script-access.component";
     KeykeeperPasskeyAskAgainSettingComponent,
     KeykeeperPasswordChangeSettingComponent,
     KeykeeperScriptAccessComponent,
+    KeykeeperWorkSitesSettingComponent,
   ],
   template: `
     <app-header title="Joining and security"></app-header>
@@ -61,6 +63,7 @@ import { KeykeeperScriptAccessComponent } from "./script-access.component";
           <app-keykeeper-script-access [organizationId]="id" />
           <app-keykeeper-password-change-setting [organizationId]="id" />
           <app-keykeeper-member-health-setting [organizationId]="id" />
+          <app-keykeeper-work-sites-setting [organizationId]="id" />
           <app-keykeeper-browser-autofill-setting [organizationId]="id" />
           <app-keykeeper-passkey-ask-again-setting [organizationId]="id" />
         </div>

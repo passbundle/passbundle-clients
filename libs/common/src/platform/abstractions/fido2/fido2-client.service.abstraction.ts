@@ -178,7 +178,13 @@ export interface PublicKeyCredentialParam {
  */
 export class FallbackRequestedError extends Error {
   readonly fallbackRequested = true;
-  constructor() {
+  constructor(
+    /**
+     * Keykeeper: true when the request is handed over before PassBundle's window opened, so the
+     * page never lost focus and the browser can take it at once (fido2-page-script.ts).
+     */
+    readonly keykeeperNoWindow = false,
+  ) {
     super("FallbackRequested");
   }
 }

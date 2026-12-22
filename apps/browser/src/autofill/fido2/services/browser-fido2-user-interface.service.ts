@@ -357,6 +357,27 @@ export class BrowserFido2UserInterfaceSession implements Fido2UserInterfaceSessi
     this.closed = true;
     this.destroy$.next();
     this.destroy$.complete();
+    // Keykeeper: the tab gets focus back only from a window this session opened (fido2.background.ts).
+    if (this.keykeeperOpenedWindow) {
+      this.keykeeperOpenedWindow = false;
+      await this.keykeeperRefocusTab();
+    }
+  }
+
+  /** Keykeeper: whether this session opened PassBundle's passkey window. */
+  private keykeeperOpenedWindow = false;
+
+  private async keykeeperRefocusTab() {
+    try {
+      if (this.tab?.id != null) {
+        await BrowserApi.focusTab(this.tab.id);
+      }
+      if (this.tab?.windowId != null) {
+        await BrowserApi.focusWindow(this.tab.windowId);
+      }
+    } catch {
+      // The tab or its window closed.
+    }
   }
 
   private async abort(fallback = false) {
@@ -410,6 +431,7 @@ export class BrowserFido2UserInterfaceSession implements Fido2UserInterfaceSessi
       sessionId: this.sessionId,
       fallbackSupported: this.fallbackSupported,
     });
+    this.keykeeperOpenedWindow = true;
 
     this.windowClosed$
       .pipe(

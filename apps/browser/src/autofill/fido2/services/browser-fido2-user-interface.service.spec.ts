@@ -3,6 +3,11 @@ import { mock } from "jest-mock-extended";
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 
+import { BrowserApi } from "../../../platform/browser/browser-api";
+// FIXME (PM-22628): Popup imports are forbidden in background
+// eslint-disable-next-line no-restricted-imports
+import * as popoutWindow from "../../../vault/popup/utils/vault-popout-window";
+
 import {
   BrowserFido2MessageTypes,
   BrowserFido2UserInterfaceSession,
@@ -94,5 +99,47 @@ describe("BrowserFido2UserInterfaceSession, asking again", () => {
 
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ askAgain: true }));
     expect(answer).toEqual({ cipherId: "login-1", userVerified: false });
+  });
+});
+
+// Keykeeper: the tab gets focus back only from a window this session opened; a request handed to
+// the browser before any window, or one signed without a window, changes no focus (DESIGN.md,
+// "What a web page learns from the extension").
+describe("BrowserFido2UserInterfaceSession, giving focus back", () => {
+  const tab = { id: 4, windowId: 9 } as chrome.tabs.Tab;
+  let focusTab: jest.SpyInstance;
+  let focusWindow: jest.SpyInstance;
+
+  beforeEach(() => {
+    focusTab = jest.spyOn(BrowserApi, "focusTab").mockResolvedValue(undefined);
+    focusWindow = jest.spyOn(BrowserApi, "focusWindow").mockResolvedValue(undefined);
+    jest.spyOn(popoutWindow, "closeFido2Popout").mockResolvedValue(undefined);
+    jest.spyOn(popoutWindow, "openFido2Popout").mockResolvedValue(77);
+    jest.spyOn(BrowserApi, "tabSendMessageData").mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("gives no focus back when it opened no window", async () => {
+    const session = await BrowserFido2UserInterfaceSession.create(mock<AuthService>(), true, tab);
+
+    await session.close();
+
+    expect(focusTab).not.toHaveBeenCalled();
+    expect(focusWindow).not.toHaveBeenCalled();
+  });
+
+  it("gives the tab and its window focus back when it closes the window it opened", async () => {
+    const session = await BrowserFido2UserInterfaceSession.create(mock<AuthService>(), true, tab);
+    (session as any).connected$.next(true);
+
+    await (session as any).connect();
+    await session.close();
+
+    expect(popoutWindow.openFido2Popout).toHaveBeenCalled();
+    expect(focusTab).toHaveBeenCalledWith(4);
+    expect(focusWindow).toHaveBeenCalledWith(9);
   });
 });

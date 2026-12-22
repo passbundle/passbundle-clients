@@ -8,6 +8,7 @@ import {
   Fido2ActiveRequestManager,
 } from "@bitwarden/common/platform/abstractions/fido2/fido2-active-request-manager.abstraction";
 import {
+  FallbackRequestedError,
   AssertCredentialParams,
   CreateCredentialParams,
 } from "@bitwarden/common/platform/abstractions/fido2/fido2-client.service.abstraction";
@@ -123,13 +124,15 @@ describe("Fido2Background", () => {
         .mockImplementation();
     });
 
-    it("skips triggering the passkeys settings update if the user is logged out", async () => {
+    // Keykeeper: the scripts are there the same whether anyone is signed in (DESIGN.md, "What a
+    // web page learns from the extension"); upstream skipped this when signed out.
+    it("triggers the passkeys setting update if the user is logged out, too", async () => {
       activeAccountStatusMock$.next(AuthenticationStatus.LoggedOut);
 
       fido2Background.init();
       await flushPromises();
 
-      expect(updateContentScriptRegistrationSpy).not.toHaveBeenCalled();
+      expect(updateContentScriptRegistrationSpy).toHaveBeenCalled();
     });
 
     it("triggers the passkeys setting update if the user is logged in", async () => {
@@ -158,13 +161,16 @@ describe("Fido2Background", () => {
       tabsQuerySpy.mockResolvedValue([tabMock]);
     });
 
-    it("skips handling the passkey update if the user is logged out", async () => {
+    // Keykeeper: the same whether anyone is signed in (handleAuthStatusUpdate); upstream skipped
+    // it when signed out.
+    it("handles the passkey update when the user is logged out, too", async () => {
       activeAccountStatusMock$.next(AuthenticationStatus.LoggedOut);
 
       enablePasskeysMock$.next(true);
+      await flushPromises();
 
-      expect(portMock.disconnect).not.toHaveBeenCalled();
-      expect(scriptInjectorServiceMock.inject).not.toHaveBeenCalled();
+      expect(portMock.disconnect).toHaveBeenCalled();
+      expect(scriptInjectorServiceMock.inject).toHaveBeenCalled();
     });
 
     it("does not destroy and re-inject the content scripts when triggering `handleEnablePasskeysUpdate` with an undefined currentEnablePasskeysSetting property", async () => {
@@ -194,6 +200,12 @@ describe("Fido2Background", () => {
         mv3Details: { file: Fido2ContentScript.PageScript, world: "MAIN" },
       });
       expect(scriptInjectorServiceMock.inject).toHaveBeenCalledWith({
+        tabId: tabMock.id,
+        injectDetails: contentScriptDetails,
+      });
+      // Keykeeper: the content script first, so it's listening when the page script hands it its
+      // private channel (Messenger.forDOMCommunication).
+      expect(scriptInjectorServiceMock.inject.mock.calls[0][0]).toEqual({
         tabId: tabMock.id,
         injectDetails: contentScriptDetails,
       });
@@ -502,8 +514,10 @@ describe("Fido2Background", () => {
           tabMock,
           abortController,
         );
-        expect(focusTabSpy).toHaveBeenCalledWith(tabMock.id);
-        expect(focusWindowSpy).toHaveBeenCalledWith(tabMock.windowId);
+        // Keykeeper: the tab gets focus back only from PassBundle's window, when it closes
+        // (BrowserFido2UserInterfaceSession), never from here.
+        expect(focusTabSpy).not.toHaveBeenCalled();
+        expect(focusWindowSpy).not.toHaveBeenCalled();
       });
     });
 
@@ -523,8 +537,30 @@ describe("Fido2Background", () => {
           tabMock,
           abortController,
         );
-        expect(focusTabSpy).toHaveBeenCalledWith(tabMock.id);
-        expect(focusWindowSpy).toHaveBeenCalledWith(tabMock.windowId);
+        // Keykeeper: as for creating one.
+        expect(focusTabSpy).not.toHaveBeenCalled();
+        expect(focusWindowSpy).not.toHaveBeenCalled();
+      });
+
+      // Keykeeper: a request handed to the browser before any window opened, or a stopped
+      // autofill request, never brings the tab or its window to the front, in any state.
+      it.each([
+        ["handed to the browser", () => new FallbackRequestedError(true)],
+        ["stopped", () => new DOMException("stopped", "AbortError")],
+      ])("never focuses the tab or its window for a request %s", async (_name, error) => {
+        fido2ClientService.assertCredential.mockRejectedValue(error());
+        fido2ClientService.createCredential.mockRejectedValue(error());
+
+        for (const command of ["fido2GetCredentialRequest", "fido2RegisterCredentialRequest"]) {
+          sendMockExtensionMessage(
+            mock<Fido2ExtensionMessage>({ command, requestId: "123", data: {} as any }),
+            senderMock,
+          );
+        }
+        await flushPromises();
+
+        expect(focusTabSpy).not.toHaveBeenCalled();
+        expect(focusWindowSpy).not.toHaveBeenCalled();
       });
     });
   });
@@ -556,23 +592,26 @@ describe("Fido2Background", () => {
       expect(portMock.onDisconnect.addListener).not.toHaveBeenCalled();
     });
 
-    it("disconnects the port connection when the Fido2 feature is not enabled", async () => {
+    // Keykeeper: closing the port took PassBundle's wrapper off `navigator.credentials`, which
+    // showed a page whether anyone was signed in; the WebAuthn client hands those requests to
+    // the browser instead (DESIGN.md, "What a web page learns from the extension").
+    it("keeps the port connection when the Fido2 feature is not enabled for the page", async () => {
       fido2ClientService.isFido2FeatureEnabled.mockResolvedValue(false);
 
       triggerRuntimeOnConnectEvent(portMock);
       await flushPromises();
 
-      expect(portMock.disconnect).toHaveBeenCalled();
+      expect(portMock.disconnect).not.toHaveBeenCalled();
+      expect(portMock.onDisconnect.addListener).toHaveBeenCalled();
     });
 
-    it("disconnects the port connection when the url is malformed", async () => {
+    it("keeps the port connection whatever its page's address", async () => {
       portMock.sender.url = "malformed-url";
 
       triggerRuntimeOnConnectEvent(portMock);
       await flushPromises();
 
-      expect(portMock.disconnect).toHaveBeenCalled();
-      expect(logService.error).toHaveBeenCalled();
+      expect(portMock.disconnect).not.toHaveBeenCalled();
     });
 
     it("adds the port to the fido2ContentScriptPortsSet when the Fido2 feature is enabled", async () => {

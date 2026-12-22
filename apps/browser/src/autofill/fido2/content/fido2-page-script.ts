@@ -33,6 +33,9 @@ import { Messenger } from "./messaging/messenger";
   const BrowserPublicKeyCredential = globalContext.PublicKeyCredential;
   const BrowserNavigatorCredentials = navigator.credentials;
   const BrowserAuthenticatorAttestationResponse = globalContext.AuthenticatorAttestationResponse;
+  // Keykeeper: put back in destroy(), as the wrapping functions are.
+  const BrowserIsUserVerifyingPlatformAuthenticatorAvailable =
+    BrowserPublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable;
 
   const browserNativeWebauthnSupport = globalContext.PublicKeyCredential != undefined;
   let browserNativeWebauthnPlatformAuthenticatorSupport = false;
@@ -99,17 +102,33 @@ import { Messenger } from "./messaging/messenger";
       return await browserCredentials.create(options);
     }
 
+    // Keykeeper: a request the page already stopped goes to the browser as it is, which
+    // answers it as it would without PassBundle, in every state.
+    if (options.signal?.aborted) {
+      return await browserCredentials.create(options);
+    }
+
     const authenticatorAttachmentIsPlatform =
       options?.publicKey?.authenticatorSelection?.authenticatorAttachment === "platform";
 
     const fallbackSupported =
       (authenticatorAttachmentIsPlatform && browserNativeWebauthnPlatformAuthenticatorSupport) ||
       (!authenticatorAttachmentIsPlatform && browserNativeWebauthnSupport);
+    // Keykeeper: options PassBundle can't read (no public key options, a challenge that isn't
+    // bytes, a missing field) go to the browser as they are, so the page gets the browser's own
+    // error, as without PassBundle, in every state (DESIGN.md, "What a web page learns from the
+    // extension").
+    let data: ReturnType<typeof WebauthnUtils.mapCredentialCreationOptions>;
+    try {
+      data = WebauthnUtils.mapCredentialCreationOptions(options, fallbackSupported);
+    } catch {
+      return await browserCredentials.create(options);
+    }
     try {
       const response = await messenger.request(
         {
           type: MessageTypes.CredentialCreationRequest,
-          data: WebauthnUtils.mapCredentialCreationOptions(options, fallbackSupported),
+          data,
         },
         options?.signal,
       );
@@ -126,7 +145,7 @@ import { Messenger } from "./messaging/messenger";
         "fallbackRequested" in error &&
         error.fallbackRequested
       ) {
-        await waitForFocus();
+        await waitForFocusAfterWindow(error);
         return await browserCredentials.create(options);
       }
 
@@ -147,8 +166,20 @@ import { Messenger } from "./messaging/messenger";
       return await browserCredentials.get(options);
     }
 
+    // Keykeeper: as in createWebAuthnCredential.
+    if (options.signal?.aborted) {
+      return await browserCredentials.get(options);
+    }
+
     const abortSignal = options?.signal || new AbortController().signal;
     const fallbackSupported = browserNativeWebauthnSupport;
+    // Keykeeper: as in createWebAuthnCredential.
+    let data: ReturnType<typeof WebauthnUtils.mapCredentialRequestOptions>;
+    try {
+      data = WebauthnUtils.mapCredentialRequestOptions(options, fallbackSupported);
+    } catch {
+      return await browserCredentials.get(options);
+    }
 
     if (options?.mediation && options.mediation === "conditional") {
       const internalAbortControllers = [new AbortController(), new AbortController()];
@@ -163,7 +194,7 @@ import { Messenger } from "./messaging/messenger";
           const response = await messenger.request(
             {
               type: MessageTypes.CredentialGetRequest,
-              data: WebauthnUtils.mapCredentialRequestOptions(options, fallbackSupported),
+              data,
             },
             internalAbortController.signal,
           );
@@ -174,7 +205,10 @@ import { Messenger } from "./messaging/messenger";
 
           return WebauthnUtils.mapCredentialAssertResult(response.result);
         } catch {
-          // Ignoring error
+          // Keykeeper: when PassBundle's side ends without a passkey, the browser's own request
+          // beside it decides, as without PassBundle; upstream ended the page's request with
+          // null at once (DESIGN.md, "What a web page learns from the extension").
+          return await new Promise<never>(() => {});
         }
       };
       const browserResponse = (internalAbortController: AbortController) =>
@@ -198,7 +232,7 @@ import { Messenger } from "./messaging/messenger";
       const response = await messenger.request(
         {
           type: MessageTypes.CredentialGetRequest,
-          data: WebauthnUtils.mapCredentialRequestOptions(options, fallbackSupported),
+          data,
         },
         options?.signal,
       );
@@ -215,7 +249,7 @@ import { Messenger } from "./messaging/messenger";
         "fallbackRequested" in error &&
         error.fallbackRequested
       ) {
-        await waitForFocus();
+        await waitForFocusAfterWindow(error);
         return await browserCredentials.get(options);
       }
 
@@ -262,6 +296,19 @@ import { Messenger } from "./messaging/messenger";
       );
     }
     return error;
+  }
+
+  /**
+   * Keykeeper: waits for focus only when PassBundle's window was open, and so had taken it. A
+   * request handed over before any window opened goes to the browser at once: focus never left
+   * the page, and a wait there (half a second in a frame of another site) showed a page that
+   * someone was signed in (DESIGN.md, "What a web page learns from the extension").
+   */
+  async function waitForFocusAfterWindow(error: object) {
+    if ("keykeeperNoWindow" in error && error.keykeeperNoWindow === true) {
+      return;
+    }
+    await waitForFocus();
   }
 
   /**
@@ -321,6 +368,15 @@ import { Messenger } from "./messaging/messenger";
       if (browserNativeWebauthnSupport) {
         navigator.credentials.create = browserCredentials.create;
         navigator.credentials.get = browserCredentials.get;
+        // Keykeeper: and the platform authenticator check, if it was replaced.
+        if (
+          BrowserIsUserVerifyingPlatformAuthenticatorAvailable != null &&
+          globalContext.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !==
+            BrowserIsUserVerifyingPlatformAuthenticatorAvailable
+        ) {
+          globalContext.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable =
+            BrowserIsUserVerifyingPlatformAuthenticatorAvailable;
+        }
       } else {
         (navigator as any).credentials = BrowserNavigatorCredentials;
         globalContext.PublicKeyCredential = BrowserPublicKeyCredential;

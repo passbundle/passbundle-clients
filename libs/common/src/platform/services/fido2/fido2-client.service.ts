@@ -123,7 +123,7 @@ export class Fido2ClientService<
 
     if (!enableFido2VaultCredentials) {
       this.logService?.warning(`[Fido2Client] Fido2VaultCredential is not enabled`);
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
 
     // Keykeeper: every refusal below, before PassBundle's window opens, hands the request to
@@ -135,7 +135,7 @@ export class Fido2ClientService<
       this.logService?.warning(
         `[Fido2Client] Invalid 'sameOriginWithAncestors' value: ${params.sameOriginWithAncestors}`,
       );
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
 
     const userId = Fido2Utils.stringToArray(params.user.id);
@@ -143,7 +143,7 @@ export class Fido2ClientService<
       this.logService?.warning(
         `[Fido2Client] Invalid 'user.id' length: ${params.user.id} (${userId.byteLength})`,
       );
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
 
     params.rp.id = params.rp.id ?? parsedOrigin.hostname;
@@ -152,7 +152,7 @@ export class Fido2ClientService<
       (!params.origin.startsWith("https://") && parsedOrigin.hostname !== "localhost")
     ) {
       this.logService?.warning(`[Fido2Client] Invalid https origin: ${params.origin}`);
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
 
     // Keykeeper: only an rp.id that's the page's own domain or a parent of it. Upstream then
@@ -163,7 +163,7 @@ export class Fido2ClientService<
       this.logService?.warning(
         `[Fido2Client] 'rp.id' cannot be used with the current origin: rp.id = ${params.rp.id}; origin = ${params.origin}`,
       );
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
 
     let credTypesAndPubKeyAlgs: PublicKeyCredentialParam[];
@@ -187,7 +187,7 @@ export class Fido2ClientService<
       this.logService?.warning(
         `[Fido2Client] No compatible algorithms found, RP requested: ${requestedAlgorithms}`,
       );
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
 
     const collectedClientData = {
@@ -210,7 +210,7 @@ export class Fido2ClientService<
     if (abortController.signal.aborted) {
       this.logService?.info(`[Fido2Client] Aborted with AbortController`);
       // Keykeeper: stopped before the window opened; the browser answers it as it would.
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
     const timeoutSubscription = this.setAbortTimeout(
       abortController,
@@ -355,7 +355,7 @@ export class Fido2ClientService<
       this.logService?.info(
         `[Fido2Client] All allowCredentials entries specify non-internal transports only — falling back to browser.`,
       );
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
 
     const getAssertionParams = mapToGetAssertionParams({ params, clientDataHash });
@@ -363,7 +363,7 @@ export class Fido2ClientService<
     if (abortController.signal.aborted) {
       this.logService?.info(`[Fido2Client] Aborted with AbortController`);
       // Keykeeper: stopped before the window opened; the browser answers it as it would.
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
 
     const timeoutSubscription = this.setAbortTimeout(
@@ -425,7 +425,7 @@ export class Fido2ClientService<
     abortController: AbortController,
   ): Promise<never> {
     if (!conditional) {
-      throw new FallbackRequestedError();
+      throw new FallbackRequestedError(true);
     }
     await this.handleMediatedConditionalRequest(null, tab, abortController, null, true);
     // Unreachable: with nothing to offer it ends only when stopped, and then throws.

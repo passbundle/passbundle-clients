@@ -116,13 +116,14 @@ export class Fido2Background implements Fido2BackgroundInterface {
    * authentication status. We only want to inject the FIDO2 content scripts
    * if the user is logged in.
    *
+   * Keykeeper: in every state, signed out too. The scripts change what a page sees
+   * (`navigator.credentials`), so they're there the same whether anyone is signed in, and the
+   * extension's WebAuthn client hands every request it won't take to the browser (DESIGN.md,
+   * "What a web page learns from the extension").
+   *
    * @param authStatus - The current authentication status.
    */
-  private async handleAuthStatusUpdate(authStatus: AuthenticationStatus) {
-    if (authStatus === AuthenticationStatus.LoggedOut) {
-      return;
-    }
-
+  private async handleAuthStatusUpdate(_authStatus: AuthenticationStatus) {
     const enablePasskeys = await this.isPasskeySettingEnabled();
     await this.handleEnablePasskeysUpdate(enablePasskeys, enablePasskeys);
     this.currentAuthStatus$.unsubscribe();
@@ -148,13 +149,6 @@ export class Fido2Background implements Fido2BackgroundInterface {
   }
 
   /**
-   * Gets the user's authentication status from the auth service.
-   */
-  private async getAuthStatus() {
-    return await firstValueFrom(this.authService.activeAccountStatus$);
-  }
-
-  /**
    * Handles reacting to the enablePasskeys setting being updated. If the setting
    * is enabled, the FIDO2 content scripts are injected into all tabs. If the setting
    * is disabled, the FIDO2 content scripts will be from all tabs. This logic will
@@ -167,10 +161,7 @@ export class Fido2Background implements Fido2BackgroundInterface {
     previousEnablePasskeysSetting: boolean | undefined,
     enablePasskeys: boolean | undefined,
   ) {
-    if ((await this.getAuthStatus()) === AuthenticationStatus.LoggedOut) {
-      return;
-    }
-
+    // Keykeeper: in every state, as handleAuthStatusUpdate says.
     if (previousEnablePasskeysSetting === undefined || enablePasskeys === undefined) {
       return;
     }
@@ -256,6 +247,23 @@ export class Fido2Background implements Fido2BackgroundInterface {
     if (tabId == null) {
       return;
     }
+    // Keykeeper: the content script first, so it's listening when the page script hands it its
+    // private channel (Messenger.forDOMCommunication); a handshake with no one listening would
+    // reach the page.
+    try {
+      await this.scriptInjectorService.inject({
+        tabId,
+        injectDetails: {
+          file: Fido2ContentScript.ContentScript,
+          frame: "all_frames",
+          ...this.sharedInjectionDetails,
+        },
+      });
+    } catch (error) {
+      this.logService.error(error);
+      return;
+    }
+
     void this.scriptInjectorService.inject({
       tabId,
       injectDetails: { frame: "all_frames", ...this.sharedInjectionDetails },
@@ -263,15 +271,6 @@ export class Fido2Background implements Fido2BackgroundInterface {
       mv3Details: {
         file: Fido2ContentScript.PageScript,
         world: chrome.scripting.ExecutionWorld.MAIN,
-      },
-    });
-
-    void this.scriptInjectorService.inject({
-      tabId,
-      injectDetails: {
-        file: Fido2ContentScript.ContentScript,
-        frame: "all_frames",
-        ...this.sharedInjectionDetails,
       },
     });
   }
@@ -402,18 +401,14 @@ export class Fido2Background implements Fido2BackgroundInterface {
       this.activeCredentialRequests.add(tabId);
     }
     try {
-      return await this.abortManager.runWithAbortController(requestId!, async (abortController) => {
-        try {
-          return await callback(data!, tab, abortController);
-        } finally {
-          if (tab.id != null) {
-            await BrowserApi.focusTab(tab.id);
-          }
-          if (tab.windowId != null) {
-            await BrowserApi.focusWindow(tab.windowId);
-          }
-        }
-      });
+      // Keykeeper: the tab gets focus back from PassBundle's window when that window closes
+      // (BrowserFido2UserInterfaceSession.close), and only if one opened. Upstream focused the tab
+      // and its window after every request, so a request handed to the browser before any window,
+      // or a stopped autofill request, brought a background tab to the front only when someone
+      // was signed in (DESIGN.md, "What a web page learns from the extension").
+      return await this.abortManager.runWithAbortController(requestId!, (abortController) =>
+        callback(data!, tab, abortController),
+      );
     } finally {
       if (tabId != null) {
         this.activeCredentialRequests.delete(tabId);
@@ -487,19 +482,12 @@ export class Fido2Background implements Fido2BackgroundInterface {
       return;
     }
 
-    try {
-      const { hostname, origin } = new URL(port.sender.url);
-      if (!(await this.fido2ClientService.isFido2FeatureEnabled(hostname, origin))) {
-        port.disconnect();
-        return;
-      }
-
-      this.fido2ContentScriptPortsSet.add(port);
-      port.onDisconnect.addListener(this.handleInjectScriptPortOnDisconnect);
-    } catch (error) {
-      this.logService.error(error);
-      port.disconnect();
-    }
+    // Keykeeper: the port stays open whether or not passkeys are offered on this page (no one
+    // signed in, a site excluded, the web vault). Closing it took PassBundle's wrapper off
+    // `navigator.credentials`, which showed the page who was signed in; the WebAuthn client
+    // hands those requests to the browser instead (Fido2ClientService.isFido2FeatureEnabled).
+    this.fido2ContentScriptPortsSet.add(port);
+    port.onDisconnect.addListener(this.handleInjectScriptPortOnDisconnect);
   };
 
   /**

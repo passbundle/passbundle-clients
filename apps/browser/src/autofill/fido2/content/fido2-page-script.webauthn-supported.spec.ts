@@ -56,6 +56,9 @@ describe("Fido2 page script with native WebAuthn support", () => {
   const mockCredentialRequestOptions = createCredentialRequestOptionsMock();
   const mockCredentialAssertResult = createAssertCredentialResultMock();
   setupMockedWebAuthnSupport();
+  // Keykeeper: the browser's own functions, which the page script keeps (browserCredentials).
+  const nativeCreate = navigator.credentials.create as jest.Mock;
+  const nativeGet = navigator.credentials.get as jest.Mock;
 
   beforeAll(() => {
     // FIXME: Remove when updating file. Eslint update
@@ -143,6 +146,96 @@ describe("Fido2 page script with native WebAuthn support", () => {
       expect(WebauthnUtils.mapCredentialAssertResult).toHaveBeenCalledWith(
         mockCredentialAssertResult,
       );
+    });
+  });
+
+  // Keykeeper: requests PassBundle doesn't take reach the browser as they would without it, in
+  // every state, with no wait and no window (DESIGN.md, "What a web page learns from the
+  // extension").
+  describe("requests handed to the browser", () => {
+    beforeEach(() => {
+      nativeCreate.mockClear();
+      nativeGet.mockClear();
+      mockCredentialRequestOptions.mediation = "optional";
+      mockCredentialRequestOptions.signal = undefined;
+      messenger.request = jest.fn().mockResolvedValue({
+        type: MessageTypes.CredentialCreationResponse,
+        result: mockCreateCredentialsResult,
+      });
+    });
+
+    it("hands options it can't read to the browser as they are", async () => {
+      jest.mocked(WebauthnUtils.mapCredentialCreationOptions).mockImplementationOnce(() => {
+        throw new TypeError("Not an ArrayBuffer or a view of one");
+      });
+      jest.mocked(WebauthnUtils.mapCredentialRequestOptions).mockImplementationOnce(() => {
+        throw new Error("Public-key options not found");
+      });
+      const options = { publicKey: undefined } as unknown as CredentialCreationOptions;
+
+      await navigator.credentials.create(options);
+      await navigator.credentials.get(options as CredentialRequestOptions);
+
+      expect(nativeCreate).toHaveBeenCalledWith(options);
+      expect(nativeGet).toHaveBeenCalledWith(options);
+      expect(messenger.request).not.toHaveBeenCalled();
+    });
+
+    it("hands a request the page already stopped to the browser", async () => {
+      const stopped = new AbortController();
+      stopped.abort();
+      const options = { ...mockCredentialCreationOptions, signal: stopped.signal };
+
+      await navigator.credentials.create(options);
+
+      expect(nativeCreate).toHaveBeenCalledWith(options);
+      expect(messenger.request).not.toHaveBeenCalled();
+    });
+
+    it("goes to the browser at once, without waiting for focus, when no PassBundle window opened", async () => {
+      const hasFocus = jest.fn().mockReturnValue(false);
+      window.top.document.hasFocus = hasFocus;
+      messenger.request = jest
+        .fn()
+        .mockRejectedValue({ fallbackRequested: true, keykeeperNoWindow: true });
+
+      await navigator.credentials.create(mockCredentialCreationOptions);
+      await navigator.credentials.get(mockCredentialRequestOptions);
+
+      expect(hasFocus).not.toHaveBeenCalled();
+      expect(nativeCreate).toHaveBeenCalledWith(mockCredentialCreationOptions);
+      expect(nativeGet).toHaveBeenCalledWith(mockCredentialRequestOptions);
+    });
+
+    it("still waits for focus after PassBundle's window, which had taken it", async () => {
+      const hasFocus = jest.fn().mockReturnValue(true);
+      window.top.document.hasFocus = hasFocus;
+      messenger.request = jest
+        .fn()
+        .mockRejectedValue({ fallbackRequested: true, keykeeperNoWindow: false });
+
+      await navigator.credentials.create(mockCredentialCreationOptions);
+
+      expect(hasFocus).toHaveBeenCalled();
+      expect(nativeCreate).toHaveBeenCalled();
+    });
+
+    it("lets the browser's own autofill request decide when PassBundle's side ends without a passkey", async () => {
+      const browserAnswer = { id: "from-the-browser" };
+      // The browser answers a few turns after PassBundle's side has ended.
+      let later: Promise<unknown> = Promise.resolve();
+      for (let turn = 0; turn < 8; turn++) {
+        later = later.then((): undefined => undefined);
+      }
+      nativeGet.mockImplementationOnce(() => later.then(() => browserAnswer));
+      messenger.request = jest.fn().mockRejectedValue(new Error("ended"));
+      const options = {
+        ...mockCredentialRequestOptions,
+        mediation: "conditional" as CredentialMediationRequirement,
+        signal: new AbortController().signal,
+      };
+
+      await expect(navigator.credentials.get(options)).resolves.toBe(browserAnswer);
     });
   });
 

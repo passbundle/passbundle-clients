@@ -23,6 +23,7 @@ import {
   AssertCredentialParams,
   CreateCredentialParams,
   FallbackRequestedError,
+  UserRequestedFallbackAbortReason,
 } from "../../abstractions/fido2/fido2-client.service.abstraction";
 import { TaskSchedulerService } from "../../scheduling/task-scheduler.service";
 
@@ -282,7 +283,11 @@ describe("FidoAuthenticatorService", () => {
                 (): unknown => null,
                 (e: unknown) => e,
               );
-            answers.push(error instanceof FallbackRequestedError);
+            // Keykeeper: and handed over before any window, so the page script takes it to the
+            // browser at once, with no wait for focus (fido2-page-script.ts).
+            answers.push(
+              error instanceof FallbackRequestedError && error.keykeeperNoWindow === true,
+            );
           }
 
           expect(answers).toEqual([true, true, true]);
@@ -392,6 +397,20 @@ describe("FidoAuthenticatorService", () => {
         const rejects = expect(result).rejects;
         await rejects.toMatchObject({ name: "NotAllowedError" });
         await rejects.toBeInstanceOf(DOMException);
+      });
+
+      // Keykeeper: the person chose the browser in PassBundle's window, which had taken focus.
+      it("says a fallback the person chose in PassBundle's window came after a window", async () => {
+        const params = createParams();
+        authenticator.makeCredential.mockImplementation(async (_params, _window, controller) => {
+          controller.abort(UserRequestedFallbackAbortReason);
+          throw new Error("closed");
+        });
+
+        const error = await client.createCredential(params, windowReference).catch((e) => e);
+
+        expect(error).toBeInstanceOf(FallbackRequestedError);
+        expect(error.keykeeperNoWindow).toBe(false);
       });
 
       it("should throw FallbackRequestedError if passkeys state is not enabled", async () => {

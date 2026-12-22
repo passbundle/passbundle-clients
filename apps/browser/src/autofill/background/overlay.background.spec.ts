@@ -411,21 +411,27 @@ describe("OverlayBackground", () => {
         );
       });
 
-      // Keykeeper: the page around a frame sees a window message, so it goes only to the
-      // parent's exact origin, with a token the frames passing it on must show (DESIGN.md, "What
-      // a web page learns from the extension").
+      // Keykeeper: the page around a frame sees a window message, so it carries only a token,
+      // goes only to the parent's exact origin, and only for the frame with the field the person
+      // is in; each frame above reports the offset it measured, and the background checks that
+      // it's the frame above the last and adds the offsets up itself (DESIGN.md, "What a web page
+      // learns from the extension").
       describe("by window message", () => {
         const tab = () => createChromeTabMock({ id: tabId });
         const frames: Record<number, { parentFrameId: number; url: string }> = {
           0: { parentFrameId: -1, url: "https://top.example.test/" },
           1: { parentFrameId: 2, url: "https://inner.example.test/login" },
           2: { parentFrameId: 0, url: "https://middle.example.test/frame?x=1" },
+          3: { parentFrameId: 0, url: "https://sibling.example.test/" },
         };
         const askedToken = () => {
           const call = tabsSendMessageSpy.mock.calls.find(
             ([, message]) => message?.command === "getSubFrameOffsetsFromWindowMessage",
           );
           return call?.[1]?.keykeeperToken as string | undefined;
+        };
+        const focusIn = (frameId: number) => {
+          overlayBackground["focusedFieldData"] = { tabId, frameId } as any;
         };
         const ask = async (frameId = 1) => {
           tabsSendMessageSpy.mockResolvedValue(null);
@@ -435,11 +441,16 @@ describe("OverlayBackground", () => {
           );
           await flushPromises();
         };
-        const continueFrom = async (frameId: number, keykeeperToken: unknown) => {
+        const report = async (
+          frameId: number,
+          keykeeperToken: unknown,
+          offsets: { top: unknown; left: unknown } = { top: 10, left: 20 },
+          inTab = tab(),
+        ) => {
           const sendResponse = jest.fn();
           sendMockExtensionMessage(
-            { command: "keykeeperSubFramePositioning", keykeeperToken },
-            mock<chrome.runtime.MessageSender>({ tab: tab(), frameId }),
+            { command: "keykeeperSubFramePositioning", keykeeperToken, ...offsets },
+            mock<chrome.runtime.MessageSender>({ tab: inTab, frameId }),
             sendResponse,
           );
           await flushPromises();
@@ -450,9 +461,10 @@ describe("OverlayBackground", () => {
           getFrameDetailsSpy.mockImplementation(({ frameId }: { frameId: number }) =>
             Promise.resolve(frames[frameId] as chrome.webNavigation.GetFrameResultDetails),
           );
+          focusIn(1);
         });
 
-        it("asks the frame to post only to its parent's exact origin, with a token", async () => {
+        it("asks the frame to post only a token, to its parent's exact origin", async () => {
           await ask();
 
           const asked = tabsSendMessageSpy.mock.calls.find(
@@ -470,6 +482,14 @@ describe("OverlayBackground", () => {
           expect(subFrameOffsetsSpy[tabId]).toStrictEqual(new Map([[1, null]]));
         });
 
+        it("asks nothing of a frame the person isn't in", async () => {
+          focusIn(3);
+
+          await ask();
+
+          expect(askedToken()).toBeUndefined();
+        });
+
         it("asks nothing when the parent has no origin to post to", async () => {
           frames[2] = { parentFrameId: 0, url: "about:blank" };
 
@@ -479,84 +499,68 @@ describe("OverlayBackground", () => {
           frames[2] = { parentFrameId: 0, url: "https://middle.example.test/frame?x=1" };
         });
 
-        it("tells a frame passing it on its id and its parent's origin, and the top frame no origin", async () => {
+        it("adds up the offsets each frame above reports, in order, and keeps the result from the top", async () => {
           await ask();
           const token = askedToken();
 
-          await expect(continueFrom(2, token)).resolves.toEqual({
+          await expect(report(2, token, { top: 10, left: 20 })).resolves.toEqual({
             frameId: 2,
             parentOrigin: "https://top.example.test",
           });
-          await expect(continueFrom(0, token)).resolves.toEqual({
+          await expect(report(0, token, { top: 100, left: 200 })).resolves.toEqual({
             frameId: 0,
             parentOrigin: null,
           });
+
+          expect(subFrameOffsetsSpy[tabId].get(1)).toEqual({
+            frameId: 1,
+            top: 110,
+            left: 220,
+            parentFrameIds: [0, 2, 0],
+          });
+          await expect(report(0, token)).resolves.toBeNull();
         });
 
-        it("tells nothing for a token it never gave, or none", async () => {
-          await ask();
-
-          await expect(continueFrom(2, "made-up")).resolves.toBeNull();
-          await expect(continueFrom(2, undefined)).resolves.toBeNull();
-        });
-
-        it("tells nothing for its token in another tab", async () => {
-          await ask();
-          const token = askedToken();
-          const sendResponse = jest.fn();
-
-          sendMockExtensionMessage(
-            { command: "keykeeperSubFramePositioning", keykeeperToken: token },
-            mock<chrome.runtime.MessageSender>({
-              tab: createChromeTabMock({ id: tabId + 1 }),
-              frameId: 2,
-            }),
-            sendResponse,
-          );
-          await flushPromises();
-
-          expect(sendResponse).toHaveBeenCalledWith(null);
-        });
-
-        it("takes the result from the top frame, for the frame it asked, once", async () => {
+        it("takes a report only from the frame above the last: none may skip a step or answer for another", async () => {
           await ask();
           const token = askedToken();
-          const subFrameData = { frameId: 9, left: 10, top: 10, parentFrameIds: [0, 2] };
 
-          sendMockExtensionMessage(
-            { command: "updateSubFrameData", subFrameData, keykeeperToken: token },
-            mock<chrome.runtime.MessageSender>({ tab: tab(), frameId: 0 }),
-          );
-          await flushPromises();
+          await expect(report(0, token)).resolves.toBeNull();
+          await expect(report(3, token)).resolves.toBeNull();
+          await expect(report(2, token)).resolves.toEqual(expect.objectContaining({ frameId: 2 }));
+          await expect(report(2, token)).resolves.toBeNull();
+        });
 
-          expect(subFrameOffsetsSpy[tabId]).toStrictEqual(
-            new Map([[1, { ...subFrameData, frameId: 1 }]]),
-          );
+        it("takes no report without its token, in another tab, or without measured numbers", async () => {
+          await ask();
+          const token = askedToken();
+
+          await expect(report(2, "made-up")).resolves.toBeNull();
+          await expect(report(2, undefined)).resolves.toBeNull();
+          await expect(
+            report(2, token, { top: 10, left: 20 }, createChromeTabMock({ id: tabId + 1 })),
+          ).resolves.toBeNull();
+          await expect(report(2, token, { top: "10", left: 20 })).resolves.toBeNull();
+          await expect(report(2, token, { top: Number.NaN, left: 20 })).resolves.toBeNull();
+        });
+
+        it("ignores a result a frame's script sends itself", async () => {
+          await ask();
+          const token = askedToken();
 
           sendMockExtensionMessage(
             {
               command: "updateSubFrameData",
-              subFrameData: { ...subFrameData, left: 99 },
-              keykeeperToken: token,
+              subFrameData: { frameId: 1, left: -300, top: -400 },
             },
             mock<chrome.runtime.MessageSender>({ tab: tab(), frameId: 0 }),
           );
-          await flushPromises();
-
-          expect(subFrameOffsetsSpy[tabId].get(1)).toEqual({ ...subFrameData, frameId: 1 });
-        });
-
-        it("ignores a result without its token, or from a frame below the top", async () => {
-          await ask();
-          const token = askedToken();
-          const subFrameData = { frameId: 1, left: 10, top: 10 };
-
           sendMockExtensionMessage(
-            { command: "updateSubFrameData", subFrameData },
-            mock<chrome.runtime.MessageSender>({ tab: tab(), frameId: 0 }),
-          );
-          sendMockExtensionMessage(
-            { command: "updateSubFrameData", subFrameData, keykeeperToken: token },
+            {
+              command: "updateSubFrameData",
+              subFrameData: { frameId: 1, left: -300, top: -400 },
+              keykeeperToken: token,
+            },
             mock<chrome.runtime.MessageSender>({ tab: tab(), frameId: 2 }),
           );
           await flushPromises();
@@ -3572,20 +3576,61 @@ describe("OverlayBackground", () => {
       });
     });
 
+    // Keykeeper: only for a positioning the background asked for, and for the frame it asked
+    // about, once, never a frame the message names (DESIGN.md, "What a web page learns from the
+    // extension").
     describe("destroyAutofillInlineMenuListeners", () => {
-      it("sends a message to the passed frameId that triggers a destruction of the inline menu listeners on that frame", () => {
+      const asked = (token: string, frameId = 10) =>
+        overlayBackground["keykeeperSubFramePositionings"].set(token, {
+          tabId: 1,
+          frameId,
+          nextFrameId: 0,
+          top: 0,
+          left: 0,
+          parentFrameIds: [0],
+          hops: 0,
+          asked: Date.now(),
+        });
+
+      it("takes down the menu listeners of the frame it asked about, once", () => {
         const sender = mock<chrome.runtime.MessageSender>({ tab: { id: 1 }, frameId: 0 });
+        asked("token-1");
 
         sendMockExtensionMessage(
-          { command: "destroyAutofillInlineMenuListeners", subFrameData: { frameId: 10 } },
+          {
+            command: "destroyAutofillInlineMenuListeners",
+            keykeeperToken: "token-1",
+            subFrameData: { frameId: 0 },
+          },
+          sender,
+        );
+        sendMockExtensionMessage(
+          { command: "destroyAutofillInlineMenuListeners", keykeeperToken: "token-1" },
           sender,
         );
 
+        expect(tabsSendMessageSpy).toHaveBeenCalledTimes(1);
         expect(tabsSendMessageSpy).toHaveBeenCalledWith(
           sender.tab,
           { command: "destroyAutofillInlineMenuListeners" },
           { frameId: 10 },
         );
+      });
+
+      it("takes down nothing for a frame a message names without the background's token", () => {
+        const sender = mock<chrome.runtime.MessageSender>({ tab: { id: 1 }, frameId: 2 });
+
+        sendMockExtensionMessage(
+          { command: "destroyAutofillInlineMenuListeners", subFrameData: { frameId: 0 } },
+          sender,
+        );
+        asked("token-2");
+        sendMockExtensionMessage(
+          { command: "destroyAutofillInlineMenuListeners", keykeeperToken: "token-2" },
+          mock<chrome.runtime.MessageSender>({ tab: { id: 2 }, frameId: 0 }),
+        );
+
+        expect(tabsSendMessageSpy).not.toHaveBeenCalled();
       });
     });
 

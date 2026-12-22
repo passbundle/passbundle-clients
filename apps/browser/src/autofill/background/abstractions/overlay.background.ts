@@ -159,6 +159,9 @@ export type OverlayBackgroundExtensionMessage = {
   // Keykeeper: a sub-frame positioning the background asked for by window message
   // (overlay.background.ts, keykeeperAskSubFrameByWindowMessage).
   keykeeperToken?: string;
+  // Keykeeper: where, in a frame's own view, the frame below it sits (that positioning).
+  top?: number;
+  left?: number;
 } & OverlayAddNewItemMessage &
   CloseInlineMenuMessage &
   ToggleInlineMenuHiddenMessage &

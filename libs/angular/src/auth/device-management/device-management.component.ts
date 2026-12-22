@@ -6,6 +6,7 @@ import { firstValueFrom } from "rxjs";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
 import { AuthRequestApiServiceAbstraction } from "@bitwarden/auth/common";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { DevicesServiceAbstraction } from "@bitwarden/common/auth/abstractions/devices/devices.service.abstraction";
 import {
@@ -13,6 +14,7 @@ import {
   DeviceResponse,
 } from "@bitwarden/common/auth/abstractions/devices/responses/device.response";
 import { DeviceView } from "@bitwarden/common/auth/abstractions/devices/views/device.view";
+import { keykeeperSignedInDevices } from "@bitwarden/common/auth/keykeeper/sign-ins";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { PendingAuthRequestsStateService } from "@bitwarden/common/auth/services/auth-request-answering/pending-auth-requests.state";
 import { DeviceType, DeviceTypeMetadata } from "@bitwarden/common/enums";
@@ -21,7 +23,13 @@ import { ConfigService } from "@bitwarden/common/platform/abstractions/config/co
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { ValidationService } from "@bitwarden/common/platform/abstractions/validation.service";
 import { MessageListener } from "@bitwarden/common/platform/messaging";
-import { ButtonModule, DialogService, IconModule, PopoverModule } from "@bitwarden/components";
+import {
+  ButtonModule,
+  DialogService,
+  IconModule,
+  PopoverModule,
+  ToastService,
+} from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
 import { LoginApprovalDialogComponent } from "../login-approval";
@@ -29,6 +37,7 @@ import { LoginApprovalDialogComponent } from "../login-approval";
 import { DeviceManagementComponentServiceAbstraction } from "./device-management-component.service.abstraction";
 import { DeviceManagementItemGroupComponent } from "./device-management-item-group.component";
 import { DeviceManagementTableComponent } from "./device-management-table.component";
+import { keykeeperSignOutDeviceAsked } from "./keykeeper-device-sign-out";
 import {
   clearAuthRequestAndSortDevices,
   sortDevices,
@@ -49,6 +58,8 @@ export interface DeviceDisplayData {
   loginStatus: string;
   pendingAuthRequest: DevicePendingAuthRequest | null;
   recentlyActiveText: string;
+  /** Keykeeper: signed in now, so "Sign out" has something to sign out. */
+  canSignOut: boolean;
 }
 
 /**
@@ -83,9 +94,12 @@ export class DeviceManagementComponent implements OnInit {
   protected showHeaderInfo = false;
   // TODO: PM-34091 - Remove this property and the configService injection; always show recently active.
   protected showRecentlyActive = false;
+  /** Keykeeper: "Sign out" for each device signed in now (the web vault only). */
+  protected showSignOut = false;
 
   constructor(
     private readonly accountService: AccountService,
+    private readonly apiService: ApiService,
     private readonly authRequestApiService: AuthRequestApiServiceAbstraction,
     private readonly configService: ConfigService,
     private readonly destroyRef: DestroyRef,
@@ -95,9 +109,11 @@ export class DeviceManagementComponent implements OnInit {
     private readonly i18nService: I18nService,
     private readonly messageListener: MessageListener,
     private readonly pendingAuthRequestStateService: PendingAuthRequestsStateService,
+    private readonly toastService: ToastService,
     private readonly validationService: ValidationService,
   ) {
     this.showHeaderInfo = this.deviceManagementComponentService.showHeaderInformation();
+    this.showSignOut = this.deviceManagementComponentService.showSignOut();
   }
 
   async ngOnInit() {
@@ -129,11 +145,43 @@ export class DeviceManagementComponent implements OnInit {
         return;
       }
 
-      this.devices = this.mapDevicesToDisplayData(devices, currentDevice);
+      const signedIn = await this.signedInNow();
+      this.devices = this.mapDevicesToDisplayData(devices, currentDevice).map((device) => ({
+        ...device,
+        canSignOut: signedIn.has(device.identifier),
+      }));
     } catch (e) {
       this.validationService.showError(e);
     } finally {
       this.initializing = false;
+    }
+  }
+
+  /**
+   * Keykeeper: the identifiers of the devices signed in now, where "Sign out"
+   * is shown. None if the server can't say: the list shows as it would.
+   */
+  private async signedInNow(): Promise<Set<string>> {
+    if (!this.showSignOut) {
+      return new Set();
+    }
+    try {
+      return await keykeeperSignedInDevices(this.apiService);
+    } catch {
+      return new Set();
+    }
+  }
+
+  /** Keykeeper: "Sign out", asked first; the list is read again once it's done. */
+  protected async signOut(device: DeviceDisplayData) {
+    const signedOut = await keykeeperSignOutDeviceAsked(device, {
+      apiService: this.apiService,
+      dialogService: this.dialogService,
+      i18nService: this.i18nService,
+      toastService: this.toastService,
+    });
+    if (signedOut) {
+      await this.loadDevices();
     }
   }
 
@@ -178,6 +226,7 @@ export class DeviceManagementComponent implements OnInit {
             loginStatus: this.getLoginStatus(device, currentDevice),
             pendingAuthRequest: device.devicePendingAuthRequest ?? null,
             recentlyActiveText: this.getRecentlyActiveText(lastActivityDate),
+            canSignOut: false,
           };
         })
         .filter((device) => device !== null)
@@ -211,6 +260,7 @@ export class DeviceManagementComponent implements OnInit {
         creationDate: authRequestResponse.creationDate,
       },
       recentlyActiveText: "",
+      canSignOut: false,
     };
 
     // If the device already exists in the DB, update the device id and first login date

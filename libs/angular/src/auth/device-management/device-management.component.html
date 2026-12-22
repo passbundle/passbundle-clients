@@ -36,7 +36,9 @@
     ngClass="tw-hidden md:tw-block"
     [devices]="devices"
     [showRecentlyActive]="showRecentlyActive"
+    [showSignOut]="showSignOut"
     (onAuthRequestAnswered)="handleAuthRequestAnswered($event)"
+    (onSignOut)="signOut($event)"
   ></auth-device-management-table>
 
   <!-- List View: displays on small screens -->
@@ -45,6 +47,8 @@
     ngClass="md:tw-hidden"
     [devices]="devices"
     [showRecentlyActive]="showRecentlyActive"
+    [showSignOut]="showSignOut"
     (onAuthRequestAnswered)="handleAuthRequestAnswered($event)"
+    (onSignOut)="signOut($event)"
   ></auth-device-management-item-group>
 }

@@ -6,7 +6,11 @@ import { BehaviorSubject, of } from "rxjs";
 import { OrganizationUserApiService } from "@bitwarden/admin-console/common";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
-import { KeyService } from "@bitwarden/key-management";
+import {
+  KeyService,
+  KeykeeperNoOrganizationRecoveryKeyError,
+  wrapUserKeyForRecovery,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService } from "@bitwarden/legacy-crypto";
 
@@ -18,6 +22,23 @@ import { UserId } from "../../types/guid";
 import { Account, AccountService } from "../abstractions/account.service";
 
 import { PasswordResetEnrollmentServiceImplementation } from "./password-reset-enrollment.service.implementation";
+
+// Keykeeper: the wrap itself is tested against the vectors in
+// libs/key-management (account-recovery.spec.ts); noble's ESM doesn't load in
+// this library's jest, so here it's the call that's checked.
+jest.mock("@bitwarden/key-management", () => ({
+  ...jest.requireActual("@bitwarden/key-management"),
+  wrapUserKeyForRecovery: jest.fn(),
+}));
+
+/** A hybrid public key in the form the apps check (format 1, MLKEM1024-P384, 1,668 bytes). */
+function hybridPublicKey(): Uint8Array {
+  const key = new Uint8Array(1668).fill(7);
+  key.set([1, 0x00, 0x51]);
+  key[3 + 1568] = 0x04;
+  return key;
+}
+const toB64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
 describe("PasswordResetEnrollmentServiceImplementation", () => {
   const activeAccountSubject = new BehaviorSubject<Account | null>(null);
@@ -31,6 +52,7 @@ describe("PasswordResetEnrollmentServiceImplementation", () => {
   let service: PasswordResetEnrollmentServiceImplementation;
 
   beforeEach(() => {
+    jest.mocked(wrapUserKeyForRecovery).mockReset();
     organizationApiService = mock<OrganizationApiServiceAbstraction>();
     accountService = mock<AccountService>();
     accountService.activeAccount$ = activeAccountSubject;
@@ -90,13 +112,17 @@ describe("PasswordResetEnrollmentServiceImplementation", () => {
       await expect(result).rejects.toThrow("resetPasswordOrgKeysError");
     });
 
+    // Keykeeper: the user key goes to the organization's quantum-safe key
+    // (purpose 2, bound to the organization and the account), never to its RSA
+    // key (DESIGN.md in the meta repo, "Account recovery (piece 2)").
     it("should enroll the user when no user id or key is provided", async () => {
-      const orgKeyResponse = {
+      const organizationKey = hybridPublicKey();
+      organizationApiService.getKeys.mockResolvedValue({
         publicKey: "publicKey",
         privateKey: "privateKey",
-      };
-      const encryptedKey = { encryptedString: "encryptedString" };
-      organizationApiService.getKeys.mockResolvedValue(orgKeyResponse as any);
+        keykeeperKemPublicKey: toB64(organizationKey),
+      } as any);
+      jest.mocked(wrapUserKeyForRecovery).mockResolvedValue("pq1.wrapped");
 
       const user1AccountInfo = mockAccountInfoWith({
         name: "Test User 1",
@@ -104,42 +130,86 @@ describe("PasswordResetEnrollmentServiceImplementation", () => {
       });
       activeAccountSubject.next(Object.assign(user1AccountInfo, { id: "userId" as UserId }));
 
-      keyService.userKey$.mockReturnValue(of({ key: "key" } as any));
-      encryptService.encapsulateKeyUnsigned.mockResolvedValue(encryptedKey as any);
+      const userKey = { key: "key" } as any;
+      keyService.userKey$.mockReturnValue(of(userKey));
 
       await service.enroll("orgId");
 
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+      expect(wrapUserKeyForRecovery).toHaveBeenCalledWith(
+        userKey,
+        "orgId",
+        "userId",
+        organizationKey,
+      );
       expect(
         organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
       ).toHaveBeenCalledWith(
         "orgId",
         "userId",
-        expect.objectContaining({
-          resetPasswordKey: encryptedKey.encryptedString,
-        }),
+        expect.objectContaining({ resetPasswordKey: "pq1.wrapped" }),
       );
     });
 
     it("should enroll the user when a user id and key is provided", async () => {
-      const orgKeyResponse = {
+      const organizationKey = hybridPublicKey();
+      organizationApiService.getKeys.mockResolvedValue({
         publicKey: "publicKey",
         privateKey: "privateKey",
-      };
-      const encryptedKey = { encryptedString: "encryptedString" };
-      organizationApiService.getKeys.mockResolvedValue(orgKeyResponse as any);
-      encryptService.encapsulateKeyUnsigned.mockResolvedValue(encryptedKey as any);
+        keykeeperKemPublicKey: toB64(organizationKey),
+      } as any);
+      jest.mocked(wrapUserKeyForRecovery).mockResolvedValue("pq1.wrapped");
+      const userKey = { key: "key" } as any;
 
-      await service.enroll("orgId", "userId", { key: "key" } as any);
+      await service.enroll("orgId", "userId", userKey);
 
+      expect(wrapUserKeyForRecovery).toHaveBeenCalledWith(
+        userKey,
+        "orgId",
+        "userId",
+        organizationKey,
+      );
       expect(
         organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
       ).toHaveBeenCalledWith(
         "orgId",
         "userId",
-        expect.objectContaining({
-          resetPasswordKey: encryptedKey.encryptedString,
-        }),
+        expect.objectContaining({ resetPasswordKey: "pq1.wrapped" }),
       );
+    });
+
+    it("sends nothing for an organization without a quantum-safe key, never wrapping to its RSA key", async () => {
+      for (const keykeeperKemPublicKey of [null, undefined, ""]) {
+        organizationApiService.getKeys.mockResolvedValue({
+          publicKey: "publicKey",
+          privateKey: "privateKey",
+          keykeeperKemPublicKey,
+        } as any);
+
+        await expect(
+          service.enroll("orgId", "userId", { key: "key" } as any),
+        ).rejects.toBeInstanceOf(KeykeeperNoOrganizationRecoveryKeyError);
+      }
+      expect(wrapUserKeyForRecovery).not.toHaveBeenCalled();
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+      expect(
+        organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
+      ).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing when the server's quantum-safe key isn't one", async () => {
+      organizationApiService.getKeys.mockResolvedValue({
+        publicKey: "publicKey",
+        privateKey: "privateKey",
+        // An RSA public key (SubjectPublicKeyInfo) where the hybrid key goes.
+        keykeeperKemPublicKey: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA",
+      } as any);
+
+      await expect(service.enroll("orgId", "userId", { key: "key" } as any)).rejects.toThrow();
+      expect(wrapUserKeyForRecovery).not.toHaveBeenCalled();
+      expect(
+        organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
+      ).not.toHaveBeenCalled();
     });
   });
 });

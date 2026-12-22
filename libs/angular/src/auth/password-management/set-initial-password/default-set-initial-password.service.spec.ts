@@ -40,7 +40,12 @@ import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { makeEncString, makeSymmetricCryptoKey } from "@bitwarden/common/spec";
 import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { MasterKey, UserKey, UserPrivateKey, UserPublicKey } from "@bitwarden/common/types/key";
-import { KdfConfigService, KeyService } from "@bitwarden/key-management";
+import {
+  KdfConfigService,
+  KeyService,
+  KeykeeperNoOrganizationRecoveryKeyError,
+  wrapUserKeyForRecovery,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   DEFAULT_KDF_CONFIG,
@@ -67,6 +72,24 @@ import {
   SetInitialPasswordTdeUserWithPermissionCredentials,
   SetInitialPasswordUserType,
 } from "./set-initial-password.service.abstraction";
+
+// Keykeeper: the recovery wrap itself is tested against the vectors in
+// libs/key-management (account-recovery.spec.ts); here it's the call that's
+// checked: the organization's quantum-safe key, never its RSA key (DESIGN.md in
+// the meta repo, "Account recovery (piece 2)").
+jest.mock("@bitwarden/key-management", () => ({
+  ...jest.requireActual("@bitwarden/key-management"),
+  wrapUserKeyForRecovery: jest.fn(),
+}));
+
+/** A hybrid public key in the form the apps check (format 1, MLKEM1024-P384, 1,668 bytes). */
+const HYBRID_PUBLIC_KEY = (() => {
+  const key = new Uint8Array(1668).fill(7);
+  key.set([1, 0x00, 0x51]);
+  key[3 + 1568] = 0x04;
+  return key;
+})();
+const HYBRID_PUBLIC_KEY_B64 = Buffer.from(HYBRID_PUBLIC_KEY).toString("base64");
 
 describe("DefaultSetInitialPasswordService", () => {
   let sut: SetInitialPasswordService;
@@ -187,8 +210,10 @@ describe("DefaultSetInitialPasswordService", () => {
       organizationKeys = {
         privateKey: "orgPrivateKey",
         publicKey: "orgPublicKey",
+        keykeeperKemPublicKey: HYBRID_PUBLIC_KEY_B64,
       } as OrganizationKeysResponse;
       orgPublicKeyEncryptedUserKey = new EncString("orgPublicKeyEncryptedUserKey");
+      jest.mocked(wrapUserKeyForRecovery).mockReset();
 
       userDecryptionOptions = new UserDecryptionOptions({ hasMasterPassword: true });
       userDecryptionOptionsSubject = new BehaviorSubject(userDecryptionOptions);
@@ -252,7 +277,9 @@ describe("DefaultSetInitialPasswordService", () => {
       // Mock handleResetPasswordAutoEnrollOld() values
       if (config.resetPasswordAutoEnroll) {
         organizationApiService.getKeys.mockResolvedValue(organizationKeys);
-        encryptService.encapsulateKeyUnsigned.mockResolvedValue(orgPublicKeyEncryptedUserKey);
+        jest
+          .mocked(wrapUserKeyForRecovery)
+          .mockResolvedValue(orgPublicKeyEncryptedUserKey.encryptedString!);
         keyService.userKey$.mockReturnValue(of(userKey));
       }
     }
@@ -504,6 +531,13 @@ describe("DefaultSetInitialPasswordService", () => {
 
             // Assert
             expect(masterPasswordApiService.setPassword).toHaveBeenCalledWith(setPasswordRequest);
+            expect(wrapUserKeyForRecovery).toHaveBeenCalledWith(
+              expect.anything(),
+              credentials.orgId,
+              userId,
+              HYBRID_PUBLIC_KEY,
+            );
+            expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
             expect(
               organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
             ).toHaveBeenCalledWith(credentials.orgId, userId, enrollmentRequest);
@@ -529,36 +563,28 @@ describe("DefaultSetInitialPasswordService", () => {
             ).not.toHaveBeenCalled();
           });
 
-          ["orgPublicKeyEncryptedUserKey", "orgPublicKeyEncryptedUserKey.encryptedString"].forEach(
-            (property) => {
-              it("should throw if orgPublicKeyEncryptedUserKey is not found", async () => {
-                // Arrange
-                credentials.resetPasswordAutoEnroll = true;
+          it("should throw if the organization has no quantum-safe key, sending nothing", async () => {
+            // Arrange
+            credentials.resetPasswordAutoEnroll = true;
+            organizationKeys = {
+              privateKey: "orgPrivateKey",
+              publicKey: "orgPublicKey",
+            } as OrganizationKeysResponse;
 
-                if (property === "orgPublicKeyEncryptedUserKey") {
-                  orgPublicKeyEncryptedUserKey = null;
-                } else {
-                  orgPublicKeyEncryptedUserKey.encryptedString = "" as EncryptedString;
-                }
+            setupMocks({ ...defaultMockConfig, resetPasswordAutoEnroll: true });
 
-                setupMocks({ ...defaultMockConfig, resetPasswordAutoEnroll: true });
+            // Act
+            const promise = sut.setInitialPassword(credentials, userType, userId);
 
-                // Act
-                const promise = sut.setInitialPassword(credentials, userType, userId);
-
-                // Assert
-                await expect(promise).rejects.toThrow(
-                  "orgPublicKeyEncryptedUserKey not found. Could not handle reset password auto enroll.",
-                );
-                expect(masterPasswordApiService.setPassword).toHaveBeenCalledWith(
-                  setPasswordRequest,
-                );
-                expect(
-                  organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
-                ).not.toHaveBeenCalled();
-              });
-            },
-          );
+            // Assert
+            await expect(promise).rejects.toBeInstanceOf(KeykeeperNoOrganizationRecoveryKeyError);
+            expect(masterPasswordApiService.setPassword).toHaveBeenCalledWith(setPasswordRequest);
+            expect(wrapUserKeyForRecovery).not.toHaveBeenCalled();
+            expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+            expect(
+              organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
+            ).not.toHaveBeenCalled();
+          });
         });
 
         describe("given resetPasswordAutoEnroll is false", () => {
@@ -730,6 +756,13 @@ describe("DefaultSetInitialPasswordService", () => {
 
             // Assert
             expect(masterPasswordApiService.setPassword).toHaveBeenCalledWith(setPasswordRequest);
+            expect(wrapUserKeyForRecovery).toHaveBeenCalledWith(
+              expect.anything(),
+              credentials.orgId,
+              userId,
+              HYBRID_PUBLIC_KEY,
+            );
+            expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
             expect(
               organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
             ).toHaveBeenCalledWith(credentials.orgId, userId, enrollmentRequest);
@@ -1337,11 +1370,15 @@ describe("DefaultSetInitialPasswordService", () => {
           organizationKeys = {
             privateKey: "orgPrivateKey",
             publicKey: "orgPublicKey",
+            keykeeperKemPublicKey: HYBRID_PUBLIC_KEY_B64,
           } as OrganizationKeysResponse;
           organizationApiService.getKeys.mockResolvedValue(organizationKeys);
 
           orgPublicKeyEncryptedUserKey = new EncString("orgPublicKeyEncryptedUserKey");
-          encryptService.encapsulateKeyUnsigned.mockResolvedValue(orgPublicKeyEncryptedUserKey);
+          jest
+            .mocked(wrapUserKeyForRecovery)
+            .mockReset()
+            .mockResolvedValue(orgPublicKeyEncryptedUserKey.encryptedString!);
 
           enrollmentRequest = new OrganizationUserResetPasswordEnrollmentRequest();
           enrollmentRequest.masterPasswordHash =
@@ -1364,30 +1401,23 @@ describe("DefaultSetInitialPasswordService", () => {
           );
         });
 
-        it("should throw if orgPublicKeyEncryptedUserKey is not found", async () => {
+        it("should throw if the organization has no quantum-safe key, sending nothing", async () => {
           // Arrange
-          encryptService.encapsulateKeyUnsigned.mockResolvedValue(null as unknown as EncString);
+          organizationApiService.getKeys.mockResolvedValue({
+            privateKey: "orgPrivateKey",
+            publicKey: "orgPublicKey",
+          } as OrganizationKeysResponse);
 
           // Act
           const promise = sut.setInitialPasswordTdeUserWithPermission(credentials, userId);
 
           // Assert
-          await expect(promise).rejects.toThrow(
-            "orgPublicKeyEncryptedUserKey not found. Could not handle reset password auto enroll.",
-          );
-        });
-
-        it("should throw if orgPublicKeyEncryptedUserKey.encryptedString is not found", async () => {
-          // Arrange
-          orgPublicKeyEncryptedUserKey.encryptedString = null as unknown as any;
-
-          // Act
-          const promise = sut.setInitialPasswordTdeUserWithPermission(credentials, userId);
-
-          // Assert
-          await expect(promise).rejects.toThrow(
-            "orgPublicKeyEncryptedUserKey not found. Could not handle reset password auto enroll.",
-          );
+          await expect(promise).rejects.toBeInstanceOf(KeykeeperNoOrganizationRecoveryKeyError);
+          expect(wrapUserKeyForRecovery).not.toHaveBeenCalled();
+          expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+          expect(
+            organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
+          ).not.toHaveBeenCalled();
         });
 
         it("should call the API method to handle reset password (account recovery) auto enroll", async () => {
@@ -1398,6 +1428,12 @@ describe("DefaultSetInitialPasswordService", () => {
           expect(
             organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
           ).toHaveBeenCalledTimes(1);
+          expect(wrapUserKeyForRecovery).toHaveBeenCalledWith(
+            expect.anything(),
+            credentials.orgId,
+            userId,
+            HYBRID_PUBLIC_KEY,
+          );
           expect(
             organizationUserApiService.putOrganizationUserResetPasswordEnrollment,
           ).toHaveBeenCalledWith(credentials.orgId, userId, enrollmentRequest);

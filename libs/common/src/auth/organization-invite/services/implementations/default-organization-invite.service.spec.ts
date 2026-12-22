@@ -10,7 +10,11 @@ import { LogoutService } from "@bitwarden/auth/common";
 import { newGuid } from "@bitwarden/guid";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
-import { KeyService } from "@bitwarden/key-management";
+import {
+  KeyService,
+  KeykeeperNoOrganizationRecoveryKeyError,
+  wrapUserKeyForRecovery,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService, EncString, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 import { OrganizationInviteLinkApiService } from "@bitwarden/organization-invite-link";
@@ -31,7 +35,6 @@ import { ErrorResponse } from "../../../../models/response/error.response";
 import { ConfigService } from "../../../../platform/abstractions/config/config.service";
 import { I18nService } from "../../../../platform/abstractions/i18n.service";
 import { LogService } from "../../../../platform/abstractions/log.service";
-import { Utils } from "../../../../platform/misc/utils";
 import { MockSdkService } from "../../../../platform/spec/mock-sdk.service";
 import { OrgKey } from "../../../../types/key";
 import { DeepLinkRedirectService } from "../../../deep-link-redirect";
@@ -42,6 +45,23 @@ import { OpenOrgInviteAcceptResult } from "../../types/open-org-invite-accept-re
 
 import { DefaultOrganizationInviteService } from "./default-organization-invite.service";
 import { EMAIL_SEALED_OPEN_ORG_INVITE_SECRET_RECORD_DISK_LOCAL } from "./sealed-open-org-invite-secret.state";
+
+// Keykeeper: the wrap itself is tested against the vectors in
+// libs/key-management (account-recovery.spec.ts); noble's ESM doesn't load in
+// this library's jest, so here it's the call that's checked.
+jest.mock("@bitwarden/key-management", () => ({
+  ...jest.requireActual("@bitwarden/key-management"),
+  wrapUserKeyForRecovery: jest.fn(),
+}));
+
+/** A hybrid public key in the form the apps check (format 1, MLKEM1024-P384, 1,668 bytes). */
+const HYBRID_PUBLIC_KEY = (() => {
+  const key = new Uint8Array(1668).fill(7);
+  key.set([1, 0x00, 0x51]);
+  key[3 + 1568] = 0x04;
+  return key;
+})();
+const HYBRID_PUBLIC_KEY_B64 = Buffer.from(HYBRID_PUBLIC_KEY).toString("base64");
 
 describe("DefaultOrganizationInviteService", () => {
   let sut: DefaultOrganizationInviteService;
@@ -441,12 +461,11 @@ describe("DefaultOrganizationInviteService", () => {
         new OrganizationKeysResponse({
           privateKey: "privateKey",
           publicKey: "publicKey",
+          keykeeperKemPublicKey: HYBRID_PUBLIC_KEY_B64,
         }),
       );
       keyService.userKey$.mockReturnValue(new BehaviorSubject({ key: "userKey" } as any));
-      encryptService.encapsulateKeyUnsigned.mockResolvedValue({
-        encryptedString: "encryptedString",
-      } as EncString);
+      jest.mocked(wrapUserKeyForRecovery).mockResolvedValue("pq1.wrapped");
 
       policyService.getResetPasswordPolicyOptions.mockReturnValue([
         {
@@ -458,11 +477,20 @@ describe("DefaultOrganizationInviteService", () => {
       const result = await sut.validateAndAcceptDirectOrgInvite(invite, activeUserId, acceptOrgUrl);
 
       expect(result).toBe(true);
-      expect(encryptService.encapsulateKeyUnsigned).toHaveBeenCalledWith(
+      // Keykeeper: to the organization's quantum-safe key, for this organization
+      // and account (DESIGN.md in the meta repo, "Account recovery (piece 2)").
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+      expect(wrapUserKeyForRecovery).toHaveBeenCalledWith(
         { key: "userKey" },
-        Utils.fromB64ToArray("publicKey"),
+        invite.organizationId,
+        activeUserId,
+        HYBRID_PUBLIC_KEY,
       );
-      expect(organizationUserApiService.postOrganizationUserAccept).toHaveBeenCalled();
+      expect(organizationUserApiService.postOrganizationUserAccept).toHaveBeenCalledWith(
+        invite.organizationId,
+        invite.organizationUserId,
+        expect.objectContaining({ resetPasswordKey: "pq1.wrapped" }),
+      );
       expect(organizationUserApiService.postOrganizationUserAcceptInit).not.toHaveBeenCalled();
       const stored = await sut.getOrganizationInvite();
       expect(stored).toBeNull();
@@ -537,12 +565,14 @@ describe("DefaultOrganizationInviteService", () => {
           true,
         ]);
         organizationApiService.getKeys.mockResolvedValue(
-          new OrganizationKeysResponse({ privateKey: "privateKey", publicKey: "publicKey" }),
+          new OrganizationKeysResponse({
+            privateKey: "privateKey",
+            publicKey: "publicKey",
+            keykeeperKemPublicKey: HYBRID_PUBLIC_KEY_B64,
+          }),
         );
         keyService.userKey$.mockReturnValue(new BehaviorSubject({ key: "userKey" } as any));
-        encryptService.encapsulateKeyUnsigned.mockResolvedValue({
-          encryptedString: "encryptedString",
-        } as EncString);
+        jest.mocked(wrapUserKeyForRecovery).mockReset().mockResolvedValue("pq1.wrapped");
       });
 
       it("throws when organization keys cannot be fetched", async () => {
@@ -564,14 +594,17 @@ describe("DefaultOrganizationInviteService", () => {
         expect(organizationUserApiService.postOrganizationUserAccept).not.toHaveBeenCalled();
       });
 
-      it("throws when the encapsulated user key has a null encryptedString", async () => {
-        encryptService.encapsulateKeyUnsigned.mockResolvedValue({
-          encryptedString: null,
-        } as unknown as EncString);
+      // Keykeeper: never to its RSA key, and nothing is sent.
+      it("throws when the organization has no quantum-safe key", async () => {
+        organizationApiService.getKeys.mockResolvedValue(
+          new OrganizationKeysResponse({ privateKey: "privateKey", publicKey: "publicKey" }),
+        );
 
         await expect(
           sut.validateAndAcceptDirectOrgInvite(invite, activeUserId, acceptOrgUrl),
-        ).rejects.toThrow("Failed to encrypt user key for password reset enrollment.");
+        ).rejects.toBeInstanceOf(KeykeeperNoOrganizationRecoveryKeyError);
+        expect(wrapUserKeyForRecovery).not.toHaveBeenCalled();
+        expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
         expect(organizationUserApiService.postOrganizationUserAccept).not.toHaveBeenCalled();
       });
     });

@@ -18,14 +18,14 @@ import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
 import { UserKey } from "@bitwarden/common/types/key";
-import { HybridKeyPair, KeyService } from "@bitwarden/key-management";
-// eslint-disable-next-line no-restricted-imports
 import {
-  CryptoFunctionService,
-  EncryptService,
-  EncString,
-  LegacyCompatKeyService,
-} from "@bitwarden/legacy-crypto";
+  HybridKeyPair,
+  KeyService,
+  hybridFingerprintPhrase,
+  openRecoveryKey,
+} from "@bitwarden/key-management";
+// eslint-disable-next-line no-restricted-imports
+import { CryptoFunctionService } from "@bitwarden/legacy-crypto";
 
 import { EnrollmentPlatform, EnrollmentState, KeykeeperEnrollment } from "./enrollment";
 import { JoinRequest } from "./join-request";
@@ -33,7 +33,18 @@ import { JoinRequest } from "./join-request";
 const userId = "user-1" as UserId;
 const token = "t".repeat(43);
 const server = "https://vault.example.test";
-const orgPublicKey = Utils.fromBufferToB64(new Uint8Array([1, 2, 3, 4]).buffer);
+// Keykeeper: the organization's quantum-safe key pair, whose public key the
+// server serves (`keykeeperKemPublicKey`) beside a stand-in RSA key, which is
+// never read (DESIGN.md in the meta repo, "Account recovery (piece 2)").
+let orgPair: HybridKeyPair;
+let orgPublicKey: string;
+const rsaPublicKey = Utils.fromBufferToB64(new Uint8Array([0x30, 1, 2, 3, 4]).buffer);
+const userKeyBytes = new Uint8Array(64).fill(0x24);
+beforeAll(async () => {
+  Object.defineProperty(window, "crypto", { value: webcrypto, configurable: true });
+  orgPair = await HybridKeyPair.generate();
+  orgPublicKey = orgPair.publicKeyBase64();
+});
 const seals = new KeykeeperJoinSeals(webcrypto.subtle as unknown as SubtleCrypto);
 const joinSecret = "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8";
 const userPublicKey = new Uint8Array([9, 8, 7, 6]);
@@ -74,7 +85,6 @@ function setUp(options: Options = {}) {
   const answer = "answer" in options ? options.answer : true;
   const apiService = mock<ApiService>();
   const keyService = mock<KeyService>();
-  const encryptService = mock<EncryptService>();
   const syncService = mock<SyncService>();
   const environmentService = mock<EnvironmentService>();
   environmentService.getEnvironment$.mockReturnValue(
@@ -84,19 +94,14 @@ function setUp(options: Options = {}) {
   organizationService.organizations$.mockReturnValue(
     new BehaviorSubject(organizations as Organization[]),
   );
-  const userKey = { key: "user-key" } as unknown as UserKey;
+  const userKey = { toEncoded: () => userKeyBytes } as unknown as UserKey;
   keyService.userKey$.mockReturnValue(new BehaviorSubject(userKey));
-  const legacyCompatKeyService = mock<LegacyCompatKeyService>();
-  legacyCompatKeyService.getFingerprint.mockResolvedValue(["alpha", "bravo", "charlie"]);
   keyService.userPublicKey$.mockReturnValue(new BehaviorSubject(userPublicKey));
   // Keykeeper: the proof binds the account's quantum-safe public key (a
   // stand-in's bytes here: the proof only hashes them).
   keyService.hybridKeyPair$.mockReturnValue(
     new BehaviorSubject({ publicKey: userPublicKey } as unknown as HybridKeyPair),
   );
-  encryptService.encapsulateKeyUnsigned.mockResolvedValue({
-    encryptedString: "4.recovery",
-  } as EncString);
   let state = saved;
   const notices: [string, string][] = [];
   const asked: JoinRequest[] = [];
@@ -122,8 +127,6 @@ function setUp(options: Options = {}) {
     mock<AuthService>(),
     apiService,
     keyService,
-    legacyCompatKeyService,
-    encryptService,
     syncService,
     environmentService,
     organizationService,
@@ -150,14 +153,21 @@ function setUp(options: Options = {}) {
   const info = (accountRecovery: boolean, publicKey: string | null = orgPublicKey) => ({
     organizationId: "org-1",
     organizationName: "Acme Dental",
-    publicKey,
+    publicKey: rsaPublicKey,
+    keykeeperKemPublicKey: publicKey,
     accountRecovery,
   });
   const paths = () => apiService.send.mock.calls.map((c) => c[1]);
+  /** Whether a join sent a recovery key. */
+  const escrowed = () =>
+    apiService.send.mock.calls.some(
+      ([, path, body]) =>
+        path === "/keykeeper/enrollment/join" && (body as any)?.resetPasswordKey != null,
+    );
   return {
     enrollment,
     apiService,
-    encryptService,
+    escrowed,
     syncService,
     userKey,
     notices,
@@ -254,7 +264,7 @@ describe("Keykeeper enrollment through the install command", () => {
     expect(t.asked).toHaveLength(1);
   });
 
-  it("asks first, then joins with the user key encrypted to the organization's public key when it uses account recovery", async () => {
+  it("asks first, then joins with the user key wrapped to the organization's quantum-safe key when it uses account recovery", async () => {
     const t = setUp();
     t.respond(t.info(true));
 
@@ -265,30 +275,35 @@ describe("Keykeeper enrollment through the install command", () => {
         organizationName: "Acme Dental",
         accountRecovery: true,
         memberHealth: false,
-        fingerprint: ["alpha", "bravo", "charlie"],
+        // Keykeeper: the quantum-safe key's 8 words.
+        fingerprint: await hybridFingerprintPhrase("org-1", orgPair.publicKey),
         adminElsewhere: [],
       },
     ]);
+    expect(t.asked[0].fingerprint).toHaveLength(8);
     expect(t.paths()).toEqual([
       "/keykeeper/msp",
       "/keykeeper/enrollment/info",
       "/keykeeper/enrollment/join",
     ]);
-    expect(t.encryptService.encapsulateKeyUnsigned).toHaveBeenCalledWith(
-      t.userKey,
-      Utils.fromB64ToArray(orgPublicKey),
-    );
     expect(t.apiService.send).toHaveBeenLastCalledWith(
       "POST",
       "/keykeeper/enrollment/join",
       {
         token,
-        resetPasswordKey: "4.recovery",
+        resetPasswordKey: expect.stringMatching(/^pq1\./),
         proof: await seals.joinProof(joinSecret, "org-1", userId, userPublicKey),
       },
       true,
       true,
     );
+    // Keykeeper: purpose 2, to the organization's key, for this organization
+    // and account (DESIGN.md in the meta repo, "Account recovery (piece 2)").
+    const sent = (t.apiService.send.mock.calls.at(-1)![2] as any).resetPasswordKey;
+    expect(Array.from(await openRecoveryKey(orgPair, sent, "org-1", userId))).toEqual(
+      Array.from(userKeyBytes),
+    );
+    await expect(openRecoveryKey(orgPair, sent, "org-1", "user-2")).rejects.toThrow();
     expect(t.notices).toEqual([["You joined Acme Dental", "An admin will confirm you shortly."]]);
     // Remembered by the token's hash, never the token.
     expect(t.state()[userId]).toEqual({ tokenHash: await hash(token), result: "joined" });
@@ -302,7 +317,7 @@ describe("Keykeeper enrollment through the install command", () => {
 
     await t.enrollment.run(userId);
 
-    expect(t.encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+    expect(t.escrowed()).toBe(false);
     expect(t.apiService.send).toHaveBeenLastCalledWith(
       "POST",
       "/keykeeper/enrollment/join",
@@ -320,7 +335,7 @@ describe("Keykeeper enrollment through the install command", () => {
       expect(await t.enrollment.run(userId)).toBe("declined");
 
       expect(t.paths()).not.toContain("/keykeeper/enrollment/join");
-      expect(t.encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+      expect(t.escrowed()).toBe(false);
       expect(t.state()[userId].result).toBe("declined");
     }
 
@@ -354,7 +369,17 @@ describe("Keykeeper enrollment through the install command", () => {
     expect(await t.enrollment.run(userId)).toBe("failed");
     expect(t.asked).toEqual([]);
     expect(t.paths()).not.toContain("/keykeeper/enrollment/join");
-    expect(t.encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+    expect(t.escrowed()).toBe(false);
+    expect(t.notices[0][1]).toContain("isn't the one your IT admin's install command names");
+  });
+
+  it("refuses an install command from before, which pins the organization's RSA key, before asking", async () => {
+    const t = setUp({ joinParts: { secret: joinSecret, orgKey: fingerprintOf(rsaPublicKey) } });
+    t.respond(t.info(true));
+
+    expect(await t.enrollment.run(userId)).toBe("failed");
+    expect(t.asked).toEqual([]);
+    expect(t.paths()).not.toContain("/keykeeper/enrollment/join");
     expect(t.notices[0][1]).toContain("isn't the one your IT admin's install command names");
   });
 
@@ -362,7 +387,7 @@ describe("Keykeeper enrollment through the install command", () => {
     const old = setUp({ joinParts: { secret: null, orgKey: null } });
     old.respond(old.info(true));
     expect(await old.enrollment.run(userId)).toBe("failed");
-    expect(old.encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+    expect(old.escrowed()).toBe(false);
     expect(old.notices[0][1]).toContain("needs a newer install command");
 
     // Without account recovery, an older command still joins, with no proof: an admin approves.
@@ -433,7 +458,7 @@ describe("Keykeeper enrollment through the install command", () => {
     t.respond(t.info(true, null));
 
     expect(await t.enrollment.run(userId)).toBe("failed");
-    expect(t.encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+    expect(t.escrowed()).toBe(false);
     expect(t.paths()).not.toContain("/keykeeper/enrollment/join");
     // The command names a key, and the server gave none.
     expect(t.notices[0][1]).toContain("isn't the one your IT admin's install command names");

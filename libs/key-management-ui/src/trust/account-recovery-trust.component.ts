@@ -15,8 +15,27 @@ import {
   LinkModule,
   TypographyModule,
 } from "@bitwarden/components";
+import {
+  HYBRID_FORMAT,
+  HYBRID_KEM_ID,
+  HYBRID_PUBLIC_KEY_LENGTH,
+  hybridFingerprintPhrase,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
+
+/**
+ * Keykeeper: whether a key is a quantum-safe (hybrid) public key, which is what
+ * account recovery wraps to (DESIGN.md in the meta repo, "Account recovery
+ * (piece 2)").
+ */
+function isHybridPublicKey(key: Uint8Array): boolean {
+  return (
+    key.length === HYBRID_PUBLIC_KEY_LENGTH &&
+    key[0] === HYBRID_FORMAT &&
+    ((key[1] << 8) | key[2]) === HYBRID_KEM_ID
+  );
+}
 
 type AccountRecoveryTrustDialogData = {
   /** display name of the user */
@@ -60,10 +79,15 @@ export class AccountRecoveryTrustComponent implements OnInit {
 
   async ngOnInit() {
     try {
-      const fingerprint = await this.legacyCompatKeyService.getFingerprint(
-        this.params.orgId,
-        this.params.publicKey,
-      );
+      // Keykeeper: an organization's quantum-safe key, the one account
+      // recovery wraps to, has an 8-word phrase (DESIGN.md, Q8); any other key
+      // keeps upstream's.
+      const fingerprint = isHybridPublicKey(this.params.publicKey)
+        ? await hybridFingerprintPhrase(this.params.orgId, this.params.publicKey)
+        : await this.legacyCompatKeyService.getFingerprint(
+            this.params.orgId,
+            this.params.publicKey,
+          );
       if (fingerprint != null) {
         this.fingerprint = fingerprint.join("-");
       }

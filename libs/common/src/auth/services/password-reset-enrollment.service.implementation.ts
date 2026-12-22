@@ -10,14 +10,17 @@ import {
 } from "@bitwarden/admin-console/common";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
-import { KeyService } from "@bitwarden/key-management";
+import {
+  KeyService,
+  organizationRecoveryKey,
+  wrapUserKeyForRecovery,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService } from "@bitwarden/legacy-crypto";
 import { UserId } from "@bitwarden/user-core";
 
 import { OrganizationApiServiceAbstraction } from "../../admin-console/abstractions/organization/organization-api.service.abstraction";
 import { I18nService } from "../../platform/abstractions/i18n.service";
-import { Utils } from "../../platform/misc/utils";
 import { UserKey } from "../../types/key";
 import { AccountService } from "../abstractions/account.service";
 import { PasswordResetEnrollmentServiceAbstraction } from "../abstractions/password-reset-enrollment.service.abstraction";
@@ -51,19 +54,24 @@ export class PasswordResetEnrollmentServiceImplementation implements PasswordRes
       throw new Error(this.i18nService.t("resetPasswordOrgKeysError"));
     }
 
-    const orgPublicKey = Utils.fromB64ToArray(orgKeyResponse.publicKey);
-
     activeUserId =
       activeUserId ?? (await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId)));
     if (activeUserId == null) {
       throw new Error("User ID is required");
     }
     userKey = userKey ?? (await firstValueFrom(this.keyService.userKey$(activeUserId as UserId)));
-    // RSA Encrypt user's userKey.key with organization public key
-    const encryptedKey = await this.encryptService.encapsulateKeyUnsigned(userKey, orgPublicKey);
-
+    // Keykeeper: the user key goes to the organization's quantum-safe key
+    // (purpose 2, bound to the organization and this account), never to its
+    // RSA key, which the server refuses (DESIGN.md in the meta repo,
+    // "Account recovery (piece 2)"). The key wrapped to is the one in the
+    // answer above: through the extension's pinned source, the pinned one.
     const resetRequest = new OrganizationUserResetPasswordEnrollmentRequest();
-    resetRequest.resetPasswordKey = encryptedKey.encryptedString;
+    resetRequest.resetPasswordKey = await wrapUserKeyForRecovery(
+      userKey,
+      organizationId,
+      activeUserId,
+      organizationRecoveryKey(orgKeyResponse),
+    );
 
     await this.organizationUserApiService.putOrganizationUserResetPasswordEnrollment(
       organizationId,

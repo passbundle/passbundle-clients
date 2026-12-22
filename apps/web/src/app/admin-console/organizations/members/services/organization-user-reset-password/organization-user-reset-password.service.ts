@@ -20,7 +20,15 @@ import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.servic
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { UserKey } from "@bitwarden/common/types/key";
-import { UserKeyRotationKeyRecoveryProvider, KeyService } from "@bitwarden/key-management";
+import {
+  HybridKeyPair,
+  KeykeeperRecoveryKeyRefusedError,
+  UserKeyRotationKeyRecoveryProvider,
+  KeyService,
+  openRecoveryKey,
+  organizationRecoveryKey,
+  wrapUserKeyForRecovery,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   Argon2KdfConfig,
@@ -30,6 +38,7 @@ import {
   KdfConfig,
   KdfType,
   PBKDF2KdfConfig,
+  SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
 
 import { OrganizationUserResetPasswordEntry } from "./organization-user-reset-password-entry";
@@ -69,11 +78,13 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
    * @param orgId desired organization
    * @param userKey user key
    * @param trustedPublicKeys public keys of organizations that the user trusts
+   * @param userId the account the key is for (Keykeeper: the wrap is bound to it)
    */
   async buildRecoveryKey(
     orgId: string,
     userKey: UserKey,
     trustedPublicKeys: Uint8Array[],
+    userId: UserId,
   ): Promise<EncryptedString | undefined> {
     if (userKey == null) {
       throw new Error("User key is required for recovery.");
@@ -85,7 +96,10 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
       throw new Error(this.i18nService.t("resetPasswordOrgKeysError"));
     }
 
-    const publicKey = Utils.fromB64ToArray(orgKeys.publicKey);
+    // Keykeeper: the organization's quantum-safe key, never its RSA key, and
+    // only the one the person trusted (DESIGN.md in the meta repo, "Account
+    // recovery (piece 2)").
+    const publicKey = organizationRecoveryKey(orgKeys);
 
     if (
       !trustedPublicKeys.some(
@@ -95,10 +109,7 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
       throw new Error("Untrusted public key");
     }
 
-    // RSA Encrypt user key with organization's public key
-    const encryptedKey = await this.encryptService.encapsulateKeyUnsigned(userKey, publicKey);
-
-    return encryptedKey.encryptedString;
+    return (await wrapUserKeyForRecovery(userKey, orgId, userId, publicKey)) as EncryptedString;
   }
 
   /**
@@ -132,7 +143,9 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
     const entries: OrganizationUserResetPasswordEntry[] = [];
     for (const org of allOrgs) {
       const publicKey = await this.organizationApiService.getKeys(org.id);
-      const encodedPublicKey = Utils.fromB64ToArray(publicKey.publicKey);
+      // Keykeeper: the organization's quantum-safe key, which the person trusts
+      // and their new user key is wrapped to.
+      const encodedPublicKey = organizationRecoveryKey(publicKey);
       const entry = new OrganizationUserResetPasswordEntry(org.id, encodedPublicKey, org.name);
       entries.push(entry);
     }
@@ -169,7 +182,12 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
       }
 
       // Re-enroll - encrypt user key with organization public key
-      const encryptedKey = await this.buildRecoveryKey(org.id, newUserKey, trustedPublicKeys);
+      const encryptedKey = await this.buildRecoveryKey(
+        org.id,
+        newUserKey,
+        trustedPublicKeys,
+        userId,
+      );
 
       // Create/Execute request
       const request = new OrganizationUserResetPasswordWithIdRequest(org.id);
@@ -205,9 +223,21 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
     }
   }
 
-  /** Decrypts the user's UserKey using the organization's private key and the stored reset password key. */
+  /**
+   * Decrypts the user's UserKey using the organization's private key and the stored reset password key.
+   *
+   * Keykeeper: the organization's quantum-safe private form, opened with the
+   * organization's key, opens the member's recovery key as purpose 2 for this
+   * organization and member; anything else (an RSA key included) is refused
+   * before anything is sent (DESIGN.md in the meta repo, "Account recovery
+   * (piece 2)").
+   */
   private async decryptUserKey(
-    response: { encryptedPrivateKey: string; resetPasswordKey: string },
+    response: {
+      resetPasswordKey: string;
+      keykeeperKemPrivateKey: string | null;
+      keykeeperUserId: string | null;
+    },
     orgId: OrganizationId,
   ): Promise<UserKey> {
     const orgSymKey = await firstValueFrom(
@@ -222,15 +252,31 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
       throw new Error("No org key found");
     }
 
-    const decPrivateKey = await this.encryptService.unwrapDecapsulationKey(
-      new EncString(response.encryptedPrivateKey),
-      orgSymKey,
+    if (
+      response.keykeeperKemPrivateKey == null ||
+      response.keykeeperKemPrivateKey === "" ||
+      response.keykeeperUserId == null ||
+      response.keykeeperUserId === ""
+    ) {
+      throw new KeykeeperRecoveryKeyRefusedError();
+    }
+    let organizationPair: HybridKeyPair;
+    try {
+      const form = await this.encryptService.decryptBytes(
+        new EncString(response.keykeeperKemPrivateKey),
+        orgSymKey,
+      );
+      organizationPair = await HybridKeyPair.fromPrivateForm(form);
+    } catch {
+      throw new KeykeeperRecoveryKeyRefusedError();
+    }
+    const userKey = await openRecoveryKey(
+      organizationPair,
+      response.resetPasswordKey,
+      orgId,
+      response.keykeeperUserId,
     );
-
-    return (await this.encryptService.decapsulateKeyUnsigned(
-      new EncString(response.resetPasswordKey),
-      decPrivateKey,
-    )) as UserKey;
+    return new SymmetricCryptoKey(userKey) as UserKey;
   }
 
   private async makeAuthAndUnlockData(request: RecoverAccountRequest): Promise<{

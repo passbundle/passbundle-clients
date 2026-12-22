@@ -5,7 +5,6 @@ import { BehaviorSubject, of } from "rxjs";
 
 import {
   KEYKEEPER_RECOVERY_TRIED,
-  KeykeeperJoinSeals,
   NO_RECOVERY_PIN,
   OrganizationUserApiService,
 } from "@bitwarden/admin-console/common";
@@ -25,22 +24,44 @@ import { SyncService } from "@bitwarden/common/platform/sync";
 import { FakeStateProvider, mockAccountServiceWith } from "@bitwarden/common/spec";
 import { UserId } from "@bitwarden/common/types/guid";
 import { UserKey } from "@bitwarden/common/types/key";
-import { KeyService } from "@bitwarden/key-management";
+import { HybridKeyPair, KeyService, openRecoveryKey } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
-import { EncryptService, EncString } from "@bitwarden/legacy-crypto";
+import { EncryptService } from "@bitwarden/legacy-crypto";
 
 import { extensionRecoveryAtUnlock, NOT_THE_PINNED_KEY } from "./recovery-at-unlock";
 
 const USER = "user-1" as UserId;
-const USER_KEY = { key: "the user key" } as unknown as UserKey;
+const userKeyBytes = new Uint8Array(64).fill(0x42);
+const USER_KEY = { toEncoded: () => userKeyBytes } as unknown as UserKey;
 
-/** Stand-in public keys (SPKI), as the server serves them: base64. */
-const dentalKey = Utils.fromBufferToB64(new Uint8Array([1, 2, 3, 4]).buffer);
-const lawKey = Utils.fromBufferToB64(new Uint8Array([5, 6, 7, 8]).buffer);
-const swappedKey = Utils.fromBufferToB64(new Uint8Array([6, 6, 6, 6]).buffer);
-/** The install command's fingerprint of a key: SHA-256 of the SPKI, base64url without padding. */
+// Keykeeper: real quantum-safe organization keys, as the server serves them
+// (`keykeeperKemPublicKey`, base64), beside a stand-in RSA key (`publicKey`),
+// which is never read (DESIGN.md in the meta repo, "Account recovery (piece 2)").
+let dental: HybridKeyPair;
+let law: HybridKeyPair;
+let swapped: HybridKeyPair;
+let dentalKey: string;
+let lawKey: string;
+let swappedKey: string;
+/** A stand-in RSA key (SPKI), base64, as the server keeps serving it in `publicKey`. */
+const rsaKey = Utils.fromBufferToB64(new Uint8Array([0x30, 1, 2, 3, 4]).buffer);
+/** The install command's fingerprint of a key: SHA-256 of all its bytes, base64url without padding. */
 const fingerprintOf = (b64: string) =>
   createHash("sha256").update(Buffer.from(b64, "base64")).digest("base64url");
+
+beforeAll(async () => {
+  Object.defineProperty(window, "crypto", { value: webcrypto, configurable: true });
+  [dental, law, swapped] = await Promise.all([
+    HybridKeyPair.generate(),
+    HybridKeyPair.generate(),
+    HybridKeyPair.generate(),
+  ]);
+  [dentalKey, lawKey, swappedKey] = [dental, law, swapped].map((k) => k.publicKeyBase64());
+});
+
+/** The user key a wrap holds, opened as the organization's Recover account opens it. */
+const opened = async (pair: HybridKeyPair, wrap: string, organizationId: string) =>
+  Array.from(await openRecoveryKey(pair, wrap, organizationId, USER));
 
 const membership = (id: string) =>
   ({
@@ -64,9 +85,17 @@ const recoveryPolicy = (organizationId: string) =>
 
 /**
  * The extension's own wiring, upstream's enrollment included, over a
- * stand-in server that serves these public keys for these organizations.
+ * stand-in server that serves these quantum-safe public keys for these
+ * organizations (`answer` changes what it serves).
  */
-function setup(pin: string | null, served: Record<string, string>) {
+function setup(
+  pin: string | null,
+  served: Record<string, string>,
+  answer: (key: string) => Record<string, string | null> = (key) => ({
+    publicKey: rsaKey,
+    keykeeperKemPublicKey: key,
+  }),
+) {
   const accountService = mock<AccountService>();
   accountService.activeAccount$ = new BehaviorSubject({ id: USER }) as any;
   const authStatus = new BehaviorSubject(AuthenticationStatus.Unlocked);
@@ -84,16 +113,11 @@ function setup(pin: string | null, served: Record<string, string>) {
   const keyService = mock<KeyService>();
   keyService.userKey$.mockReturnValue(of(USER_KEY));
   const encryptService = mock<EncryptService>();
-  // Says which key it encrypted to, so a test can tell.
-  encryptService.encapsulateKeyUnsigned.mockImplementation(
-    async (_key, publicKey) =>
-      ({ encryptedString: `4.to-${Utils.fromBufferToB64(publicKey)}` }) as EncString,
-  );
   const apiService = mock<ApiService>();
   apiService.send.mockImplementation(async (method, path) => {
     const match = /^\/organizations\/([^/]+)\/keys$/.exec(path);
     if (method === "GET" && match != null && served[match[1]] != null) {
-      return { object: "organizationPublicKey", publicKey: served[match[1]] };
+      return { object: "organizationPublicKey", ...answer(served[match[1]]) };
     }
     throw new Error(`unexpected ${method} ${path}`);
   });
@@ -117,12 +141,15 @@ function setup(pin: string | null, served: Record<string, string>) {
     stateProvider,
     logService,
     pin: async () => pin,
-    seals: new KeykeeperJoinSeals(webcrypto.subtle as unknown as SubtleCrypto),
     settleMs: 0,
   });
   const enrolledIn = () =>
     organizationUserApiService.putOrganizationUserResetPasswordEnrollment.mock.calls.map(
-      ([organizationId, userId, request]) => [organizationId, userId, request.resetPasswordKey],
+      ([organizationId, userId]) => [organizationId, userId],
+    );
+  const wrapsSent = () =>
+    organizationUserApiService.putOrganizationUserResetPasswordEnrollment.mock.calls.map(
+      ([, , request]) => request.resetPasswordKey!,
     );
   const keysFetched = () => apiService.send.mock.calls.map(([, path]) => path);
   const lockAndUnlock = async () => {
@@ -136,23 +163,52 @@ function setup(pin: string | null, served: Record<string, string>) {
     logService,
     syncService,
     enrolledIn,
+    wrapsSent,
     keysFetched,
     lockAndUnlock,
   };
 }
 
 describe("enrolling in account recovery at unlock, in the extension", () => {
-  it("enrolls where the server's key is the one the install command names, encrypting to exactly that key", async () => {
-    const { recovery, encryptService, enrolledIn } = setup(fingerprintOf(dentalKey), {
+  it("enrolls where the server's key is the one the install command names, wrapping to exactly that key", async () => {
+    const { recovery, encryptService, enrolledIn, wrapsSent } = setup(fingerprintOf(dentalKey), {
       dental: dentalKey,
     });
 
     expect(await recovery.run(USER)).toEqual([{ organizationId: "dental", enrolled: true }]);
-    expect(encryptService.encapsulateKeyUnsigned).toHaveBeenCalledTimes(1);
-    expect(
-      Utils.fromBufferToB64(encryptService.encapsulateKeyUnsigned.mock.calls[0][1] as Uint8Array),
-    ).toBe(dentalKey);
-    expect(enrolledIn()).toEqual([["dental", USER, `4.to-${dentalKey}`]]);
+    expect(enrolledIn()).toEqual([["dental", USER]]);
+    // Keykeeper: a quantum-safe wrap (purpose 2) that only that organization's
+    // key opens, for that organization and this account; never RSA.
+    expect(await opened(dental, wrapsSent()[0], "dental")).toEqual(Array.from(userKeyBytes));
+    await expect(opened(swapped, wrapsSent()[0], "dental")).rejects.toThrow();
+    await expect(opened(dental, wrapsSent()[0], "law")).rejects.toThrow();
+    expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+  });
+
+  it("enrolls nothing with an install command from before, whose pin names the organization's RSA key", async () => {
+    const { recovery, enrolledIn } = setup(fingerprintOf(rsaKey), { dental: dentalKey });
+
+    expect(await recovery.run(USER)).toEqual([
+      { organizationId: "dental", enrolled: false, error: NOT_THE_PINNED_KEY },
+    ]);
+    expect(enrolledIn()).toEqual([]);
+  });
+
+  it("reads the organization's key only where the quantum-safe key goes, never the RSA key's field", async () => {
+    // The pinned key in `publicKey`, and nothing where the hybrid key goes.
+    const { recovery, enrolledIn } = setup(
+      fingerprintOf(dentalKey),
+      { dental: dentalKey },
+      (key) => ({
+        publicKey: key,
+        keykeeperKemPublicKey: null,
+      }),
+    );
+
+    expect(await recovery.run(USER)).toEqual([
+      { organizationId: "dental", enrolled: false, error: NOT_THE_PINNED_KEY },
+    ]);
+    expect(enrolledIn()).toEqual([]);
   });
 
   it("refuses a different key for the organization (a hacked server's), sends nothing, says so in the log, and doesn't try again this unlock", async () => {
@@ -184,7 +240,7 @@ describe("enrolling in account recovery at unlock, in the extension", () => {
       { organizationId: "dental", enrolled: true },
       { organizationId: "law", enrolled: false, error: NOT_THE_PINNED_KEY },
     ]);
-    expect(enrolledIn()).toEqual([["dental", USER, `4.to-${dentalKey}`]]);
+    expect(enrolledIn()).toEqual([["dental", USER]]);
     expect(logService.warning).toHaveBeenCalledWith(expect.stringContaining("Org law (law)"));
   });
 
@@ -218,6 +274,6 @@ describe("enrolling in account recovery at unlock, in the extension", () => {
     served = dentalKey;
     await lockAndUnlock();
     expect(await recovery.run(USER)).toEqual([{ organizationId: "dental", enrolled: true }]);
-    expect(enrolledIn()).toEqual([["dental", USER, `4.to-${dentalKey}`]]);
+    expect(enrolledIn()).toEqual([["dental", USER]]);
   });
 });

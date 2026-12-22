@@ -22,24 +22,54 @@ import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { FakeAccountService, mockAccountServiceWith } from "@bitwarden/common/spec";
 import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { UserKey, OrgKey } from "@bitwarden/common/types/key";
-import { KeyService } from "@bitwarden/key-management";
+import {
+  HybridKeyPair,
+  KeyService,
+  KeykeeperRecoveryKeyRefusedError,
+  openRecoveryKey,
+  wrapUserKeyForRecovery,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   Argon2KdfConfig,
   CsprngArray,
   DEFAULT_KDF_CONFIG,
-  EncryptionType,
   EncryptService,
-  EncString,
   KdfConfig,
   KdfType,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
 
+import { useNodeWebCrypto } from "../../../../../keykeeper/webcrypto.spec-util";
+
 import { OrganizationUserResetPasswordService } from "./organization-user-reset-password.service";
 
 const mockUserKey = new SymmetricCryptoKey(new Uint8Array(64) as CsprngArray) as UserKey;
-const mockPublicKeys = [Utils.fromUtf8ToArray("test-public-key")];
+
+// Keykeeper: a real quantum-safe organization key pair, the member being
+// recovered, and their user key wrapped to the organization (purpose 2), so
+// what's tested is the wrap Recover account opens and the wrap a key change
+// makes (DESIGN.md in the meta repo, "Account recovery (piece 2)").
+const RECOVER_ORG_ID = "org-id";
+const MEMBER_USER_ID = "member-user-id";
+const memberUserKey = new Uint8Array(64).fill(3);
+let organizationPair: HybridKeyPair;
+let organizationPublicKey: string;
+let memberRecoveryKey: string;
+let mockPublicKeys: Uint8Array[];
+
+useNodeWebCrypto();
+beforeAll(async () => {
+  organizationPair = await HybridKeyPair.generate();
+  organizationPublicKey = organizationPair.publicKeyBase64();
+  mockPublicKeys = [organizationPair.publicKey];
+  memberRecoveryKey = await wrapUserKeyForRecovery(
+    memberUserKey,
+    RECOVER_ORG_ID,
+    MEMBER_USER_ID,
+    organizationPair.publicKey,
+  );
+});
 
 describe("OrganizationUserResetPasswordService", () => {
   let sut: OrganizationUserResetPasswordService;
@@ -87,6 +117,7 @@ describe("OrganizationUserResetPasswordService", () => {
       new OrganizationKeysResponse({
         privateKey: "privateKey",
         publicKey: "publicKey",
+        keykeeperKemPublicKey: organizationPublicKey,
       }),
     );
   });
@@ -106,42 +137,75 @@ describe("OrganizationUserResetPasswordService", () => {
       organizationApiService.getKeys.mockResolvedValue(
         new OrganizationKeysResponse({
           privateKey: "test-private-key",
-          publicKey: Utils.fromUtf8ToArray("test-public-key"),
+          publicKey: "test-public-key",
+          keykeeperKemPublicKey: organizationPublicKey,
         }),
-      );
-
-      encryptService.encapsulateKeyUnsigned.mockResolvedValue(
-        new EncString(EncryptionType.Rsa2048_OaepSha1_B64, "mockEncryptedUserKey"),
       );
     });
 
     it("should return an encrypted user key", async () => {
-      const encryptedString = await sut.buildRecoveryKey(mockOrgId, mockUserKey, mockPublicKeys);
+      const encryptedString = await sut.buildRecoveryKey(
+        mockOrgId,
+        mockUserKey,
+        mockPublicKeys,
+        mockUserId,
+      );
       expect(encryptedString).toBeDefined();
     });
 
     it("should throw an error if the organization keys are null", async () => {
       organizationApiService.getKeys.mockResolvedValue(null);
-      await expect(sut.buildRecoveryKey(mockOrgId, mockUserKey, mockPublicKeys)).rejects.toThrow();
+      await expect(
+        sut.buildRecoveryKey(mockOrgId, mockUserKey, mockPublicKeys, mockUserId),
+      ).rejects.toThrow();
     });
 
     it("should throw an error if the user key can't be found", async () => {
       keyService.getUserKey.mockResolvedValue(null);
-      await expect(sut.buildRecoveryKey(mockOrgId, null, mockPublicKeys)).rejects.toThrow();
+      await expect(
+        sut.buildRecoveryKey(mockOrgId, null, mockPublicKeys, mockUserId),
+      ).rejects.toThrow();
     });
 
-    it("should rsa encrypt the user key", async () => {
-      await sut.buildRecoveryKey(mockOrgId, mockUserKey, mockPublicKeys);
-      expect(encryptService.encapsulateKeyUnsigned).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.anything(),
+    // Keykeeper: never RSA.
+    it("wraps the user key to the organization's quantum-safe key, for this organization and account", async () => {
+      const wrap = await sut.buildRecoveryKey(mockOrgId, mockUserKey, mockPublicKeys, mockUserId);
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+      expect(wrap).toMatch(/^pq1\./);
+      expect(
+        Array.from(await openRecoveryKey(organizationPair, wrap, mockOrgId, mockUserId)),
+      ).toEqual(Array.from(mockUserKey.toEncoded()));
+      await expect(
+        openRecoveryKey(organizationPair, wrap, mockOrgId, "another-user"),
+      ).rejects.toBeInstanceOf(KeykeeperRecoveryKeyRefusedError);
+    });
+
+    it("refuses an organization without a quantum-safe key, never wrapping to its RSA key", async () => {
+      organizationApiService.getKeys.mockResolvedValue(
+        new OrganizationKeysResponse({
+          privateKey: "test-private-key",
+          publicKey: "test-public-key",
+        }),
       );
+      await expect(
+        sut.buildRecoveryKey(mockOrgId, mockUserKey, mockPublicKeys, mockUserId),
+      ).rejects.toThrow();
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
     });
 
     it("should throw an error if the public key is not trusted", async () => {
       await expect(
-        sut.buildRecoveryKey(mockOrgId, mockUserKey, [new Uint8Array(64)]),
+        sut.buildRecoveryKey(mockOrgId, mockUserKey, [new Uint8Array(64)], mockUserId),
       ).rejects.toThrow();
+      // The organization's RSA key, trusted, is no use either.
+      await expect(
+        sut.buildRecoveryKey(
+          mockOrgId,
+          mockUserKey,
+          [Utils.fromUtf8ToArray("test-public-key")],
+          mockUserId,
+        ),
+      ).rejects.toThrow("Untrusted public key");
     });
   });
 
@@ -172,8 +236,10 @@ describe("OrganizationUserResetPasswordService", () => {
           organizationUserId: orgUserId,
           kdf: kdfConfig.kdfType,
           kdfIterations: kdfConfig.iterations,
-          resetPasswordKey: "test-reset-password-key",
+          resetPasswordKey: memberRecoveryKey,
           encryptedPrivateKey: "test-encrypted-private-key",
+          keykeeperKemPrivateKey: "2.organization-private-form",
+          keykeeperUserId: MEMBER_USER_ID,
           ...(useServerSalt ? { masterPasswordSalt: SERVER_SIDE_SALT } : {}),
         }),
       );
@@ -183,10 +249,9 @@ describe("OrganizationUserResetPasswordService", () => {
         of({ [orgId]: mockDecryptedOrgKey } as Record<OrganizationId, OrgKey>),
       );
 
-      encryptService.unwrapDecapsulationKey.mockResolvedValue(new Uint8Array(64).fill(2));
-
-      const mockDecryptedUserKey = new SymmetricCryptoKey(new Uint8Array(64).fill(3));
-      encryptService.decapsulateKeyUnsigned.mockResolvedValue(mockDecryptedUserKey);
+      // Keykeeper: the organization's quantum-safe private form, as the
+      // organization's key opens it.
+      encryptService.decryptBytes.mockResolvedValue(organizationPair.privateForm());
 
       if (useServerSalt) {
         salt = SERVER_SIDE_SALT;
@@ -258,6 +323,7 @@ describe("OrganizationUserResetPasswordService", () => {
 
         expect(encryptService.unwrapDecapsulationKey).not.toHaveBeenCalled();
         expect(encryptService.decapsulateKeyUnsigned).not.toHaveBeenCalled();
+        expect(encryptService.decryptBytes).not.toHaveBeenCalled();
       });
     });
 
@@ -355,6 +421,105 @@ describe("OrganizationUserResetPasswordService", () => {
             email,
           }),
         ).rejects.toThrow();
+      });
+    });
+
+    // Keykeeper: Recover account opens the member's quantum-safe recovery key
+    // with the organization's private form, for this organization and member
+    // only, and refuses anything else before anything is sent (DESIGN.md in the
+    // meta repo, "Account recovery (piece 2)").
+    describe("the member's quantum-safe recovery key", () => {
+      beforeEach(() => {
+        setupPasswordResetMocks(true);
+      });
+
+      const recover = () =>
+        sut.recoverAccount({
+          organizationUserId: orgUserId,
+          organizationId: orgId,
+          resetMasterPassword: true,
+          resetTwoFactor: false,
+          newMasterPassword,
+          email,
+        });
+
+      async function detailsWith(changes: Record<string, unknown>) {
+        organizationUserApiService.getOrganizationUserResetPasswordDetails.mockResolvedValue(
+          new OrganizationUserResetPasswordDetailsResponse({
+            organizationUserId: orgUserId,
+            kdf: DEFAULT_KDF_CONFIG.kdfType,
+            kdfIterations: DEFAULT_KDF_CONFIG.iterations,
+            resetPasswordKey: memberRecoveryKey,
+            keykeeperKemPrivateKey: "2.organization-private-form",
+            keykeeperUserId: MEMBER_USER_ID,
+            masterPasswordSalt: SERVER_SIDE_SALT,
+            ...changes,
+          }),
+        );
+      }
+
+      it("opens it and sets the new master password for that user key", async () => {
+        await recover();
+
+        expect(encryptService.decryptBytes).toHaveBeenCalledWith(
+          expect.objectContaining({ encryptedString: "2.organization-private-form" }),
+          expect.anything(),
+        );
+        const userKey = masterPasswordService.mock.makeMasterPasswordUnlockData.mock.calls[0][3];
+        expect(Array.from(userKey.toEncoded())).toEqual(Array.from(memberUserKey));
+        expect(encryptService.unwrapDecapsulationKey).not.toHaveBeenCalled();
+        expect(encryptService.decapsulateKeyUnsigned).not.toHaveBeenCalled();
+        expect(organizationUserApiService.putOrganizationUserRecoverAccount).toHaveBeenCalled();
+      });
+
+      it.each([
+        ["an RSA recovery key (type 4)", { resetPasswordKey: "4.AAAA" }],
+        ["a key bound to another member", { keykeeperUserId: "another-member" }],
+        ["no member id", { keykeeperUserId: null }],
+        ["no quantum-safe private form", { keykeeperKemPrivateKey: null }],
+      ])("refuses %s, sending nothing", async (_why, changes) => {
+        await detailsWith(changes);
+
+        await expect(recover()).rejects.toBeInstanceOf(KeykeeperRecoveryKeyRefusedError);
+        expect(masterPasswordService.mock.makeMasterPasswordUnlockData).not.toHaveBeenCalled();
+        expect(organizationUserApiService.putOrganizationUserRecoverAccount).not.toHaveBeenCalled();
+      });
+
+      it("refuses a key for another organization, sending nothing", async () => {
+        const otherOrganization = "other-org" as OrganizationId;
+        keyService.orgKeys$.mockReturnValue(
+          of({
+            [otherOrganization]: new SymmetricCryptoKey(new Uint8Array(64).fill(1)) as OrgKey,
+          } as Record<OrganizationId, OrgKey>),
+        );
+
+        await expect(
+          sut.recoverAccount({
+            organizationUserId: orgUserId,
+            organizationId: otherOrganization,
+            resetMasterPassword: true,
+            resetTwoFactor: false,
+            newMasterPassword,
+            email,
+          }),
+        ).rejects.toBeInstanceOf(KeykeeperRecoveryKeyRefusedError);
+        expect(organizationUserApiService.putOrganizationUserRecoverAccount).not.toHaveBeenCalled();
+      });
+
+      it("refuses when the organization's private form doesn't open, sending nothing", async () => {
+        encryptService.decryptBytes.mockResolvedValue(null as any);
+
+        await expect(recover()).rejects.toBeInstanceOf(KeykeeperRecoveryKeyRefusedError);
+        expect(organizationUserApiService.putOrganizationUserRecoverAccount).not.toHaveBeenCalled();
+      });
+
+      it("refuses another organization's private form, sending nothing", async () => {
+        encryptService.decryptBytes.mockResolvedValue(
+          (await HybridKeyPair.generate()).privateForm(),
+        );
+
+        await expect(recover()).rejects.toBeInstanceOf(KeykeeperRecoveryKeyRefusedError);
+        expect(organizationUserApiService.putOrganizationUserRecoverAccount).not.toHaveBeenCalled();
       });
     });
 
@@ -553,10 +718,7 @@ describe("OrganizationUserResetPasswordService", () => {
         keyService.orgKeys$.mockReturnValue(
           of({ [orgId]: mockDecryptedOrgKey } as Record<OrganizationId, OrgKey>),
         );
-        encryptService.unwrapDecapsulationKey.mockResolvedValue(new Uint8Array(64).fill(2));
-        encryptService.decapsulateKeyUnsigned.mockResolvedValue(
-          new SymmetricCryptoKey(new Uint8Array(64).fill(3)),
-        );
+        encryptService.decryptBytes.mockResolvedValue(organizationPair.privateForm());
 
         masterPasswordService.mock.makeMasterPasswordAuthenticationData.mockResolvedValue({
           salt: SERVER_SIDE_SALT,
@@ -580,8 +742,10 @@ describe("OrganizationUserResetPasswordService", () => {
             kdfMemory: 64,
             kdfParallelism: 4,
             masterPasswordSalt: SERVER_SIDE_SALT,
-            resetPasswordKey: "test-reset-password-key",
+            resetPasswordKey: memberRecoveryKey,
             encryptedPrivateKey: "test-encrypted-private-key",
+            keykeeperKemPrivateKey: "2.organization-private-form",
+            keykeeperUserId: MEMBER_USER_ID,
           }),
         );
 
@@ -612,8 +776,10 @@ describe("OrganizationUserResetPasswordService", () => {
             kdfIterations: 3,
             kdfParallelism: 4,
             masterPasswordSalt: SERVER_SIDE_SALT,
-            resetPasswordKey: "test-reset-password-key",
+            resetPasswordKey: memberRecoveryKey,
             encryptedPrivateKey: "test-encrypted-private-key",
+            keykeeperKemPrivateKey: "2.organization-private-form",
+            keykeeperUserId: MEMBER_USER_ID,
           }),
         );
 
@@ -637,8 +803,10 @@ describe("OrganizationUserResetPasswordService", () => {
             kdfIterations: 3,
             kdfMemory: 64,
             masterPasswordSalt: SERVER_SIDE_SALT,
-            resetPasswordKey: "test-reset-password-key",
+            resetPasswordKey: memberRecoveryKey,
             encryptedPrivateKey: "test-encrypted-private-key",
+            keykeeperKemPrivateKey: "2.organization-private-form",
+            keykeeperUserId: MEMBER_USER_ID,
           }),
         );
 
@@ -661,8 +829,10 @@ describe("OrganizationUserResetPasswordService", () => {
             kdf: 99 as unknown as KdfType,
             kdfIterations: 100000,
             masterPasswordSalt: SERVER_SIDE_SALT,
-            resetPasswordKey: "test-reset-password-key",
+            resetPasswordKey: memberRecoveryKey,
             encryptedPrivateKey: "test-encrypted-private-key",
+            keykeeperKemPrivateKey: "2.organization-private-form",
+            keykeeperUserId: MEMBER_USER_ID,
           }),
         );
 
@@ -690,7 +860,8 @@ describe("OrganizationUserResetPasswordService", () => {
       const result = await sut.getPublicKeys("userId" as UserId);
       expect(result[0].orgId).toBe("1");
       expect(result[0].orgName).toBe("org1");
-      expect(result[0].publicKey).toEqual(Utils.fromB64ToArray("publicKey"));
+      // Keykeeper: the organization's quantum-safe key, the one a key change wraps to.
+      expect(Array.from(result[0].publicKey)).toEqual(Array.from(organizationPair.publicKey));
     });
   });
 
@@ -702,22 +873,36 @@ describe("OrganizationUserResetPasswordService", () => {
       organizationApiService.getKeys.mockResolvedValue(
         new OrganizationKeysResponse({
           privateKey: "test-private-key",
-          publicKey: Utils.fromUtf8ToArray("test-public-key"),
+          publicKey: "test-public-key",
+          keykeeperKemPublicKey: organizationPublicKey,
         }),
-      );
-      encryptService.encapsulateKeyUnsigned.mockResolvedValue(
-        new EncString(EncryptionType.Rsa2048_OaepSha1_B64, "mockEncryptedUserKey"),
       );
     });
 
     it("should return all re-encrypted account recovery keys", async () => {
+      const newUserKey = new Uint8Array(64).fill(9);
       const result = await sut.getRotatedData(
-        new SymmetricCryptoKey(new Uint8Array(64)) as UserKey,
+        new SymmetricCryptoKey(newUserKey) as UserKey,
         mockPublicKeys,
         "mockUserId" as UserId,
       );
 
       expect(result).toHaveLength(2);
+      // Keykeeper: each the new user key, wrapped to the organization's
+      // quantum-safe key for that organization and this account.
+      for (const request of result) {
+        expect(
+          Array.from(
+            await openRecoveryKey(
+              organizationPair,
+              request.resetPasswordKey,
+              request.organizationId,
+              "mockUserId",
+            ),
+          ),
+        ).toEqual(Array.from(newUserKey));
+      }
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
     });
 
     it("throws if the new user key is null", async () => {

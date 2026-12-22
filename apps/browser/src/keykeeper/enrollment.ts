@@ -4,11 +4,11 @@
 // that server, the extension asks the server which organization the token
 // belongs to, asks the person once whether to join it, and joins. When that
 // organization enrolls members in account recovery, the person's user key is
-// encrypted to the organization's public key first, exactly as upstream's
-// enrollment does (PasswordResetEnrollmentServiceImplementation.enroll), and
-// the prompt says what that lets its admins do. The join never includes the
-// org key; the member waits to be confirmed. See DESIGN.md, "Onboarding
-// through the RMM".
+// wrapped first to the organization's quantum-safe key (purpose 2), only the
+// one the install command pins, as every enrollment wraps it (DESIGN.md,
+// "Account recovery (piece 2)"), and the prompt says what that lets its admins
+// do. The join never includes the org key; the member waits to be confirmed.
+// See DESIGN.md, "Onboarding through the RMM".
 
 import { distinctUntilChanged, filter, firstValueFrom, map, of, switchMap } from "rxjs";
 
@@ -24,13 +24,15 @@ import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-er
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
-import { KeyService } from "@bitwarden/key-management";
-// eslint-disable-next-line no-restricted-imports
 import {
-  CryptoFunctionService,
-  EncryptService,
-  LegacyCompatKeyService,
-} from "@bitwarden/legacy-crypto";
+  KeyService,
+  hybridFingerprintPhrase,
+  organizationRecoveryKey,
+  pinnedRecoveryKey,
+  wrapUserKeyForRecovery,
+} from "@bitwarden/key-management";
+// eslint-disable-next-line no-restricted-imports
+import { CryptoFunctionService } from "@bitwarden/legacy-crypto";
 
 import { BrowserApi } from "../platform/browser/browser-api";
 import BrowserPopupUtils from "../platform/browser/browser-popup-utils";
@@ -200,6 +202,8 @@ type EnrollmentInfo = {
   organizationId: string;
   organizationName: string;
   publicKey: string | null;
+  /** Keykeeper: the organization's quantum-safe public key, the one the pin names and recovery wraps to. */
+  keykeeperKemPublicKey?: string | null;
   accountRecovery: boolean;
   /** Its admins see how many of members' own passwords are weak, reused, or exposed. */
   memberHealth?: boolean;
@@ -251,8 +255,6 @@ export class KeykeeperEnrollment {
     private readonly authService: AuthService,
     private readonly apiService: ApiService,
     private readonly keyService: KeyService,
-    private readonly legacyCompatKeyService: LegacyCompatKeyService,
-    private readonly encryptService: EncryptService,
     private readonly syncService: SyncService,
     private readonly environmentService: EnvironmentService,
     private readonly organizationService: OrganizationService,
@@ -374,12 +376,13 @@ export class KeykeeperEnrollment {
       );
       // The organization's key must be the one the install command names, so
       // a hacked server can't swap in its own and get people's user keys.
+      // Keykeeper: its quantum-safe key, the bytes checked are the bytes
+      // wrapped to, and a command from before (which pins its RSA key)
+      // matches nothing.
+      let recoveryTo: Uint8Array | null = null;
       if (parts.orgKey != null) {
-        const fingerprint =
-          info.publicKey == null
-            ? null
-            : await this.seals.fingerprint(Utils.fromB64ToArray(info.publicKey));
-        if (fingerprint !== parts.orgKey) {
+        recoveryTo = await pinnedRecoveryKey(info, parts.orgKey);
+        if (recoveryTo == null) {
           throw new Error(
             `${info.organizationName}'s key isn't the one your IT admin's install command names. Ask your IT admin before joining.`,
           );
@@ -400,12 +403,8 @@ export class KeykeeperEnrollment {
           organizationName: info.organizationName,
           accountRecovery: info.accountRecovery,
           memberHealth: info.memberHealth === true,
-          fingerprint: info.publicKey
-            ? await this.legacyCompatKeyService.getFingerprint(
-                info.organizationId,
-                Utils.fromB64ToArray(info.publicKey),
-              )
-            : null,
+          // Keykeeper: the quantum-safe key's 8 words (DESIGN.md, Q8).
+          fingerprint: await this.phraseOf(info, recoveryTo),
           adminElsewhere: organizations.filter((o) => o.isOwner || o.isAdmin).map((o) => o.name),
         },
         userId,
@@ -422,7 +421,7 @@ export class KeykeeperEnrollment {
         return "declined";
       }
       const resetPasswordKey = info.accountRecovery
-        ? await this.recoveryKey(userId, info.publicKey)
+        ? await this.recoveryKey(userId, info.organizationId, recoveryTo)
         : undefined;
       const joined: { status: number } = await this.apiService.send(
         "POST",
@@ -492,19 +491,43 @@ export class KeykeeperEnrollment {
     return this.seals.joinProof(secret, info.organizationId, userId, hybridKey.publicKey);
   }
 
-  /** The user key encrypted to the organization's public key, as upstream's enrollment does. */
-  private async recoveryKey(userId: UserId, publicKey: string | null): Promise<string> {
-    if (!publicKey) {
+  /**
+   * The user key wrapped to the organization's pinned quantum-safe key, as
+   * every enrollment wraps it (purpose 2, bound to the organization and this
+   * account).
+   */
+  private async recoveryKey(
+    userId: UserId,
+    organizationId: string,
+    publicKey: Uint8Array | null,
+  ): Promise<string> {
+    if (publicKey == null) {
       throw new Error("The organization has no public key for account recovery.");
     }
     const userKey = await firstValueFrom(this.keyService.userKey$(userId));
     if (userKey == null) {
       throw new Error("Unlock to join your organization.");
     }
-    const encrypted = await this.encryptService.encapsulateKeyUnsigned(
-      userKey,
-      Utils.fromB64ToArray(publicKey),
-    );
-    return encrypted.encryptedString;
+    return wrapUserKeyForRecovery(userKey, organizationId, userId, publicKey);
+  }
+
+  /**
+   * The organization's fingerprint phrase to compare before joining: its
+   * quantum-safe key's 8 words, of the pinned key when there is one, or of the
+   * key the server gave when it's one. None otherwise.
+   */
+  private async phraseOf(
+    info: EnrollmentInfo,
+    pinned: Uint8Array | null,
+  ): Promise<string[] | null> {
+    let key = pinned;
+    if (key == null) {
+      try {
+        key = organizationRecoveryKey(info);
+      } catch {
+        return null;
+      }
+    }
+    return hybridFingerprintPhrase(info.organizationId, key);
   }
 }

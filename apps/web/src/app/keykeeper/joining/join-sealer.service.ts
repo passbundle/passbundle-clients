@@ -14,7 +14,7 @@ import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { StateProvider } from "@bitwarden/common/platform/state";
 import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { OrgKey } from "@bitwarden/common/types/key";
-import { KeyService } from "@bitwarden/key-management";
+import { HybridKeyPair, KeyService, hybridFingerprintPhrase } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   CryptoFunctionService,
@@ -230,6 +230,11 @@ export class KeykeeperJoinSealer {
    * key (never from the public key the server sends). Null without the key or
    * a secret. With them, the organization's fingerprint phrase from the same
    * key, which the extension shows the people who join, to compare.
+   *
+   * Keykeeper: the organization's quantum-safe key, which account recovery
+   * wraps to: the pin is the SHA-256 of its 1,668 bytes, made from its private
+   * form (`keykeeperKemPrivateKey`), and the phrase is its 8 words (DESIGN.md,
+   * "Account recovery (piece 2)"). Never the RSA key's.
    */
   async commandParts(
     organizationId: string,
@@ -241,22 +246,25 @@ export class KeykeeperJoinSealer {
     }
     try {
       const secret = await this.encryptService.decryptString(new EncString(encryptedSecret), key);
-      const { encryptedPrivateKey } = await this.apiService.send(
+      const { keykeeperKemPrivateKey } = await this.apiService.send(
         "GET",
         `/keykeeper/organizations/${organizationId}/private-key`,
         null,
         true,
         true,
       );
-      const privateKey = await this.encryptService.unwrapDecapsulationKey(
-        new EncString(encryptedPrivateKey),
+      if (typeof keykeeperKemPrivateKey !== "string" || keykeeperKemPrivateKey === "") {
+        return null;
+      }
+      const form = await this.encryptService.decryptBytes(
+        new EncString(keykeeperKemPrivateKey),
         key,
       );
-      const publicKey = await this.cryptoFunctionService.rsaExtractPublicKey(privateKey);
+      const { publicKey } = await HybridKeyPair.fromPrivateForm(form);
       return {
         secret,
         fingerprint: await this.seals.fingerprint(publicKey),
-        phrase: await this.legacyCompatKeyService.getFingerprint(organizationId, publicKey),
+        phrase: await hybridFingerprintPhrase(organizationId, publicKey),
       };
     } catch {
       return null;

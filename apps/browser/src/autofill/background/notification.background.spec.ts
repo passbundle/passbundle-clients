@@ -26,7 +26,9 @@ import { SelfHostedEnvironment } from "@bitwarden/common/platform/services/defau
 import { ThemeStateService } from "@bitwarden/common/platform/theming/theme-state.service";
 import { mockAccountInfoWith } from "@bitwarden/common/spec";
 import { CipherId, UserId } from "@bitwarden/common/types/guid";
+import { UriMatchStrategy } from "@bitwarden/common/models/domain/domain-service";
 import { ChangeLoginPasswordService } from "@bitwarden/common/vault/abstractions/change-login-password.service";
+import { CipherType } from "@bitwarden/common/vault/enums";
 import { CipherRepromptType } from "@bitwarden/common/vault/enums/cipher-reprompt-type";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { FolderView } from "@bitwarden/common/vault/models/view/folder.view";
@@ -862,6 +864,66 @@ describe("NotificationBackground", () => {
           sender.tab,
         );
       });
+
+      // Keykeeper: never a second login for a site and username already
+      // saved (keykeeper/save-matches.ts, DESIGN.md "Saving").
+      describe("a login saved for the site that the page doesn't match (Keykeeper)", () => {
+        const spruce = {
+          id: "spruce",
+          type: CipherType.Login,
+          deletedDate: undefined,
+          viewPassword: true,
+          login: {
+            username: "sky",
+            password: "spruce-old-1",
+            uris: [{ uri: "https://www.spruce-school.test", match: UriMatchStrategy.Host }],
+          },
+        } as unknown as CipherView;
+        const signIn = (password: string): ModifyLoginCipherFormData => ({
+          username: "Sky",
+          password,
+          uri: "https://portal.spruce-school.test/sign-in",
+          newPassword: "",
+        });
+
+        beforeEach(() => {
+          activeAccountStatusMock$.next(AuthenticationStatus.Unlocked);
+          getEnableAddedLoginPromptSpy.mockReturnValue(true);
+          getAllDecryptedForUrlSpy.mockResolvedValue([]);
+          cipherService.getAllDecrypted.mockResolvedValue([spruce]);
+          pushChangePasswordToQueueSpy.mockResolvedValue(undefined);
+        });
+
+        afterEach(() => {
+          cipherService.getAllDecrypted.mockReset();
+          getAllDecryptedForUrlSpy.mockReset();
+          getEnableAddedLoginPromptSpy.mockRestore();
+          pushChangePasswordToQueueSpy.mockRestore();
+        });
+
+        it("offers to update it with a new password, never to save a second one", async () => {
+          expect(
+            await notificationBackground.triggerAddLoginNotification(signIn("spruce-new-2"), tab),
+          ).toBe(true);
+
+          expect(pushAddLoginToQueueSpy).not.toHaveBeenCalled();
+          expect(pushChangePasswordToQueueSpy).toHaveBeenCalledWith(
+            ["spruce"],
+            "spruce-school.test",
+            "spruce-new-2",
+            tab,
+          );
+        });
+
+        it("offers nothing when it has that password already", async () => {
+          expect(
+            await notificationBackground.triggerAddLoginNotification(signIn("spruce-old-1"), tab),
+          ).toBe(false);
+
+          expect(pushAddLoginToQueueSpy).not.toHaveBeenCalled();
+          expect(pushChangePasswordToQueueSpy).not.toHaveBeenCalled();
+        });
+      });
     });
 
     describe("Keykeeper: a password the person can't see", () => {
@@ -1048,6 +1110,39 @@ describe("NotificationBackground", () => {
           ["cipher-id-2", "cipher-id-3"],
           "example.com",
           data?.newPassword,
+          sender.tab,
+        );
+      });
+
+      // Keykeeper: a change-password form on a site with two accounts
+      // (keykeeper/save-matches.ts, DESIGN.md "Saving").
+      it("offers to update only the login whose password is the current one typed, when the page names no username", async () => {
+        const data: ModifyLoginCipherFormData = {
+          ...mockModifyLoginCipherFormData,
+          uri: "https://example.com",
+          password: "olive-work-1",
+          newPassword: "olive-work-2",
+        };
+        activeAccountStatusMock$.next(AuthenticationStatus.Unlocked);
+        getAllDecryptedForUrlSpy.mockResolvedValueOnce([
+          mock<CipherView>({
+            viewPassword: true,
+            id: "personal",
+            login: { username: "oli", password: "olive-personal-1" },
+          }),
+          mock<CipherView>({
+            viewPassword: true,
+            id: "work",
+            login: { username: "oli-work", password: "olive-work-1" },
+          }),
+        ]);
+
+        await notificationBackground.triggerChangedPasswordNotification(data, tab);
+
+        expect(pushChangePasswordToQueueSpy).toHaveBeenCalledWith(
+          ["work"],
+          "example.com",
+          "olive-work-2",
           sender.tab,
         );
       });

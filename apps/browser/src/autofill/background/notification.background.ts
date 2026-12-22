@@ -67,6 +67,7 @@ import { CollectionView } from "../content/components/common-types";
 import { NotificationType } from "../enums/notification-type.enum";
 import { Fido2Background } from "../fido2/background/abstractions/fido2.background";
 import { isHiddenPassword, lastFillHides } from "../keykeeper/hidden-fills";
+import { byCurrentPassword, sameSiteLogins } from "../keykeeper/save-matches";
 import { AutofillService } from "../services/abstractions/autofill.service";
 
 import {
@@ -701,11 +702,51 @@ export default class NotificationBackground {
       (c) => c.login.username != null && c.login.username.toLowerCase() === normalizedUsername,
     );
     if (addLoginIsEnabled && usernameMatches.length === 0) {
+      // Keykeeper: never a second login for a site and username already
+      // saved, whatever the match settings say about this page
+      // (keykeeper/save-matches.ts). That login gets the update instead.
+      const saved = sameSiteLogins(
+        (await this.cipherService.getAllDecrypted(activeUserId)) ?? [],
+        loginDomain,
+        login.username,
+      );
+      if (saved.length > 0) {
+        return this.keykeeperUpdateSameSite(saved, login, loginDomain, tab);
+      }
       await this.pushAddLoginToQueue(loginDomain, login, tab);
       return true;
     }
 
     return false;
+  }
+
+  /**
+   * Keykeeper: offers to update the logins already saved for the site and
+   * username, when the password differs from theirs, instead of saving a
+   * second one, as the update prompt does for a login the page matches.
+   * Nothing when one of them already has that password (so a password the
+   * person can't see is never offered back), or when update prompts are off.
+   */
+  private async keykeeperUpdateSameSite(
+    saved: CipherView[],
+    login: AddLoginMessageData,
+    loginDomain: string,
+    tab: chrome.tabs.Tab,
+  ): Promise<boolean> {
+    if (
+      !login.password ||
+      saved.some((cipher) => cipher.login?.password === login.password) ||
+      !(await this.getEnableChangedPasswordPrompt())
+    ) {
+      return false;
+    }
+    await this.pushChangePasswordToQueue(
+      saved.map((cipher) => cipher.id),
+      loginDomain,
+      login.password,
+      tab,
+    );
+    return true;
   }
 
   private async pushAddLoginToQueue(
@@ -1023,6 +1064,9 @@ export default class NotificationBackground {
         (cipher) => cipher.login?.username?.toLowerCase() === normalizedUsername,
       );
     }
+    // Keykeeper: a change of password names its account by the current
+    // password typed, where several match (keykeeper/save-matches.ts).
+    ciphers = byCurrentPassword(ciphers, currentPasswordFieldValue, newPasswordFieldValue);
 
     if (ciphers.length === 1) {
       const [cipher] = ciphers;

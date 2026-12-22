@@ -4,6 +4,8 @@ import { CLEAR_NOTIFICATION_LOGIN_DATA_DURATION } from "@bitwarden/common/autofi
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 
 import { BrowserApi } from "../../platform/browser/browser-api";
+import { pageShowsRefusedSignIn } from "../keykeeper/sign-in-refused";
+import { UsernameSteps } from "../keykeeper/username-steps";
 import { whenTabLoaded } from "../keykeeper/when-tab-loaded";
 import { generateDomainMatchPatterns, isInvalidResponseStatusCode } from "../utils";
 
@@ -34,6 +36,8 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
   private modifyLoginCipherFormData: ModifyLoginCipherFormDataForTab = new Map();
   private clearLoginCipherFormDataSubject: Subject<void> = new Subject();
   private notificationFallbackTimeout: number | NodeJS.Timeout | null = null;
+  /** Keykeeper: a sign-in's username from its first page, for its password page. */
+  private keykeeperUsernameSteps = new UsernameSteps();
   private readonly formSubmissionRequestMethods: Set<string> = new Set(["POST", "PUT", "PATCH"]);
   private readonly extensionMessageHandlers: OverlayNotificationsExtensionMessageHandlers = {
     generatedPasswordFilled: ({ message, sender }) =>
@@ -178,7 +182,14 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
     }
 
     this.clearLoginCipherFormDataSubject.next();
-    const formData = { uri, username, password, newPassword };
+    // Keykeeper: a password page's submission takes the username its sign-in's
+    // first page sent (keykeeper/username-steps.ts).
+    const formData = this.keykeeperUsernameSteps.apply(tabId, {
+      uri,
+      username,
+      password,
+      newPassword,
+    });
 
     const existingModifyLoginData = this.modifyLoginCipherFormData.get(tabId);
     if (existingModifyLoginData) {
@@ -537,6 +548,20 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
             trigger: this.notificationBackground.triggerAtRiskPasswordNotification,
           },
         ];
+    // Keykeeper: a sign-in the site turned down (its sign-in page back, with
+    // an error) offers nothing, so a mistyped password is never offered for
+    // saving. The tab stays watched for the next try (keykeeper/sign-in-refused.ts).
+    if (
+      (modifyLoginData.password || modifyLoginData.newPassword) &&
+      (await this.keykeeperSignInRefused(tab))
+    ) {
+      this.activeFormSubmissionRequests.delete(requestId);
+      if (tab.id != null) {
+        this.modifyLoginCipherFormData.delete(tab.id);
+      }
+      return "Sign-in refused.";
+    }
+
     const filteredNotificationCandidates = notificationCandidates.filter(
       (candidate) =>
         this.shouldAttemptNotification(modifyLoginData, candidate.type) ||
@@ -557,6 +582,26 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
     this.clearCompletedWebRequest(requestId, tab.id);
     return results.join(" ");
   };
+
+  /**
+   * Keykeeper: whether the tab's page shows a sign-in the site turned down,
+   * read in the page itself (keykeeper/sign-in-refused.ts). Where the page
+   * can't be read, nothing is known, and the prompt goes ahead as upstream's
+   * does.
+   */
+  private async keykeeperSignInRefused(tab: chrome.tabs.Tab): Promise<boolean> {
+    if (
+      typeof tab.id !== "number" ||
+      !(BrowserApi.isManifestVersion(3) || BrowserApi.isManifestVersion(2))
+    ) {
+      return false;
+    }
+    try {
+      return (await BrowserApi.executeFunctionInTab(tab.id, pageShowsRefusedSignIn)) === true;
+    } catch {
+      return false;
+    }
+  }
 
   /**
    * Determines if the add login notification should be attempted based on the modified login form data.
@@ -681,6 +726,7 @@ export class OverlayNotificationsBackground implements OverlayNotificationsBackg
    */
   private handleTabRemoved = (tabId: number) => {
     this.modifyLoginCipherFormData.delete(tabId);
+    this.keykeeperUsernameSteps.forget(tabId);
     if (this.websiteOriginsWithFields.has(tabId)) {
       this.websiteOriginsWithFields.delete(tabId);
       this.setupWebRequestsListeners();

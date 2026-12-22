@@ -3467,4 +3467,307 @@ describe("AutofillOverlayContentService", () => {
       expect(month.addEventListener).not.toHaveBeenCalledWith(EVENTS.BLUR, expect.any(Function));
     });
   });
+
+  // Keykeeper: what the save prompt offers, from what the person typed and
+  // what they didn't (DESIGN.md, "Saving").
+  describe("Keykeeper: what the save prompt offers", () => {
+    const field = (opid: string, label: string, custom: Partial<AutofillField> = {}) =>
+      createAutofillFieldMock({
+        opid,
+        htmlID: opid,
+        htmlName: opid,
+        htmlClass: "",
+        title: "",
+        "label-tag": label,
+        "label-aria": "",
+        "label-left": "",
+        "label-right": "",
+        "label-top": "",
+        placeholder: "",
+        autoCompleteType: "",
+        ...custom,
+      });
+    const element = (id: string) => {
+      const el = document.getElementById(id) as ElementWithOpId<FillableFormFieldElement>;
+      el.opid = `op-${id}`;
+      return el;
+    };
+    const type = (el: FillableFormFieldElement, value: string) => {
+      el.value = value;
+      el.dispatchEvent(new Event("input"));
+    };
+    const setUp = async (fields: Record<string, AutofillField>, forms: string[]) => {
+      const pageDetails = mock<AutofillPageDetails>({
+        forms: Object.fromEntries(forms.map((form) => [form, mock<AutofillForm>()])),
+        fields: Object.values(fields),
+      });
+      for (const [id, data] of Object.entries(fields)) {
+        await autofillOverlayContentService.setupOverlayListeners(element(id), data, pageDetails);
+      }
+    };
+
+    beforeEach(() => {
+      autofillInit.startMonitoring();
+    });
+
+    it("offers the username a sign-up asks for, never the email address or its confirmation typed after it", async () => {
+      document.body.innerHTML = `
+      <form id="signup">
+        <input type="text" id="username" />
+        <input type="email" id="email" />
+        <input type="email" id="confirm-email" />
+        <input type="password" id="password" />
+        <input type="password" id="confirm-password" />
+      </form>
+      `;
+      const inForm = { form: "signup" };
+      await setUp(
+        {
+          username: field("username", "Username", {
+            ...inForm,
+            elementNumber: 0,
+            autoCompleteType: "username",
+          }),
+          email: field("email", "Email", {
+            ...inForm,
+            elementNumber: 1,
+            type: "email",
+            autoCompleteType: "email",
+          }),
+          "confirm-email": field("confirm-email", "Confirm email", {
+            ...inForm,
+            elementNumber: 2,
+            type: "email",
+          }),
+          password: field("password", "Password", {
+            ...inForm,
+            elementNumber: 3,
+            type: "password",
+            autoCompleteType: "new-password",
+          }),
+          "confirm-password": field("confirm-password", "Confirm password", {
+            ...inForm,
+            elementNumber: 4,
+            type: "password",
+            autoCompleteType: "new-password",
+          }),
+        },
+        ["signup"],
+      );
+
+      type(element("username"), "lark-lantern");
+      type(element("email"), "lark@lantern-forum.test");
+      type(element("confirm-email"), "lark@lantern-forum.test");
+      type(element("password"), "lantern-new-1");
+      type(element("confirm-password"), "lantern-new-1");
+
+      expect(autofillOverlayContentService["getFormFieldData"]()).toEqual(
+        expect.objectContaining({ username: "lark-lantern", newPassword: "lantern-new-1" }),
+      );
+    });
+
+    it("offers the username a site put in its field itself, with only the password typed", async () => {
+      document.body.innerHTML = `
+      <form id="signin">
+        <input type="text" id="username" />
+        <input type="password" id="password" />
+      </form>
+      `;
+      await setUp(
+        {
+          username: field("username", "Username", {
+            form: "signin",
+            elementNumber: 0,
+            autoCompleteType: "username",
+          }),
+          password: field("password", "Password", {
+            form: "signin",
+            elementNumber: 1,
+            type: "password",
+            autoCompleteType: "current-password",
+          }),
+        },
+        ["signin"],
+      );
+
+      // The site's own script, after the page loaded: no input event.
+      element("username").value = "fen-fern";
+      type(element("password"), "fern-new-1");
+      document.getElementById("signin")!.dispatchEvent(new Event("submit"));
+
+      expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+        "formFieldSubmitted",
+        expect.objectContaining({ username: "fen-fern", password: "fern-new-1" }),
+      );
+    });
+
+    it("offers an account number just before the password, which the page doesn't call a username, as the username", async () => {
+      document.body.innerHTML = `
+      <form id="bank">
+        <input type="tel" id="account" />
+        <input type="password" id="password" />
+      </form>
+      `;
+      await setUp(
+        {
+          account: field("account", "Account number", {
+            form: "bank",
+            elementNumber: 0,
+            type: "tel",
+            htmlName: "acctno",
+          }),
+          password: field("password", "Password", {
+            form: "bank",
+            elementNumber: 1,
+            type: "password",
+          }),
+        },
+        ["bank"],
+      );
+
+      type(element("account"), "5550192837");
+      type(element("password"), "magnolia-new-1");
+
+      expect(autofillOverlayContentService["getFormFieldData"]()).toEqual(
+        expect.objectContaining({ username: "5550192837", password: "magnolia-new-1" }),
+      );
+    });
+
+    it("offers the current password of a change-password form whose next label says new password", async () => {
+      document.body.innerHTML = `
+      <form id="change">
+        <input type="password" id="current" />
+        <input type="password" id="new" />
+        <input type="password" id="confirm" />
+      </form>
+      `;
+      await setUp(
+        {
+          current: field("current", "Current password", {
+            form: "change",
+            elementNumber: 0,
+            type: "password",
+            autoCompleteType: "current-password",
+            // The label after it, as the page's scan reads the text beside a field.
+            "label-right": "New password",
+          }),
+          new: field("new", "New password", {
+            form: "change",
+            elementNumber: 1,
+            type: "password",
+            autoCompleteType: "new-password",
+          }),
+          confirm: field("confirm", "Confirm new password", {
+            form: "change",
+            elementNumber: 2,
+            type: "password",
+            autoCompleteType: "new-password",
+          }),
+        },
+        ["change"],
+      );
+
+      type(element("current"), "nutmeg-old-1");
+      type(element("new"), "nutmeg-new-2");
+      type(element("confirm"), "nutmeg-new-2");
+
+      expect(autofillOverlayContentService["getFormFieldData"]()).toEqual(
+        expect.objectContaining({ password: "nutmeg-old-1", newPassword: "nutmeg-new-2" }),
+      );
+    });
+
+    describe("Enter on a page with no form", () => {
+      beforeEach(async () => {
+        document.body.innerHTML = `
+        <main>
+          <input type="text" id="username" />
+          <input type="password" id="password" />
+        </main>
+        `;
+        await setUp(
+          {
+            username: field("username", "Username", {
+              form: "",
+              elementNumber: 0,
+              autoCompleteType: "username",
+            }),
+            password: field("password", "Password", {
+              form: "",
+              elementNumber: 1,
+              type: "password",
+              autoCompleteType: "current-password",
+            }),
+          },
+          [],
+        );
+        jest
+          .spyOn(autofillOverlayContentService as any, "isFieldCurrentlyFilling")
+          .mockResolvedValue(false);
+      });
+
+      it("sends the sign-in when pressed in its password field", async () => {
+        type(element("username"), "wil-willow");
+        type(element("password"), "willow-new-1");
+        sendExtensionMessageSpy.mockClear();
+
+        element("password").dispatchEvent(new KeyboardEvent("keyup", { code: "Enter" }));
+        await flushPromises();
+
+        expect(sendExtensionMessageSpy).toHaveBeenCalledWith(
+          "formFieldSubmitted",
+          expect.objectContaining({ username: "wil-willow", password: "willow-new-1" }),
+        );
+      });
+
+      it("leaves a form with a submit button to its own submit", async () => {
+        document.body.innerHTML = `
+        <form id="signin">
+          <input type="text" id="form-username" />
+          <input type="password" id="form-password" />
+          <button type="submit">Sign in</button>
+        </form>
+        `;
+        await setUp(
+          {
+            "form-username": field("form-username", "Username", {
+              form: "signin",
+              elementNumber: 0,
+              autoCompleteType: "username",
+            }),
+            "form-password": field("form-password", "Password", {
+              form: "signin",
+              elementNumber: 1,
+              type: "password",
+              autoCompleteType: "current-password",
+            }),
+          },
+          ["signin"],
+        );
+        type(element("form-username"), "wil-willow");
+        type(element("form-password"), "willow-new-1");
+        sendExtensionMessageSpy.mockClear();
+
+        element("form-password").dispatchEvent(new KeyboardEvent("keyup", { code: "Enter" }));
+        await flushPromises();
+
+        expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+          "formFieldSubmitted",
+          expect.anything(),
+        );
+      });
+
+      it("sends nothing before a password was typed", async () => {
+        type(element("username"), "wil-willow");
+        sendExtensionMessageSpy.mockClear();
+
+        element("username").dispatchEvent(new KeyboardEvent("keyup", { code: "Enter" }));
+        await flushPromises();
+
+        expect(sendExtensionMessageSpy).not.toHaveBeenCalledWith(
+          "formFieldSubmitted",
+          expect.anything(),
+        );
+      });
+    });
+  });
 });

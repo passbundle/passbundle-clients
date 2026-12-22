@@ -260,6 +260,26 @@ export class InlineMenuFieldQualificationService implements InlineMenuFieldQuali
   }
 
   /**
+   * Keykeeper: the username of a sign-in form that the page doesn't call a
+   * username (an account or member number just before the password), which
+   * upstream's words for a username don't find. The save prompt offers it as
+   * the username, as filling already puts the username there (DESIGN.md,
+   * "Saving").
+   */
+  isUnnamedUsernameField(field: AutofillField, pageDetails: AutofillPageDetails): boolean {
+    if (isPinBesidePassword(field, pageDetails)) {
+      return false;
+    }
+    pageDetails = withoutPinsBesidePasswords(pageDetails);
+    return (
+      !this.isUsernameField(field) &&
+      !this.isCurrentPasswordField(field) &&
+      this.isUnnamedUsernameBeforePassword(field, pageDetails) &&
+      this.isUsernameFieldForLoginForm(field, pageDetails)
+    );
+  }
+
+  /**
    * Keykeeper: a text field in a sign-in form that isn't the username, known
    * by a label of its own ("Customer number" beside "Username" and
    * "Password"), gets the logins' menu, so a login's custom field whose name

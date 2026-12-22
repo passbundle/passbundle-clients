@@ -31,6 +31,7 @@ import {
 } from "../enums/autofill-overlay.enum";
 import { isStreetTextArea } from "../keykeeper/address-fields";
 import { isOneTimeCodeField } from "../keykeeper/one-time-code-fields";
+import { takesUsername, usernameRank, UsernameSource } from "../keykeeper/save-username";
 import AutofillField from "../models/autofill-field";
 import AutofillPageDetails from "../models/autofill-page-details";
 import { AutofillInlineMenuContentService } from "../overlay/inline-menu/abstractions/autofill-inline-menu-content.service";
@@ -86,6 +87,10 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   private fieldsWithSubmitElements: WeakMap<FillableFormFieldElement, HTMLElement> = new WeakMap();
   private ignoredFieldTypes: Set<string> = new Set(AutoFillConstants.ExcludedInlineMenuTypes);
   private userFilledFields: Record<string, FillableFormFieldElement> | null = {};
+  /** Keykeeper: the field the username to save came from (keykeeper/save-username.ts). */
+  private keykeeperUsernameSource: UsernameSource | null = null;
+  /** Keykeeper: the form of the password typed last, where an untyped username is looked for. */
+  private keykeeperSecretForm: string | null = null;
   private focusableElements: FocusableElement[] = [];
   private mostRecentlyFocusedField: ElementWithOpId<FormFieldElement> | null = null;
   private focusedFieldData: FocusedFieldData | null = null;
@@ -118,7 +123,12 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   private readonly loginFieldQualifiers: Record<string, CallableFunction> = {
     [AutofillFieldQualifier.username]: this.inlineMenuFieldQualificationService.isUsernameField,
     [AutofillFieldQualifier.password]: (field: AutofillField) =>
-      this.inlineMenuFieldQualificationService.isCurrentPasswordField(field) &&
+      (this.inlineMenuFieldQualificationService.isCurrentPasswordField(field) ||
+        // Keykeeper: a change-password form's current password field, which
+        // upstream's words for a new password, read from the label beside it
+        // ("New password"), kept out, so the update prompt never came
+        // (DESIGN.md, "Saving").
+        field.inlineMenuFillType === InlineMenuFillTypes.CurrentPasswordUpdate) &&
       !isOneTimeCodeField(field),
   };
   private readonly accountCreationFieldQualifiers: Record<string, CallableFunction> = {
@@ -315,6 +325,8 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       return;
     }
     this.userFilledFields = {};
+    this.keykeeperUsernameSource = null;
+    this.keykeeperSecretForm = null;
   }
 
   /**
@@ -730,6 +742,38 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
   };
 
   /**
+   * Keykeeper: Enter pressed in a login field, once a password was typed,
+   * counts as sending the sign-in when no form will: the field isn't in a
+   * form, or its form has no submit button, so the browser sends no submit
+   * event. A form with one sends its own, as upstream hears it.
+   */
+  private keykeeperSubmitOnEnter(target: EventTarget | null) {
+    const element = target as ElementWithOpId<FormFieldElement>;
+    const field = this.formFieldElements.get(element);
+    if (
+      field == null ||
+      (field.inlineMenuFillType !== CipherType.Login &&
+        field.inlineMenuFillType !== InlineMenuFillTypes.CurrentPasswordUpdate &&
+        field.inlineMenuFillType !== InlineMenuFillTypes.AccountCreationUsername &&
+        field.inlineMenuFillType !== InlineMenuFillTypes.PasswordGeneration)
+    ) {
+      return;
+    }
+    const form = elementIsFillableFormField(element) ? element.form : null;
+    if (
+      form?.querySelector(
+        "button:not([type]), button[type='submit'], input[type='submit'], input[type='image']",
+      )
+    ) {
+      return;
+    }
+    const data = this.getFormFieldData();
+    if (data.password || data.newPassword) {
+      void this.sendExtensionMessage("formFieldSubmitted", data);
+    }
+  }
+
+  /**
    * Handles the repositioning of the autofill overlay when the form is submitted.
    */
   private handleFormFieldSubmitEvent = () => {
@@ -754,13 +798,48 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
    * Returns the form field data used for add login and change password notifications.
    */
   private getFormFieldData = (): ModifyLoginCipherFormData => {
+    const password = this.userFilledFields?.["password"]?.value || "";
+    const newPassword = this.userFilledFields?.["newPassword"]?.value || "";
     return {
       uri: globalThis.document.URL,
-      username: this.userFilledFields?.["username"]?.value || "",
-      password: this.userFilledFields?.["password"]?.value || "",
-      newPassword: this.userFilledFields?.["newPassword"]?.value || "",
+      username:
+        this.userFilledFields?.["username"]?.value ||
+        // Keykeeper: see keykeeperUntypedUsername.
+        (password || newPassword ? this.keykeeperUntypedUsername() : ""),
+      password,
+      newPassword,
     };
   };
+
+  /**
+   * Keykeeper: the username of the form the password was typed in, when the
+   * person didn't type one: a site that remembers it and puts it in its field
+   * itself after the page has loaded, which no keystroke tells. Only a field
+   * the save prompt would take for the username, in the same form, and only
+   * when exactly one has a value (DESIGN.md, "Saving").
+   */
+  private keykeeperUntypedUsername(): string {
+    const values = new Set<string>();
+    this.formFieldElements.forEach((field, element) => {
+      if (
+        (field.form ?? "") !== (this.keykeeperSecretForm ?? "") ||
+        !elementIsFillableFormField(element) ||
+        !element.isConnected ||
+        !element.value ||
+        (field.inlineMenuFillType !== CipherType.Login &&
+          field.inlineMenuFillType !== InlineMenuFillTypes.AccountCreationUsername)
+      ) {
+        return;
+      }
+      if (
+        field.fieldQualifier === AutofillFieldQualifier.username ||
+        (!field.fieldQualifier && this.inlineMenuFieldQualificationService.isUsernameField(field))
+      ) {
+        values.add(element.value);
+      }
+    });
+    return values.size === 1 ? Array.from(values)[0] : "";
+  }
 
   /**
    * Helper method that facilitates registration of an event handler to a form field element.
@@ -824,6 +903,10 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     }
 
     if (eventCode === "Enter" && !(await this.isFieldCurrentlyFilling())) {
+      // Keykeeper: Enter in a sign-in's field is how many single-page apps
+      // send it, with no form to submit and no button pressed, so nothing
+      // else tells the save prompt it happened (DESIGN.md, "Saving").
+      this.keykeeperSubmitOnEnter(event.target);
       void this.handleOverlayRepositionEvent();
       return;
     }
@@ -1000,6 +1083,13 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     }
 
     const clonedNode = formFieldElement.cloneNode(true) as FillableFormFieldElement;
+    // Keykeeper: the form the password was typed in, for keykeeperUntypedUsername.
+    if (
+      autofillFieldData.fieldQualifier === AutofillFieldQualifier.password ||
+      autofillFieldData.fieldQualifier === AutofillFieldQualifier.newPassword
+    ) {
+      this.keykeeperSecretForm = autofillFieldData.form ?? "";
+    }
     // Identifier fields that double as the login username when saving a login.
     // Heuristic (identity) and targeting-rule (email/phone) qualifiers both flow
     // through here, so both namespaces are listed; targeting `username` already
@@ -1013,6 +1103,23 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
     ];
     if (!this.userFilledFields) {
       return;
+    }
+    // Keykeeper: a later email, phone, or confirmation field never takes the
+    // place of a username the page marks or names as one (keykeeper/save-username.ts).
+    const asUsername =
+      autofillFieldData.fieldQualifier === AutofillFieldQualifier.username ||
+      identityLoginFields.includes(autofillFieldData.fieldQualifier);
+    if (asUsername) {
+      if (!takesUsername(this.keykeeperUsernameSource, formFieldElement, autofillFieldData)) {
+        if (autofillFieldData.fieldQualifier !== AutofillFieldQualifier.username) {
+          this.userFilledFields[autofillFieldData.fieldQualifier] = clonedNode;
+        }
+        return;
+      }
+      this.keykeeperUsernameSource = {
+        element: formFieldElement,
+        rank: usernameRank(autofillFieldData),
+      };
     }
     if (identityLoginFields.includes(autofillFieldData.fieldQualifier)) {
       this.userFilledFields[AutofillFieldQualifier.username] = clonedNode;
@@ -1278,6 +1385,17 @@ export class AutofillOverlayContentService implements AutofillOverlayContentServ
       this.inlineMenuFieldQualificationService.isFieldForLoginForm(autofillFieldData, pageDetails)
     ) {
       void this.setQualifiedLoginFillType(autofillFieldData);
+      // Keykeeper: a username the page doesn't call one ("Account number") is
+      // the username the save prompt offers, as it's where filling puts it.
+      if (
+        !autofillFieldData.fieldQualifier &&
+        this.inlineMenuFieldQualificationService.isUnnamedUsernameField(
+          autofillFieldData,
+          pageDetails,
+        )
+      ) {
+        autofillFieldData.fieldQualifier = AutofillFieldQualifier.username;
+      }
       return false;
     }
 

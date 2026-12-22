@@ -24,6 +24,7 @@ import {
   IconModule,
   ToastService,
 } from "@bitwarden/components";
+import { HybridRefusal } from "@bitwarden/key-management";
 import { I18nPipe } from "@bitwarden/ui-common";
 
 import { EmergencyAccessService } from "../../../emergency-access";
@@ -131,11 +132,16 @@ export class EmergencyAccessTakeoverDialogComponent implements OnInit {
     } catch (e) {
       this.logService.error(e);
 
+      // Keykeeper: a key that doesn't open says why, plainly (made by a newer
+      // app, or damaged), and after any error the dialog stays open: nothing
+      // was set, so it never closes as done, which would say the password was
+      // reset (DESIGN.md, "Legacy contacts", "On the hybrid wrap").
       this.toastService.showToast({
         variant: "error",
         title: this.i18nService.t("errorOccurred"),
-        message: this.i18nService.t("unexpectedError"),
+        message: e instanceof HybridRefusal ? e.message : this.i18nService.t("unexpectedError"),
       });
+      return;
     } finally {
       this.parentSubmittingBehaviorSubject.next(false);
     }

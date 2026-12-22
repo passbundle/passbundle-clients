@@ -17,8 +17,8 @@ import { LogService } from "@bitwarden/common/platform/abstractions/log.service"
 import { MessagingService } from "@bitwarden/common/platform/abstractions/messaging.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { StateService } from "@bitwarden/common/platform/abstractions/state.service";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { BreadcrumbsModule, DialogService, ToastService } from "@bitwarden/components";
+import { legacyContactPublicKey } from "@bitwarden/key-management";
 
 import { HeaderModule } from "../../../layouts/header/header.module";
 import { SharedModule } from "../../../shared/shared.module";
@@ -141,8 +141,17 @@ export class EmergencyAccessComponent implements OnInit {
       return;
     }
 
+    // Keykeeper: the contact's quantum-safe key, which the grantor reads the
+    // 8-word phrase of and wraps the user key to (DESIGN.md, "Legacy contacts",
+    // "On the hybrid wrap"). A contact without one isn't confirmed.
     const publicKeyResponse = await this.apiService.getUserPublicKey(contact.granteeId);
-    const publicKey = Utils.fromB64ToArray(publicKeyResponse.publicKey);
+    let publicKey: Uint8Array;
+    try {
+      publicKey = legacyContactPublicKey(publicKeyResponse.keykeeperKemPublicKey);
+    } catch (e) {
+      this.toastService.showToast({ variant: "error", title: null, message: (e as Error).message });
+      return;
+    }
 
     const autoConfirm = await firstValueFrom(
       this.organizationManagementPreferencesService.autoConfirmFingerPrints.state$,

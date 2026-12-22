@@ -7,6 +7,7 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 import {
+  FAMILY_SIGN_UP_PARAM,
   forgetFamilySignUp,
   keepFamilySignUp,
 } from "@bitwarden/common/auth/keykeeper/family-sign-up";
@@ -81,7 +82,13 @@ export function invitedLine(info: FamilyLinkInfo): string {
           </p>
           <div class="tw-flex tw-gap-2">
             <a bitButton buttonType="primary" routerLink="/login">Sign in</a>
-            <a bitButton buttonType="secondary" routerLink="/signup" (click)="signUpHere()">
+            <a
+              bitButton
+              buttonType="secondary"
+              routerLink="/signup"
+              [queryParams]="signUpParams"
+              (click)="signUpHere()"
+            >
               Create account
             </a>
           </div>
@@ -194,6 +201,9 @@ export class KeykeeperFamilyJoinComponent implements OnInit {
       this.state.set({ kind: "signedOut", info });
     }
   }
+
+  /** The sign-up form's query: its join page opened it. */
+  protected readonly signUpParams = { [FAMILY_SIGN_UP_PARAM]: "1" };
 
   /** Keeps the family and the link's token for the sign-up form. */
   protected signUpHere() {

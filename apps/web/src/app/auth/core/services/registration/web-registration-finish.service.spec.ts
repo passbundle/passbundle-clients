@@ -4,6 +4,7 @@ import { of } from "rxjs";
 import { PasswordInputResult } from "@bitwarden/auth/angular";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
 import {
+  bindFamilySignUp,
   forgetFamilySignUp,
   keepFamilySignUp,
 } from "@bitwarden/common/auth/keykeeper/family-sign-up";
@@ -607,25 +608,45 @@ describe("WebRegistrationFinishService", () => {
       expect(registerCall).toMatchSnapshot(HYBRID_KEYS);
     });
 
-    // Keykeeper: a family's invite link kept for sign-up goes with the last
-    // step, as with the first (DESIGN.md, "A family's invite link", "Signing
-    // up with the link"); with none kept, nothing does.
-    it("sends a family's invite link kept for sign-up, with the email verification token", async () => {
-      const link = {
-        organizationId: "0a3d6f9c-2e5b-4a8d-b1c4-7f0a3d6e9b27",
-        token: "dGhpcnR5LXR3byBieXRlcyBvZiBhIHRlc3QgdG9rZW4",
-      };
+    // Keykeeper: a family's invite link kept for a sign-up the join page
+    // opened goes with that address's last step, once (DESIGN.md, "A
+    // family's invite link", "Signing up with the link"); with none kept,
+    // nothing does, and never with an invitation's sign-up.
+    const link = {
+      organizationId: "0a3d6f9c-2e5b-4a8d-b1c4-7f0a3d6e9b27",
+      token: "dGhpcnR5LXR3byBieXRlcyBvZiBhIHRlc3QgdG9rZW4",
+    };
+
+    it("sends a family's invite link kept for this address, with the email verification token, and forgets it", async () => {
       keepFamilySignUp(link);
-      try {
-        await service.finishRegistration(email, passwordInputResult, emailVerificationToken);
-      } finally {
-        forgetFamilySignUp();
-      }
+      bindFamilySignUp(email);
+      await service.finishRegistration(email, passwordInputResult, emailVerificationToken);
 
       const registerCall = accountApiService.registerFinish.mock
         .calls[0][0] as RegisterFinishRequest;
       expect(registerCall.keykeeperFamilyLink).toEqual(link);
       expect(registerCall.emailVerificationToken).toEqual(emailVerificationToken);
+      expect(localStorage.getItem("keykeeperFamilySignUp")).toBeNull();
+    });
+
+    it("never sends a kept link with an emailed invitation's sign-up, and forgets one a sign-up of its own didn't bind", async () => {
+      keepFamilySignUp(link);
+      bindFamilySignUp(email);
+      organizationInviteService.getOrganizationInvite.mockResolvedValue(
+        legacyVariant.directOrgInvite,
+      );
+      await service.finishRegistration(email, passwordInputResult);
+      const orgInviteCall = accountApiService.registerFinish.mock
+        .calls[0][0] as RegisterFinishRequest;
+      expect(orgInviteCall.keykeeperFamilyLink).toBeUndefined();
+
+      organizationInviteService.getOrganizationInvite.mockResolvedValue(null);
+      accountApiService.registerFinish.mockClear();
+      keepFamilySignUp(link);
+      await service.finishRegistration(email, passwordInputResult, emailVerificationToken);
+      const unbound = accountApiService.registerFinish.mock.calls[0][0] as RegisterFinishRequest;
+      expect(unbound.keykeeperFamilyLink).toBeUndefined();
+      expect(localStorage.getItem("keykeeperFamilySignUp")).toBeNull();
     });
 
     it("sends no family's invite link when none is kept", async () => {

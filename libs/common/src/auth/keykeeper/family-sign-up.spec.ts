@@ -1,4 +1,10 @@
-import { familySignUp, forgetFamilySignUp, keepFamilySignUp } from "./family-sign-up";
+import {
+  bindFamilySignUp,
+  familySignUp,
+  forgetFamilySignUp,
+  keepFamilySignUp,
+  takeFamilySignUp,
+} from "./family-sign-up";
 
 // Keykeeper: a family's invite link, kept while someone makes an account with
 // it (DESIGN.md, "A family's invite link", "Signing up with the link").
@@ -46,5 +52,25 @@ describe("a family's invite link kept for sign-up", () => {
     keepFamilySignUp(link, noon + hour);
 
     expect(familySignUp(noon)).toBeNull();
+  });
+
+  it("goes with the last step of the address the first step bound it to, once", () => {
+    keepFamilySignUp(link, noon);
+    bindFamilySignUp(" Sofia@Example.com ", noon);
+
+    expect(takeFamilySignUp("sofia@example.com", noon + hour)).toEqual(link);
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(takeFamilySignUp("sofia@example.com", noon + hour)).toBeNull();
+  });
+
+  it("goes with no other address's last step, nor one before the first step bound it, and is forgotten", () => {
+    keepFamilySignUp(link, noon);
+    expect(takeFamilySignUp("sofia@example.com", noon)).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+
+    keepFamilySignUp(link, noon);
+    bindFamilySignUp("sofia@example.com", noon);
+    expect(takeFamilySignUp("someone-else@example.com", noon)).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 });

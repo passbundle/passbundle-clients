@@ -8,7 +8,8 @@ inputs of their choosing. PassBundle's rules for them (DESIGN.md, "Connector pag
   browser extension (`isAllowedOrigin()`, `common.ts`). Upstream trusted any `parent` named in the
   address on a self-hosted server, so a page anywhere could frame the security key connector and
   receive the key's answer.
-- PassBundle's extension origins come from `brand/brand.json` (`extension.chromiumId`), which
+- PassBundle's extension origins come from `brand/brand.json` (`extension.chromiumId`, and the
+  store copies' `edgeStoreId` and `chromeStoreId` once the stores assign them), which
   `brand/apply.mjs` writes into `keykeeper-origins.ts` at build time. An unbranded build answers
   the web vault only.
 - The server sends every connector page with a policy of its own: `default-src 'self'`,

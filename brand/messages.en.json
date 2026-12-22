@@ -3316,5 +3316,131 @@
   },
   "keykeeperRecoveryCodeWrongWord": {
     "message": "One of those words wasn't right. Check your sheet and try again."
+  },
+  "keykeeperSecondStepTitle": {
+    "message": "Add a second step"
+  },
+  "keykeeperSecondStepSubtitle": {
+    "message": "Then a stolen master password isn't enough to sign in."
+  },
+  "keykeeperSecondStepPasskeyIntro": {
+    "message": "Name your passkey or security key, then use it when your browser asks."
+  },
+  "keykeeperSecondStepPasskeyNameLabel": {
+    "message": "Name"
+  },
+  "keykeeperSecondStepPasskeyDefaultName": {
+    "message": "Security key"
+  },
+  "keykeeperSecondStepUsePasskeyButton": {
+    "message": "Use a passkey or security key"
+  },
+  "keykeeperSecondStepUseAuthenticatorInstead": {
+    "message": "Use an authenticator app instead"
+  },
+  "keykeeperSecondStepAlreadySetUpKey": {
+    "message": "That security key is already set up on your account. Use another one, or choose another way."
+  },
+  "keykeeperSecondStepNoKeyReturned": {
+    "message": "Your browser didn't return a security key. Try again."
+  },
+  "keykeeperSecondStepFiveKeys": {
+    "message": "This account already has five security keys."
+  },
+  "keykeeperSecondStepAuthenticatorIntro": {
+    "message": "Scan this code with your authenticator app, or enter the key by hand. Then enter the six-digit code it shows."
+  },
+  "keykeeperSecondStepAuthenticatorKeyLabel": {
+    "message": "Key:"
+  },
+  "keykeeperSecondStepAuthenticatorM4": {
+    "message": "Use an authenticator app that keeps its codes on your phone. One that copies them to your email account, or lets you get them back by text message, hands them to anyone who gets into your email or takes over your phone number."
+  },
+  "keykeeperSecondStepCodeLabel": {
+    "message": "Verification code"
+  },
+  "keykeeperSecondStepTurnOn": {
+    "message": "Turn on"
+  },
+  "keykeeperSecondStepUsePasskeyInstead": {
+    "message": "Use a passkey or security key instead"
+  },
+  "keykeeperSecondStepConfirmMasterPassword": {
+    "message": "Confirm your master password to add a second step."
+  },
+  "keykeeperSecondStepEnterMasterPassword": {
+    "message": "Enter master password"
+  },
+  "keykeeperSecondStepOnTitle": {
+    "message": "Two-step login is on"
+  },
+  "keykeeperSecondStepRecoveryIntro": {
+    "message": "Save this two-step recovery code somewhere safe, away from this device. It's shown only now: if you lose your second step, it turns two-step login off at sign-in."
+  },
+  "keykeeperSecondStepCopyRecoveryCode": {
+    "message": "Copy recovery code"
+  },
+  "keykeeperSecondStepCopied": {
+    "message": "Copied"
+  },
+  "keykeeperSecondStepSaved": {
+    "message": "I saved it"
+  },
+  "keykeeperSecondStepPasskeyOnlyLabel": {
+    "message": "Only a passkey or security key"
+  },
+  "keykeeperSecondStepPasskeyOnlyHint": {
+    "message": "Add a second passkey or security key, in case you lose one. With this on, nothing else gets you past this step."
+  },
+  "keykeeperSecondStepAddAnotherPasskey": {
+    "message": "Add a second passkey or security key"
+  },
+  "keykeeperSecondStepSecondPasskeyAdded": {
+    "message": "Second passkey or security key added."
+  },
+  "keykeeperSecondStepContinue": {
+    "message": "Continue"
+  },
+  "keykeeperSecondStepOpenWebVault": {
+    "message": "Set it up in the web vault"
+  },
+  "keykeeperSecondStepSkip": {
+    "message": "Skip"
+  },
+  "keykeeperSecondStepSkipTitle": {
+    "message": "Skip two-step login?"
+  },
+  "keykeeperSecondStepSkipSetItUp": {
+    "message": "Set it up"
+  },
+  "keykeeperSecondStepSkipForNow": {
+    "message": "Skip for now"
+  },
+  "keykeeperSecondStepSkipFirstWithEmail": {
+    "message": "Without a second step, someone who gets your master password (from a fake sign-in page, say, or a password you reused somewhere) can sign in on a new device once they get past a check by email."
+  },
+  "keykeeperSecondStepSkipFirstCheckOff": {
+    "message": "Without a second step, someone who gets your master password (from a fake sign-in page, say, or a password you reused somewhere) can sign in on a new device with it alone."
+  },
+  "keykeeperSecondStepSkipFirstNoEmail": {
+    "message": "Without a second step, someone who gets your master password (from a fake sign-in page, say, or a password you reused somewhere) can sign in on a new device: at once if none of your devices can approve it, or after 24 hours if you don't answer."
+  },
+  "keykeeperSecondStepSkipSecondWithEmail": {
+    "message": "If they also get into your email, your recovery code would get them into your vault after 3 days, unless you cancel it from one of your devices."
+  },
+  "keykeeperSecondStepSkipSecondNoEmail": {
+    "message": "Your recovery code alone would get them into your vault after 3 days, unless you cancel it from one of your devices."
+  },
+  "keykeeperSecondStepSkipThird": {
+    "message": "You can add a second step any time in Settings."
+  },
+  "keykeeperTwoStepSkippedWeekWithEmail": {
+    "message": "Without a second step, your master password and a check by email are enough to sign in on a new device."
+  },
+  "keykeeperTwoStepSkippedWeekCheckOff": {
+    "message": "Without a second step, your master password alone is enough to sign in on a new device."
+  },
+  "keykeeperTwoStepSkippedWeekNoEmail": {
+    "message": "Without a second step, your master password alone can be enough to sign in on a new device."
   }
 }

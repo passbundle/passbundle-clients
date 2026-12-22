@@ -64,6 +64,7 @@ import {
   InputPasswordFlow,
 } from "../../input-password/input-password.component";
 import { PasswordInputResult } from "../../input-password/password-input-result";
+import { KeykeeperSecondStepHandoff } from "../../two-step/keykeeper-second-step-handoff";
 import { KeykeeperRecoveryStepsService } from "../keykeeper-recovery-steps";
 
 import { DefaultRegistrationFinishService } from "./default-registration-finish.service";
@@ -136,6 +137,7 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
   let router: MockProxy<Router>;
   let legacyCompatKeyService: MockProxy<LegacyCompatKeyService>;
   let recoveryStepsService: KeykeeperRecoveryStepsService;
+  let secondStepHandoff: KeykeeperSecondStepHandoff;
   let stretchedMasterKeyBytes: Uint8Array;
 
   const EMAIL = "ana@example.test";
@@ -233,6 +235,8 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
       imports: [RegistrationFinishComponent],
       providers: [
         KeykeeperRecoveryStepsService,
+        KeykeeperSecondStepHandoff,
+        { provide: MasterPasswordServiceAbstraction, useValue: masterPasswordService },
         { provide: ActivatedRoute, useValue: { queryParams: new BehaviorSubject(queryParams) } },
         { provide: Router, useValue: router },
         { provide: ToastService, useValue: mock<ToastService>() },
@@ -267,6 +271,7 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
       .compileComponents();
 
     recoveryStepsService = TestBed.inject(KeykeeperRecoveryStepsService);
+    secondStepHandoff = TestBed.inject(KeykeeperSecondStepHandoff);
     fixture = TestBed.createComponent(RegistrationFinishComponent);
     await settle(
       () => fixture.componentInstance["viewState"]() !== RegistrationFinishViewState.Loading,
@@ -322,7 +327,13 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
     expect(request.keykeeperStrict).toBe(true);
     expect("keykeeperRecoveryCodeProofHash" in request).toBe(false);
     expect("keykeeperRecoveryCodeWrap" in request).toBe(false);
-    expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
+    expect(secondStepHandoff.get()).toEqual({
+      userId: USER_ID,
+      masterPasswordHash: "authHash",
+      strict: true,
+    });
+    expect(sessionStorage.getItem("keykeeper.setupImport")).toBe("1");
+    expect(router.navigate).toHaveBeenCalledWith(["/keykeeper/second-step"]);
   });
 
   it("never sends a recovery code shown before going back to pick Strict", async () => {
@@ -419,8 +430,15 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
       .click();
     await settle(() => accountApiService.registerFinish.mock.calls.length === 1);
 
-    // Once the account is made, the code and user key are dropped from memory.
+    // Once the account is made, the code and user key are dropped from memory,
+    // and personal sign-up moves on to /keykeeper/second-step with only the server hash.
     expect(recoveryStepsService.getPreparedCode()).toBeNull();
+    expect(secondStepHandoff.get()).toEqual({
+      userId: USER_ID,
+      masterPasswordHash: "authHash",
+      strict: false,
+    });
+    expect(router.navigate).toHaveBeenCalledWith(["/keykeeper/second-step"]);
 
     expect(accountApiService.registerFinish).toHaveBeenCalledTimes(1);
     const request = accountApiService.registerFinish.mock.calls[0][0] as RegisterFinishRequest;
@@ -556,6 +574,8 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
     expect("keykeeperRecoveryCodeProofHash" in request).toBe(false);
     expect("keykeeperRecoveryCodeWrap" in request).toBe(false);
     expect("keykeeperStrict" in request).toBe(false);
+    expect(secondStepHandoff.get()).toBeNull();
+    expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
   });
 
   it("shows no recovery step and sends no recovery or Strict fields for an open organization invitation", async () => {
@@ -576,6 +596,8 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
     expect("keykeeperRecoveryCodeProofHash" in request).toBe(false);
     expect("keykeeperRecoveryCodeWrap" in request).toBe(false);
     expect("keykeeperStrict" in request).toBe(false);
+    expect(secondStepHandoff.get()).toBeNull();
+    expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
   });
 
   it("shows no recovery step and sends no recovery or Strict fields for a provider invitation", async () => {
@@ -594,5 +616,7 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
     expect("keykeeperRecoveryCodeProofHash" in request).toBe(false);
     expect("keykeeperRecoveryCodeWrap" in request).toBe(false);
     expect("keykeeperStrict" in request).toBe(false);
+    expect(secondStepHandoff.get()).toBeNull();
+    expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
   });
 });

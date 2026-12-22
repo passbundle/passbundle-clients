@@ -462,6 +462,26 @@ const routes: Routes = [
         ],
       },
       {
+        // Keykeeper: "Add a second step" at personal sign-up, after the account
+        // is made and signed in, or opened from the extension's sign-up
+        // (DESIGN.md, "Two-step login at sign-up (D47.2)").
+        path: "keykeeper/second-step",
+        canActivate: [deepLinkGuard(), authGuard],
+        data: {
+          titleId: "keykeeperSecondStepTitle",
+          pageIcon: SecurityKeyIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [
+          {
+            path: "",
+            loadComponent: () =>
+              import("./keykeeper/second-step/second-step.component").then(
+                (mod) => mod.KeykeeperSecondStepComponent,
+              ),
+          },
+        ],
+      },
+      {
         path: AuthRoute.TwoFactor,
         component: TwoFactorAuthComponent,
         canActivate: [unauthGuardFn(), TwoFactorAuthGuard],

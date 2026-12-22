@@ -20,12 +20,14 @@ import {
   OrganizationInviteService,
   OpenOrgInviteUnsealError,
 } from "@bitwarden/common/auth/organization-invite";
-import { HttpStatusCode } from "@bitwarden/common/enums";
+import { ClientType, HttpStatusCode } from "@bitwarden/common/enums";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { MasterPasswordAccount } from "@bitwarden/common/key-management/keykeeper/master-password-rules";
+import { MasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
+import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { ValidationService } from "@bitwarden/common/platform/abstractions/validation.service";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
@@ -46,6 +48,7 @@ import {
   InputPasswordFlow,
 } from "../../input-password/input-password.component";
 import { PasswordInputResult } from "../../input-password/password-input-result";
+import { KeykeeperSecondStepHandoff } from "../../two-step/keykeeper-second-step-handoff";
 import {
   KeykeeperRecoveryStepsComponent,
   KeykeeperRecoveryStepsService,
@@ -184,6 +187,15 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   // Keykeeper: holds personal sign-up's recovery code and user key only in
   // memory until the account is made or the person leaves.
   private readonly keykeeperRecoverySteps = inject(KeykeeperRecoveryStepsService, {
+    optional: true,
+  });
+  private readonly keykeeperSecondStepHandoff = inject(KeykeeperSecondStepHandoff, {
+    optional: true,
+  });
+  private readonly keykeeperMasterPasswordService = inject(MasterPasswordServiceAbstraction, {
+    optional: true,
+  });
+  private readonly keykeeperPlatformUtils = inject(PlatformUtilsService, {
     optional: true,
   });
   protected keykeeperPendingPasswordResult: PasswordInputResult | null = null;
@@ -596,7 +608,38 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       } catch {
         // No session storage: the vault opens as usual.
       }
-      await this.router.navigate(["/vault"]);
+
+      // Keykeeper: a personal sign-up goes to "Add a second step" next, handing
+      // over only the master password's server hash and whether Strict was
+      // chosen in memory; an organization or provider invitation goes straight
+      // to the vault (DESIGN.md, "Two-step login at sign-up (D47.2)").
+      const clientType = this.keykeeperPlatformUtils?.getClientType();
+      if (keykeeper != null && clientType !== ClientType.Desktop) {
+        const strict = "strict" in keykeeper && keykeeper.strict === true;
+        let masterPasswordHash: string | null = null;
+        if (
+          clientType !== ClientType.Browser &&
+          this.keykeeperMasterPasswordService != null &&
+          passwordInputResult.kdfConfig != null &&
+          passwordInputResult.salt
+        ) {
+          const authData =
+            await this.keykeeperMasterPasswordService.makeMasterPasswordAuthenticationData(
+              passwordInputResult.newPassword,
+              passwordInputResult.kdfConfig,
+              passwordInputResult.salt,
+            );
+          masterPasswordHash = authData?.masterPasswordAuthenticationHash ?? null;
+        }
+        this.keykeeperSecondStepHandoff?.set({
+          userId: authenticationResult.userId,
+          masterPasswordHash,
+          strict,
+        });
+        await this.router.navigate(["/keykeeper/second-step"]);
+      } else {
+        await this.router.navigate(["/vault"]);
+      }
     } catch (e) {
       // If login errors, redirect to login page per product. Don't show error
       this.logService.error("Error logging in after registration: ", e.message);

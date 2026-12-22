@@ -117,7 +117,7 @@ describe("RegistrationFinishComponent, when the new account's mark can't be writ
       expect.objectContaining({ variant: "success", message: "newAccountCreated2" }),
     );
     expect(login.logIn).toHaveBeenCalledTimes(1);
-    expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
+    expect(router.navigate).toHaveBeenCalledWith(["/keykeeper/second-step"]);
     expect(component.submitting).toBe(false);
     expect(audit.passwordLeaked).toHaveBeenCalledWith(GOOD);
   });

@@ -34,6 +34,7 @@ import {
 } from "@bitwarden/angular/services/injection-tokens";
 import { JslibServicesModule } from "@bitwarden/angular/services/jslib-services.module";
 import {
+  KeykeeperSecondStepHandoff,
   LoginComponentService,
   LoginDecryptionOptionsService,
   RegistrationFinishService as RegistrationFinishServiceAbstraction,
@@ -205,6 +206,7 @@ import { WebLockComponentService } from "../key-management/lock/services/web-loc
 import { WebProcessReloadService } from "../key-management/services/web-process-reload.service";
 import { WebSessionTimeoutTypeService } from "../key-management/session-timeout/services/web-session-timeout-type.service";
 import { WebBiometricsService } from "../key-management/web-biometric.service";
+import { KeykeeperSecondStepHandoffService } from "../keykeeper/second-step/second-step-handoff.service";
 import { WebIpcService } from "../platform/ipc/web-ipc.service";
 import { WebEnvironmentService } from "../platform/web-environment.service";
 import { WebMigrationRunner } from "../platform/web-migration-runner";
@@ -261,6 +263,13 @@ const safeProviders: SafeProvider[] = [
     provide: KeykeeperPickedIconsService,
     useClass: KeykeeperPickedIconsService,
     deps: [AccountService, CipherService],
+  }),
+  // Keykeeper: personal sign-up's in-memory handoff to /keykeeper/second-step
+  // (DESIGN.md, "Two-step login at sign-up (D47.2)").
+  safeProvider({
+    provide: KeykeeperSecondStepHandoff,
+    useExisting: KeykeeperSecondStepHandoffService,
+    deps: [],
   }),
   safeProvider({
     provide: POLICY_EDIT_REGISTER,

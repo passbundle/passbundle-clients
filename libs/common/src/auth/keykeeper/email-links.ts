@@ -5,7 +5,8 @@
 // out" (`#/recovery-sign-out`), and "This wasn't me" (`#/not-me`). A link's
 // token is after the `#`, so it never reaches a server's log; it goes to the
 // server only in a request's body, once the person says yes. The not-me and
-// cancel links have a question first (`about`), which changes nothing. A
+// cancel links ask the server what they're about first (`about`), which
+// changes nothing. A
 // signed-in device's own "This wasn't me" for a recovery is here too, since it
 // says what the link's page says.
 
@@ -35,6 +36,37 @@ export type KeykeeperCanceledByEmail = {
   /** It was canceled after that device received the vault's key. */
   afterRelease: boolean;
 };
+
+/** What a cancel email's link would cancel, from `POST /api/keykeeper/recovery/cancel-by-email/about`. */
+export type KeykeeperCancelLink = {
+  /** "code", "second-step", "pin-reset", "delete", "strict-off", or "passkey-only-off". */
+  kind: string;
+  /** The device that started it, in the server's words; none for a delete. */
+  device: string | null;
+  startedAt: string | null;
+  /** When its wait ends. */
+  endsAt: string | null;
+};
+
+/** What a cancel email's link is about. Changes nothing; the link still works after. */
+export async function keykeeperCancelLinkAbout(
+  api: Pick<ApiService, "send">,
+  token: string,
+): Promise<KeykeeperCancelLink> {
+  const r = await api.send(
+    "POST",
+    "/keykeeper/recovery/cancel-by-email/about",
+    { token },
+    false,
+    true,
+  );
+  return {
+    kind: text(r?.kind) ?? "",
+    device: text(r?.device),
+    startedAt: keykeeperParseServerDate(r?.startedAt) == null ? null : (r.startedAt as string),
+    endsAt: keykeeperParseServerDate(r?.endsAt) == null ? null : (r.endsAt as string),
+  };
+}
 
 /** "This wasn't me: cancel it" and "Keep my account": cancels the request the email was about. */
 export async function keykeeperCancelByEmail(

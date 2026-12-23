@@ -28,8 +28,22 @@ describe("KeykeeperRecoveryCancelLinkComponent", () => {
     fixture.detectChanges();
   }
 
-  async function open(t: string | null = LINK_TOKEN) {
+  /** What the server says a link would cancel: a recovery code's request, by default. */
+  const CODE_ABOUT = {
+    kind: "code",
+    device: "An app on Android",
+    startedAt: "2026-12-22T10:41:00.000000Z",
+    endsAt: "2099-12-25T10:41:00.000000Z",
+    object: "keykeeperCancelLink",
+  };
+
+  async function open(t: string | null = LINK_TOKEN, about: unknown = CODE_ABOUT) {
     apiService = mock<ApiService>();
+    if (about instanceof Error || about instanceof ErrorResponse) {
+      apiService.send.mockRejectedValueOnce(about);
+    } else {
+      apiService.send.mockResolvedValueOnce(about);
+    }
     await TestBed.configureTestingModule({
       imports: [KeykeeperRecoveryCancelLinkComponent],
       providers: [
@@ -50,15 +64,91 @@ describe("KeykeeperRecoveryCancelLinkComponent", () => {
 
   afterEach(() => TestBed.resetTestingModule());
 
-  it("says what it does first, and sends nothing before the person says yes", async () => {
+  it("asks what the link is about first, by the token in the body, and changes nothing", async () => {
     await open();
 
-    expect(textOf("recovery-cancel-question")).toBe("Cancel this request?");
-    expect(textOf("recovery-cancel-what")).toBe(
-      "A request to get into your account stops. A request to delete your account by email link is canceled, and your account is kept.",
+    expect(apiService.send).toHaveBeenCalledTimes(1);
+    expect(apiService.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/recovery/cancel-by-email/about",
+      { token: LINK_TOKEN },
+      false,
+      true,
     );
+    expect(apiService.send.mock.calls[0][1]).not.toContain(LINK_TOKEN);
+  });
+
+  it("for a request to get in, asks to cancel it, saying what it is, the device, and when it ends", async () => {
+    await open();
+
+    expect(textOf("recovery-cancel-question")).toBe(
+      "Cancel this request to get into your account?",
+    );
+    expect(textOf("recovery-cancel-what")).toBe(
+      "Someone is getting back into your account with your recovery code.",
+    );
+    expect(textOf("recovery-cancel-device")).toBe("An app on Android");
+    expect(textOf("recovery-cancel-ends")).toMatch(/^10:41\s?AM on 25 December$|^\d{1,2}:41/);
     expect(textOf("recovery-cancel-confirm")).toBe("Cancel it");
-    expect(apiService.send).not.toHaveBeenCalled();
+    expect(apiService.send).not.toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/recovery/cancel-by-email",
+      expect.anything(),
+      false,
+      true,
+    );
+  });
+
+  it("for a delete, asks to keep the account, with Keep my account", async () => {
+    await open(LINK_TOKEN, {
+      kind: "delete",
+      device: null,
+      startedAt: "2026-12-22T10:41:00.000000Z",
+      endsAt: "2099-12-29T10:41:00.000000Z",
+      object: "keykeeperCancelLink",
+    });
+
+    expect(textOf("recovery-cancel-question")).toBe("Keep your account?");
+    expect(textOf("recovery-cancel-what")).toBe(
+      "The request to delete it by email link will be canceled.",
+    );
+    expect(byTestId("recovery-cancel-device")).toBeNull();
+    expect(textOf("recovery-cancel-confirm")).toBe("Keep my account");
+  });
+
+  it("says no end for a request whose wait is over", async () => {
+    await open(LINK_TOKEN, { ...CODE_ABOUT, endsAt: "2026-12-01T10:41:00.000000Z" });
+
+    expect(textOf("recovery-cancel-device")).toBe("An app on Android");
+    expect(byTestId("recovery-cancel-ends")).toBeNull();
+  });
+
+  it("says a link that doesn't work, and offers nothing to press", async () => {
+    await open(
+      LINK_TOKEN,
+      serverRefusal("This link doesn't work any more. The request may have ended already.", 404),
+    );
+
+    expect(textOf("recovery-cancel-refused")).toBe(
+      "This link doesn't work any more. The request may have ended already.",
+    );
+    expect(byTestId("recovery-cancel-confirm")).toBeNull();
+    expect(byTestId("recovery-cancel-ask-again")).toBeNull();
+  });
+
+  it("asks again after too many requests", async () => {
+    await open(LINK_TOKEN, new ErrorResponse({ message: "Too many requests" }, 429));
+    expect(textOf("recovery-cancel-refused")).toBe("Too many requests");
+    expect(byTestId("recovery-cancel-confirm")).toBeNull();
+
+    apiService.send.mockResolvedValueOnce(CODE_ABOUT);
+    byTestId("recovery-cancel-ask-again")!.click();
+    await settle();
+
+    expect(textOf("recovery-cancel-question")).toBe(
+      "Cancel this request to get into your account?",
+    );
+    expect(byTestId("recovery-cancel-refused")).toBeNull();
   });
 
   it.each([null, "", "cut-short", LINK_TOKEN + "x"])(
@@ -87,15 +177,15 @@ describe("KeykeeperRecoveryCancelLinkComponent", () => {
 
     await sayYes();
 
-    expect(apiService.send).toHaveBeenCalledTimes(1);
-    expect(apiService.send).toHaveBeenCalledWith(
+    expect(apiService.send).toHaveBeenCalledTimes(2);
+    expect(apiService.send).toHaveBeenLastCalledWith(
       "POST",
       "/keykeeper/recovery/cancel-by-email",
       { token: LINK_TOKEN },
       false,
       true,
     );
-    expect(apiService.send.mock.calls[0][1]).not.toContain(LINK_TOKEN);
+    expect(apiService.send.mock.calls[1][1]).not.toContain(LINK_TOKEN);
     expect(textOf("recovery-cancel-done")).toBe("It's canceled.");
     expect(byTestId("recovery-cancel-fix")).toBeNull();
     expect(byTestId("recovery-cancel-sign-in")).toBeNull();

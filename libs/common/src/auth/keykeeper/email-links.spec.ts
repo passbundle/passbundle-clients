@@ -8,6 +8,7 @@ import { ApiService } from "../../abstractions/api.service";
 
 import {
   keykeeperCancelByEmail,
+  keykeeperCancelLinkAbout,
   keykeeperEmailLinkToken,
   keykeeperNotMe,
   keykeeperNotMeAbout,
@@ -148,6 +149,39 @@ describe("the email links", () => {
       false,
       true,
     );
+  });
+
+  it("asks what a cancel link would cancel, by the token in the body, without a session", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({
+      kind: "delete",
+      device: null,
+      startedAt: "2026-12-22T10:41:00.000000Z",
+      endsAt: "2026-12-29T10:41:00.000000Z",
+      object: "keykeeperCancelLink",
+    });
+
+    expect(await keykeeperCancelLinkAbout(api, TOKEN)).toEqual({
+      kind: "delete",
+      device: null,
+      startedAt: "2026-12-22T10:41:00.000000Z",
+      endsAt: "2026-12-29T10:41:00.000000Z",
+    });
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/recovery/cancel-by-email/about",
+      { token: TOKEN },
+      false,
+      true,
+    );
+
+    api.send.mockResolvedValue({ kind: "code", device: "CLI on Linux", endsAt: "soon" });
+    expect(await keykeeperCancelLinkAbout(api, TOKEN)).toEqual({
+      kind: "code",
+      device: "CLI on Linux",
+      startedAt: null,
+      endsAt: null,
+    });
   });
 
   it("answers a recovery from a signed-in device with its session, by the request's id", async () => {

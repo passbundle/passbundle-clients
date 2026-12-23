@@ -4146,10 +4146,16 @@
     "message": "This link isn't complete. Open it again from your email."
   },
   "keykeeperEmailLinkCancelQuestion": {
-    "message": "Cancel this request?"
+    "message": "Cancel this request to get into your account?"
   },
-  "keykeeperEmailLinkCancelWhat": {
-    "message": "A request to get into your account stops. A request to delete your account by email link is canceled, and your account is kept."
+  "keykeeperEmailLinkCancelEnds": {
+    "message": "When it ends"
+  },
+  "keykeeperEmailLinkKeepQuestion": {
+    "message": "Keep your account?"
+  },
+  "keykeeperEmailLinkKeepWhat": {
+    "message": "The request to delete it by email link will be canceled."
   },
   "keykeeperEmailLinkCanceled": {
     "message": "It's canceled."

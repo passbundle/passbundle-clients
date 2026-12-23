@@ -69,6 +69,11 @@ export type KeykeeperCancelLink = {
   startedAt: string | null;
   /** When its wait ends. */
   endsAt: string | null;
+  /**
+   * Whether the link can cancel it: not a request an organization's policy
+   * started (or took over), which only the policy cancels.
+   */
+  mayCancel: boolean;
 };
 
 /** What a cancel email's link is about. Changes nothing; the link still works after. */
@@ -88,6 +93,7 @@ export async function keykeeperCancelLinkAbout(
     device: text(r?.device),
     startedAt: keykeeperParseServerDate(r?.startedAt) == null ? null : (r.startedAt as string),
     endsAt: keykeeperParseServerDate(r?.endsAt) == null ? null : (r.endsAt as string),
+    mayCancel: r?.mayCancel !== false,
   };
 }
 

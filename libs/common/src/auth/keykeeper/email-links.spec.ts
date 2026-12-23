@@ -183,6 +183,7 @@ describe("the email links", () => {
       device: null,
       startedAt: "2026-12-22T10:41:00.000000Z",
       endsAt: "2026-12-29T10:41:00.000000Z",
+      mayCancel: true,
       object: "keykeeperCancelLink",
     });
 
@@ -191,6 +192,7 @@ describe("the email links", () => {
       device: null,
       startedAt: "2026-12-22T10:41:00.000000Z",
       endsAt: "2026-12-29T10:41:00.000000Z",
+      mayCancel: true,
     });
     expect(api.send).toHaveBeenCalledWith(
       "POST",
@@ -206,7 +208,22 @@ describe("the email links", () => {
       device: "CLI on Linux",
       startedAt: null,
       endsAt: null,
+      mayCancel: true,
     });
+  });
+
+  it("learns when the link can't cancel what it names: an organization's policy started it", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({
+      kind: "strict-off",
+      device: null,
+      startedAt: "2026-12-22T10:41:00.000000Z",
+      endsAt: "2026-12-29T10:41:00.000000Z",
+      mayCancel: false,
+      object: "keykeeperCancelLink",
+    });
+
+    expect((await keykeeperCancelLinkAbout(api, TOKEN)).mayCancel).toBe(false);
   });
 
   it("answers a recovery from a signed-in device with its session, by the request's id", async () => {

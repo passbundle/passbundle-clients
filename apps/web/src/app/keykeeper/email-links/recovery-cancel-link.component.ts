@@ -5,7 +5,10 @@
 // (which changes nothing), then asks the right question: for a delete, "Keep
 // your account?", with Keep my account; for the rest, "Cancel this request to
 // get into your account?" with what it is, the device, and when it ends, and
-// Cancel it. Only on yes does the token go to the server to act, in the
+// Cancel it. A request an organization's policy started (or took over) can't
+// be canceled from here, so for one the page says that, what it is, and that
+// leaving the organization before its end is what's left, with nothing to
+// press. Only on yes does the token go to the server to act, in the
 // request's body. Once canceled, the fix the devices' prompt gives for its
 // kind, with a link to sign in and do it (a delete needs none), and a key
 // change when that device had already received the vault's key.
@@ -104,7 +107,17 @@ type Canceled = {
           }}</a>
         }
       } @else if (about(); as link) {
-        @if (link.kind === "delete") {
+        @if (!link.mayCancel) {
+          <p bitTypography="body1" class="tw-font-semibold" data-testid="recovery-cancel-question">
+            {{ "keykeeperGettingBackInPolicyCannotCancel" | i18n }}
+          </p>
+          @if (words(); as w) {
+            <p bitTypography="body1" data-testid="recovery-cancel-what">{{ w.lead }}</p>
+          }
+          <p bitTypography="body1" data-testid="recovery-cancel-policy">
+            {{ "keykeeperEmailLinkPolicyLeave" | i18n }}
+          </p>
+        } @else if (link.kind === "delete") {
           <p bitTypography="body1" class="tw-font-semibold" data-testid="recovery-cancel-question">
             {{ "keykeeperEmailLinkKeepQuestion" | i18n }}
           </p>
@@ -139,7 +152,7 @@ type Canceled = {
             {{ text }}
           </bit-callout>
         }
-        @if (!linkEnded()) {
+        @if (!linkEnded() && link.mayCancel) {
           <button
             type="button"
             bitButton
@@ -232,7 +245,7 @@ export class KeykeeperRecoveryCancelLinkComponent implements OnInit {
         approved: false,
         endsTwoStep: false,
         organization: null,
-        mayCancel: true,
+        mayCancel: link.mayCancel,
       },
       this.translate,
       this.i18nService.translationLocale,
@@ -276,7 +289,7 @@ export class KeykeeperRecoveryCancelLinkComponent implements OnInit {
 
   /** The person said yes: the token goes to the server now, in the body. */
   protected async cancel(): Promise<void> {
-    if (this.token == null || this.about() == null || this.busy() || this.linkEnded()) {
+    if (this.token == null || this.about()?.mayCancel !== true || this.busy() || this.linkEnded()) {
       return;
     }
     this.busy.set(true);

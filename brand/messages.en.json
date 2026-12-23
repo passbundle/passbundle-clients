@@ -4157,6 +4157,9 @@
   "keykeeperEmailLinkKeepWhat": {
     "message": "The request to delete it by email link will be canceled."
   },
+  "keykeeperEmailLinkPolicyLeave": {
+    "message": "You can leave the organization before it ends."
+  },
   "keykeeperEmailLinkCanceled": {
     "message": "It's canceled."
   },

@@ -11,7 +11,13 @@
 // place of upstream's. Only an account with a master password is ever marked.
 //
 // An unlock asks the server first: the last sync may be from before the link
-// was used. A sign-in has just synced.
+// was used. A sign-in has just synced. The never-lock key ("Never" as the
+// vault timeout) opens the vault at the app's start with no lock screen, and
+// a start mustn't wait on the network: what this device last heard applies at
+// once there, and the server's answer follows. A web vault tab's same-tab
+// reload needs nothing here: "This wasn't me" ends every reload key of the
+// account on the server, so that reload finds the vault locked and its lock
+// screen asks.
 
 import { firstValueFrom, map, Observable } from "rxjs";
 
@@ -88,5 +94,18 @@ export class KeykeeperMustChangePassword {
       this.logService.error("Keykeeper: couldn't ask for a new master password", e);
       return false;
     }
+  }
+
+  /**
+   * After the never-lock key opened the vault at the app's start, which
+   * passes no lock screen: asks as every unlock does. What this device last
+   * heard applies before this returns; the server's answer follows without
+   * holding the start up, and asks once it comes. Never throws.
+   */
+  async askAfterNeverLockUnlock(userId: UserId): Promise<void> {
+    if (await this.askIfMarked(userId, false)) {
+      return;
+    }
+    void this.askIfMarked(userId, true);
   }
 }

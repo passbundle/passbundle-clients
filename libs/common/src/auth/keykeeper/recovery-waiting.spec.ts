@@ -178,6 +178,7 @@ describe("Keykeeper recovery waiting and notices", () => {
         device: "An app on Android",
         deviceIdentifier: "dev-android",
         at: "2026-12-25T10:45:00.000000Z",
+        mayAnswer: true,
       });
       expect(keykeeperParseRecovered(null)).toBeNull();
       expect(keykeeperParseRecovered({ Id: "rec-99", At: "not-a-date" })).toBeNull();
@@ -366,6 +367,50 @@ describe("Keykeeper recovery waiting and notices", () => {
       expect(words?.fixAction).toBeNull();
       expect(words?.fixButtonLabel).toBeNull();
       expect(words?.afterReleaseSentence).toBeNull();
+    });
+
+    it("offers the sign-in history, not This wasn't me, for a recovery the account's sessions ended after", () => {
+      const [ended] = keykeeperParseWaitingRecoveryList({
+        recent: [
+          {
+            id: "r3",
+            kind: "code",
+            what: "finished",
+            at: "2026-12-25T10:45:00.000000Z",
+            device: "Web vault in Firefox",
+            mayAnswer: false,
+          },
+        ],
+      }).recent;
+      expect(ended.mayAnswer).toBe(false);
+      expect(keykeeperEndedRecoveryWords(ended, translate, "en-GB", "UTC")).toEqual({
+        sentence: "Your account was recovered on Web vault in Firefox at 10:45 on 25 December.",
+        action: "sign-in-history",
+        actionLabel: "This wasn't me",
+        historyLabel: null,
+      });
+
+      const recovered = keykeeperParseRecovered({
+        Id: "rec-99",
+        Kind: "code",
+        Device: "Web vault in Firefox",
+        At: "2026-12-25T10:45:00.000000Z",
+        MayAnswer: false,
+      });
+      expect(recovered?.mayAnswer).toBe(false);
+      expect(keykeeperRecoveredSignInWords(recovered!, translate, "en-GB", "UTC").action).toBe(
+        "sign-in-history",
+      );
+
+      // Until then, and from a server that doesn't say, This wasn't me answers it.
+      const [answerable] = keykeeperParseWaitingRecoveryList({
+        recent: [{ id: "r4", kind: "code", what: "finished", at: "2026-12-25T10:45:00.000000Z" }],
+      }).recent;
+      expect(keykeeperEndedRecoveryWords(answerable, translate, "en-GB", "UTC")?.action).toBe(
+        "not-me",
+      );
+      const told = keykeeperParseRecovered({ Id: "rec-98", At: "2026-12-25T10:45:00.000000Z" });
+      expect(keykeeperRecoveredSignInWords(told!, translate, "en-GB", "UTC").action).toBe("not-me");
     });
 
     it("formats canceled, finished, wrong-second-step, not-deleted, and KeykeeperRecovered sentences", () => {

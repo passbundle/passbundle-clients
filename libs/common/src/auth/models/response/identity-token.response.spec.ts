@@ -308,6 +308,7 @@ describe("IdentityTokenResponse", () => {
           Device: "Web vault in Firefox",
           DeviceIdentifier: "dev-other",
           At: "2026-12-25T10:45:00.000000Z",
+          MayAnswer: false,
         },
       });
       expect(withRecovered.keykeeperRecovered).toEqual({
@@ -316,6 +317,7 @@ describe("IdentityTokenResponse", () => {
         device: "Web vault in Firefox",
         deviceIdentifier: "dev-other",
         at: "2026-12-25T10:45:00.000000Z",
+        mayAnswer: false,
       });
     });
   });

@@ -1,7 +1,7 @@
-// Keykeeper: after "This wasn't me", the next unlock or sign-in with the
-// master password asks for a new one before the vault opens (DESIGN.md,
-// "Sign-in history and 'This wasn't me'"), and only while the server marks
-// the account.
+// Keykeeper: after "This wasn't me", the next unlock or sign-in asks for a
+// new master password before the vault opens, the never-lock key's at the
+// app's start included (DESIGN.md, "Sign-in history and 'This wasn't me'"),
+// and only while the server marks the account.
 
 import { mock, MockProxy } from "jest-mock-extended";
 import { firstValueFrom } from "rxjs";
@@ -105,6 +105,58 @@ describe("KeykeeperMustChangePassword", () => {
     it("asks nothing when nothing was ever kept", async () => {
       expect(await service.askIfMarked(ANA, false)).toBe(false);
       expect(masterPasswordService.setForceSetPasswordReason).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("after the never-lock key opened the vault at the app's start", () => {
+    // "Never" as the vault timeout: the vault opens with no lock screen, so
+    // nothing else asks there.
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("asks for a new master password at once by what this device last heard", async () => {
+      await states.setUserState(KEYKEEPER_MUST_CHANGE_PASSWORD, true, ANA);
+
+      await service.askAfterNeverLockUnlock(ANA);
+
+      expect(masterPasswordService.setForceSetPasswordReason).toHaveBeenCalledWith(
+        ForceSetPasswordReason.WeakMasterPassword,
+        ANA,
+      );
+      expect(api.send).not.toHaveBeenCalled();
+    });
+
+    it("then asks the server without holding the start up, and asks for a new one when it says so", async () => {
+      let answer: (profile: unknown) => void = () => {};
+      api.send.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+      // Back before the server has answered.
+      await service.askAfterNeverLockUnlock(ANA);
+
+      expect(api.send).toHaveBeenCalledWith("GET", "/accounts/profile", null, ANA, true);
+      expect(masterPasswordService.setForceSetPasswordReason).not.toHaveBeenCalled();
+      answer({ id: ANA, keykeeperMustChangePassword: true });
+      await flush();
+      await flush();
+      expect(masterPasswordService.setForceSetPasswordReason).toHaveBeenCalledWith(
+        ForceSetPasswordReason.WeakMasterPassword,
+        ANA,
+      );
+      expect(await firstValueFrom(service.marked$(ANA))).toBe(true);
+    });
+
+    it("asks nothing when neither says so, or when the server can't be reached", async () => {
+      api.send.mockResolvedValueOnce({ id: ANA, keykeeperMustChangePassword: false });
+      await service.askAfterNeverLockUnlock(ANA);
+      await flush();
+      await flush();
+
+      api.send.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await expect(service.askAfterNeverLockUnlock(ANA)).resolves.toBeUndefined();
+      await flush();
+      await flush();
+
+      expect(masterPasswordService.setForceSetPasswordReason).not.toHaveBeenCalled();
+      expect(logService.warning).toHaveBeenCalled();
     });
   });
 

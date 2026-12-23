@@ -81,6 +81,7 @@ import { UserVerificationService as UserVerificationServiceAbstraction } from "@
 import { AuthServerNotificationTags } from "@bitwarden/common/auth/enums/auth-server-notification-tags";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { AccountServiceImplementation } from "@bitwarden/common/auth/services/account.service";
 import { PendingAuthRequestsStateService } from "@bitwarden/common/auth/services/auth-request-answering/pending-auth-requests.state";
 import { AuthService } from "@bitwarden/common/auth/services/auth.service";
@@ -654,6 +655,7 @@ export default class MainBackground {
   keykeeperExpirationReminders: KeykeeperExpirationReminders;
   keykeeperRecoveryNotices: KeykeeperRecoveryNoticesBackground;
   keykeeperKeptRecoveries: KeykeeperKeptRecoveries;
+  keykeeperMustChangePassword: KeykeeperMustChangePassword;
   keykeeperSiteFixes: KeykeeperSiteFixes;
   keykeeperSiteRules: KeykeeperSiteRules;
   keykeeperSiteNeverFill: KeykeeperSiteNeverFill;
@@ -1955,6 +1957,15 @@ export default class MainBackground {
       this.messageListener,
     );
 
+    // Keykeeper: after "This wasn't me", the never-lock key's unlock at
+    // startup asks for a new master password too (KeykeeperMustChangePassword).
+    this.keykeeperMustChangePassword = new KeykeeperMustChangePassword(
+      this.apiService,
+      this.stateProvider,
+      this.masterPasswordService,
+      this.logService,
+    );
+
     // Putting this here so that all other services are initialized prior to trying to hook up
     // subscriptions to the notification chrome events.
     this.initNotificationSubscriptions();
@@ -1980,7 +1991,14 @@ export default class MainBackground {
 
     for (const userId of userIds) {
       try {
-        await this.unlockService.unlockWithAutoUnlockKey(userId);
+        if (await this.unlockService.unlockWithAutoUnlockKey(userId)) {
+          // Keykeeper: the never-lock key opened the vault with no lock
+          // screen, so an account "This wasn't me" marked is asked for a new
+          // master password here, before the popup shows the vault. What this
+          // device last heard applies now; the server's answer follows
+          // without holding the start up.
+          await this.keykeeperMustChangePassword.askAfterNeverLockUnlock(userId);
+        }
       } catch (e) {
         this.logService.error("Failed to auto-unlock user on bootstrap", e);
       }

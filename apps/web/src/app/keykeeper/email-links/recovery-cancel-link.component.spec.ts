@@ -116,6 +116,36 @@ describe("KeykeeperRecoveryCancelLinkComponent", () => {
     expect(textOf("recovery-cancel-confirm")).toBe("Keep my account");
   });
 
+  it("for a request an organization's policy started, says this link can't cancel it and what's left to do, with nothing to press", async () => {
+    await open(LINK_TOKEN, {
+      kind: "strict-off",
+      device: null,
+      startedAt: "2026-12-22T10:41:00.000000Z",
+      endsAt: "2099-12-29T10:41:00.000000Z",
+      mayCancel: false,
+      object: "keykeeperCancelLink",
+    });
+
+    expect(textOf("recovery-cancel-question")).toBe(
+      "Your organization's policy started this, so it can't be canceled.",
+    );
+    expect(textOf("recovery-cancel-what")).toMatch(/^Strict turns off on .+ at .+\.$/);
+    expect(textOf("recovery-cancel-policy")).toBe("You can leave the organization before it ends.");
+    expect(byTestId("recovery-cancel-device")).toBeNull();
+    expect(byTestId("recovery-cancel-confirm")).toBeNull();
+    expect(apiService.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Cancel it when the link can cancel what it names", async () => {
+    await open(LINK_TOKEN, { ...CODE_ABOUT, mayCancel: true });
+
+    expect(textOf("recovery-cancel-question")).toBe(
+      "Cancel this request to get into your account?",
+    );
+    expect(byTestId("recovery-cancel-policy")).toBeNull();
+    expect(textOf("recovery-cancel-confirm")).toBe("Cancel it");
+  });
+
   it("says no end for a request whose wait is over", async () => {
     await open(LINK_TOKEN, { ...CODE_ABOUT, endsAt: "2026-12-01T10:41:00.000000Z" });
 

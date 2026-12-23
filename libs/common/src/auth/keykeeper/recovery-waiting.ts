@@ -57,6 +57,12 @@ export type KeykeeperEndedRecoveryRequest = {
   location: string | null;
   canceledBy: KeykeeperCanceledBy | null;
   afterRelease: boolean;
+  /**
+   * For a finished recovery: false once this device can't answer it with
+   * "This wasn't me" any more, since the account's sessions ended after it
+   * (every device was signed out then, its own too).
+   */
+  mayAnswer?: boolean;
 };
 
 /** Full answer from `GET /api/keykeeper/recovery/waiting`. */
@@ -89,6 +95,8 @@ export type KeykeeperRecovered = {
   device: string | null;
   deviceIdentifier: string | null;
   at: string;
+  /** As in `recent`: false once the account's sessions ended after it. */
+  mayAnswer?: boolean;
 };
 
 export type KeykeeperRecoveryTranslateFn = (key: string, ...args: string[]) => string;
@@ -136,13 +144,19 @@ export type KeykeeperEndedRecoveryWords = {
 /** The kinds a signed-in device may answer with "This wasn't me" once finished. */
 const RECOVERY_KINDS = new Set(["code", "second-step", "helper", "pin-reset"]);
 
-/** "This wasn't me" for a finished recovery, with the sign-in history beside it. */
+/**
+ * "This wasn't me" for a finished recovery, with the sign-in history beside
+ * it. Once the account's sessions ended after it (`mayAnswer` false), its
+ * device was signed out then and the server won't answer it again, so
+ * "This wasn't me" opens the sign-in history instead.
+ */
 function notMeWords(
   kind: string,
   sentence: string,
   t: KeykeeperRecoveryTranslateFn,
+  mayAnswer = true,
 ): KeykeeperEndedRecoveryWords {
-  if (!RECOVERY_KINDS.has(kind)) {
+  if (!RECOVERY_KINDS.has(kind) || !mayAnswer) {
     return {
       sentence,
       action: "sign-in-history",
@@ -246,6 +260,7 @@ export function keykeeperParseRecovered(raw: unknown): KeykeeperRecovered | null
     device: text(r.Device ?? r.device),
     deviceIdentifier: text(r.DeviceIdentifier ?? r.deviceIdentifier),
     at,
+    mayAnswer: (r.MayAnswer ?? r.mayAnswer) !== false,
   };
 }
 
@@ -352,6 +367,7 @@ function parseEndedRequest(raw: unknown): KeykeeperEndedRecoveryRequest | null {
     location: text(r.location),
     canceledBy: parseCanceledBy(r.canceledBy),
     afterRelease: r.afterRelease === true,
+    mayAnswer: r.mayAnswer !== false,
   };
 }
 
@@ -635,7 +651,12 @@ export function keykeeperEndedRecoveryWords(
       return { sentence, action: null, actionLabel: null, historyLabel: null };
     }
     case "finished":
-      return notMeWords(item.kind, t("keykeeperRecoveryRecentFinished", device, atTime), t);
+      return notMeWords(
+        item.kind,
+        t("keykeeperRecoveryRecentFinished", device, atTime),
+        t,
+        item.mayAnswer !== false,
+      );
     case "wrong-second-step":
       return {
         sentence: t("keykeeperRecoveryRecentWrongSecondStep", device, atTime),
@@ -664,7 +685,12 @@ export function keykeeperRecoveredSignInWords(
 ): KeykeeperEndedRecoveryWords {
   const device = recovered.device ?? t("keykeeperRecoveryUnknownDevice");
   const atTime = keykeeperFormatAtTime(recovered.at, t, locale, timeZone);
-  return notMeWords(recovered.kind, t("keykeeperRecoveryRecentFinished", device, atTime), t);
+  return notMeWords(
+    recovered.kind,
+    t("keykeeperRecoveryRecentFinished", device, atTime),
+    t,
+    recovered.mayAnswer !== false,
+  );
 }
 
 /**

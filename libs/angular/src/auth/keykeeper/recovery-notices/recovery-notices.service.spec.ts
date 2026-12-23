@@ -13,6 +13,7 @@ import {
   keykeeperRememberRecovered,
 } from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { NotificationType } from "@bitwarden/common/enums";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { NotificationResponse } from "@bitwarden/common/models/response/notification.response";
 import { AppIdService } from "@bitwarden/common/platform/abstractions/app-id.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
@@ -339,9 +340,16 @@ describe("KeykeeperRecoveryNoticesService", () => {
       "ended:rec-canceled",
     ]);
 
-    // Acting on This wasn't me dismisses that banner and navigates to sign-in history
+    // The sign-in history beside This wasn't me dismisses that banner and opens it
     const finishedBanner = shown.find((b) => b.key === "ended:rec-other-finished")!;
-    await service.actOnBanner(finishedBanner);
+    expect(finishedBanner).toMatchObject({
+      action: "not-me",
+      actionLabel: "This wasn't me",
+      historyLabel: "Sign-in history",
+      requestId: "rec-other-finished",
+      device: "CLI on Linux",
+    });
+    await service.actOnBanner(finishedBanner, "history");
     expect(actions.openSignInHistory).toHaveBeenCalledWith(USER_ID);
     expect(service.banners().some((b) => b.key === "ended:rec-other-finished")).toBe(false);
 
@@ -354,6 +362,120 @@ describe("KeykeeperRecoveryNoticesService", () => {
     await flushMicrotasks();
     await flushMicrotasks();
     expect(service.banners()).toEqual([]);
+  });
+
+  // The devices' notice "Your account was recovered on <device> at <time>."
+  // answers the recovery from here (POST /api/keykeeper/recovered/<id>/not-me).
+  describe("This wasn't me on a recovered notice", () => {
+    async function showFinished() {
+      apiService.send.mockResolvedValue(
+        emptyWaitingResponse({
+          recent: [
+            {
+              id: "rec-other-finished",
+              kind: "code",
+              what: "finished",
+              at: "2026-12-21T11:00:00.000000Z",
+              device: "CLI on Linux",
+              deviceIdentifier: "other-device",
+            },
+          ],
+        }),
+      );
+      service.start(actions);
+      status$.next(AuthenticationStatus.Unlocked);
+      await flushMicrotasks();
+      await flushMicrotasks();
+      return service.banners().find((b) => b.key === "ended:rec-other-finished")!;
+    }
+
+    it("asks first, then signs that device out and says what the email link's page says", async () => {
+      const banner = await showFinished();
+      dialogService.openSimpleDialog.mockResolvedValue(true);
+      apiService.send.mockImplementation(async (method: string, path: string) => {
+        if (method === "POST" && path === "/keykeeper/recovered/rec-other-finished/not-me") {
+          return {
+            signedOut: "CLI on Linux",
+            mustChangePassword: true,
+            newPasswordSet: false,
+            object: "keykeeperNotMe",
+          };
+        }
+        return emptyWaitingResponse();
+      });
+
+      await service.actOnBanner(banner);
+
+      expect(dialogService.openSimpleDialog).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          title: "This wasn't me",
+          content: "Sign out CLI on Linux and change your master password?",
+          acceptButtonText: "Sign it out",
+        }),
+      );
+      expect(apiService.send).toHaveBeenCalledWith(
+        "POST",
+        "/keykeeper/recovered/rec-other-finished/not-me",
+        null,
+        true,
+        true,
+      );
+      expect(dialogService.openSimpleDialog).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          content:
+            "CLI on Linux was signed out. Every device will ask for a new master password at its next unlock.",
+          cancelButtonText: null,
+        }),
+      );
+      expect(service.banners().some((b) => b.key === banner.key)).toBe(false);
+      expect(actions.openSignInHistory).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing on no, and keeps the notice", async () => {
+      const banner = await showFinished();
+      apiService.send.mockClear();
+      dialogService.openSimpleDialog.mockResolvedValue(false);
+
+      await service.actOnBanner(banner);
+
+      expect(apiService.send).not.toHaveBeenCalledWith(
+        "POST",
+        expect.stringContaining("/not-me"),
+        null,
+        true,
+        true,
+      );
+      expect(service.banners().some((b) => b.key === banner.key)).toBe(true);
+    });
+
+    it("says the server's refusal, and keeps the notice", async () => {
+      const banner = await showFinished();
+      dialogService.openSimpleDialog.mockResolvedValue(true);
+      apiService.send.mockImplementation(async (method: string) => {
+        if (method === "POST") {
+          throw new ErrorResponse(
+            {
+              message: "That recovery isn't one this can answer.",
+              errorModel: { message: "That recovery isn't one this can answer." },
+            },
+            404,
+          );
+        }
+        return emptyWaitingResponse();
+      });
+
+      await service.actOnBanner(banner);
+
+      expect(dialogService.openSimpleDialog).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          content: "That recovery isn't one this can answer.",
+          type: "danger",
+        }),
+      );
+      expect(service.banners().some((b) => b.key === banner.key)).toBe(true);
+    });
   });
 
   it("shows KeykeeperRecovered once after the vault opens, and never for this device's own recovery", async () => {

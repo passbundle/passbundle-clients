@@ -431,10 +431,13 @@ describe("Keykeeper recovery waiting and notices", () => {
         "en-GB",
         "UTC",
       );
+      // A recovery another device finished: "This wasn't me" answers it from
+      // here, with the sign-in history beside it.
       expect(finished).toEqual({
         sentence: "Your account was recovered on Web vault in Firefox at 10:45 on 25 December.",
-        action: "sign-in-history",
+        action: "not-me",
         actionLabel: "This wasn't me",
+        historyLabel: "Sign-in history",
       });
 
       const wrongSecond = keykeeperEndedRecoveryWords(
@@ -460,6 +463,7 @@ describe("Keykeeper recovery waiting and notices", () => {
           "Your recovery code was used on CLI on Linux at 10:45 on 25 December, but the second step after it was wrong. If that wasn't you, someone has your recovery code: make a new one.",
         action: "make-code",
         actionLabel: "Make a new recovery code",
+        historyLabel: null,
       });
 
       expect(
@@ -483,6 +487,7 @@ describe("Keykeeper recovery waiting and notices", () => {
         sentence: "Your account wasn't deleted, because you're an organization's only owner.",
         action: null,
         actionLabel: null,
+        historyLabel: null,
       });
 
       expect(
@@ -500,9 +505,27 @@ describe("Keykeeper recovery waiting and notices", () => {
         ),
       ).toEqual({
         sentence: "Your account was recovered on Web vault in Firefox at 10:45 on 25 December.",
-        action: "sign-in-history",
+        action: "not-me",
         actionLabel: "This wasn't me",
+        historyLabel: "Sign-in history",
       });
+    });
+
+    it("offers This wasn't me from here only for a recovery, the kinds the server answers", () => {
+      for (const kind of ["code", "second-step", "helper", "pin-reset"]) {
+        expect(
+          keykeeperRecoveredSignInWords(
+            { id: "rec", kind, device: "CLI on Linux", deviceIdentifier: null, at: "" },
+            translate,
+          ).action,
+        ).toBe("not-me");
+      }
+      const strictOff = keykeeperRecoveredSignInWords(
+        { id: "rec", kind: "strict-off", device: null, deviceIdentifier: null, at: "" },
+        translate,
+      );
+      expect(strictOff.action).toBe("sign-in-history");
+      expect(strictOff.historyLabel).toBeNull();
     });
 
     it("remembers and takes in-memory sign-in recoveries per user", () => {

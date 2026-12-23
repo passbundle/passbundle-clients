@@ -11,6 +11,9 @@ import {
   keykeeperEmailLinkToken,
   keykeeperNotMe,
   keykeeperNotMeAbout,
+  KeykeeperNotMeDone,
+  keykeeperNotMeDoneWords,
+  keykeeperRecoveredNotMe,
   keykeeperSignOutByEmail,
 } from "./email-links";
 
@@ -145,5 +148,70 @@ describe("the email links", () => {
       false,
       true,
     );
+  });
+
+  it("answers a recovery from a signed-in device with its session, by the request's id", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({
+      signedOut: "CLI on Linux",
+      mustChangePassword: true,
+      newPasswordSet: true,
+      object: "keykeeperNotMe",
+    });
+
+    expect(await keykeeperRecoveredNotMe(api, "6f1c2a9e-1b2c-4d5e-8f90-1234567890ab")).toEqual({
+      signedOut: "CLI on Linux",
+      mustChangePassword: true,
+      newPasswordSet: true,
+    });
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/recovered/6f1c2a9e-1b2c-4d5e-8f90-1234567890ab/not-me",
+      null,
+      true,
+      true,
+    );
+  });
+
+  it("keeps an id that isn't one inside its own path segment", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({});
+
+    await keykeeperRecoveredNotMe(api, "../sign-ins");
+
+    expect(api.send.mock.calls[0][1]).toBe("/keykeeper/recovered/..%2Fsign-ins/not-me");
+  });
+
+  describe("what a done not-me says, the link's page and a signed-in device alike", () => {
+    const t = (key: string, ...args: string[]) => `${key}(${args.join(",")})`;
+    const done = (over: Partial<KeykeeperNotMeDone>): KeykeeperNotMeDone => ({
+      signedOut: "CLI on Linux",
+      mustChangePassword: false,
+      newPasswordSet: false,
+      ...over,
+    });
+
+    it("where that device set a new master password: get back in your own way, then change the key", () => {
+      expect(keykeeperNotMeDoneWords(done({ newPasswordSet: true }), "x", t)).toEqual({
+        sentence: "keykeeperNotMeSignedOutNewPassword(CLI on Linux)",
+        changeKeyLater: true,
+      });
+      // What the link was about may say so when the answer doesn't.
+      expect(keykeeperNotMeDoneWords(done({}), "x", t, true).changeKeyLater).toBe(true);
+    });
+
+    it("otherwise, that every device asks for a new master password", () => {
+      expect(keykeeperNotMeDoneWords(done({ mustChangePassword: true }), "x", t)).toEqual({
+        sentence: "keykeeperNotMeSignedOut(CLI on Linux)",
+        changeKeyLater: false,
+      });
+    });
+
+    it("for an account without a master password, only that the device was signed out", () => {
+      expect(keykeeperNotMeDoneWords(done({ signedOut: null }), "the device", t)).toEqual({
+        sentence: "keykeeperDeviceSignedOut(the device)",
+        changeKeyLater: false,
+      });
+    });
   });
 });

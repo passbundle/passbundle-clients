@@ -118,14 +118,45 @@ export type KeykeeperAfterCancelWords = {
   rotateKeyDefault: boolean;
 };
 
-export type KeykeeperEndedNoticeAction = "sign-in-history" | "make-code";
+/**
+ * "not-me": "This wasn't me" for a recovery another device finished, from
+ * this signed-in device (`POST /api/keykeeper/recovered/<id>/not-me`).
+ */
+export type KeykeeperEndedNoticeAction = "not-me" | "sign-in-history" | "make-code";
 
 /** One-line words and optional action for an ended request (`recent`) or `KeykeeperRecovered`. */
 export type KeykeeperEndedRecoveryWords = {
   sentence: string;
   action: KeykeeperEndedNoticeAction | null;
   actionLabel: string | null;
+  /** Beside "This wasn't me": the link to the sign-in history, or null. */
+  historyLabel: string | null;
 };
+
+/** The kinds a signed-in device may answer with "This wasn't me" once finished. */
+const RECOVERY_KINDS = new Set(["code", "second-step", "helper", "pin-reset"]);
+
+/** "This wasn't me" for a finished recovery, with the sign-in history beside it. */
+function notMeWords(
+  kind: string,
+  sentence: string,
+  t: KeykeeperRecoveryTranslateFn,
+): KeykeeperEndedRecoveryWords {
+  if (!RECOVERY_KINDS.has(kind)) {
+    return {
+      sentence,
+      action: "sign-in-history",
+      actionLabel: t("keykeeperRecoveryThisWasntMe"),
+      historyLabel: null,
+    };
+  }
+  return {
+    sentence,
+    action: "not-me",
+    actionLabel: t("keykeeperRecoveryThisWasntMe"),
+    historyLabel: t("keykeeperSignInHistory"),
+  };
+}
 
 /** Per-account state kept on this device across browser sessions and sign-outs. */
 export type KeykeeperRecoveryNoticesDeviceState = {
@@ -601,25 +632,23 @@ export function keykeeperEndedRecoveryWords(
         item.kind === "delete" && item.device == null
           ? t("keykeeperRecoveryRecentDeleteCanceled", byWhom)
           : t("keykeeperRecoveryRecentCanceled", device, byWhom);
-      return { sentence, action: null, actionLabel: null };
+      return { sentence, action: null, actionLabel: null, historyLabel: null };
     }
     case "finished":
-      return {
-        sentence: t("keykeeperRecoveryRecentFinished", device, atTime),
-        action: "sign-in-history",
-        actionLabel: t("keykeeperRecoveryThisWasntMe"),
-      };
+      return notMeWords(item.kind, t("keykeeperRecoveryRecentFinished", device, atTime), t);
     case "wrong-second-step":
       return {
         sentence: t("keykeeperRecoveryRecentWrongSecondStep", device, atTime),
         action: "make-code",
         actionLabel: t("keykeeperGettingBackInMakeNewCode"),
+        historyLabel: null,
       };
     case "not-deleted":
       return {
         sentence: t("keykeeperRecoveryRecentNotDeleted"),
         action: null,
         actionLabel: null,
+        historyLabel: null,
       };
     default:
       return null;
@@ -635,11 +664,7 @@ export function keykeeperRecoveredSignInWords(
 ): KeykeeperEndedRecoveryWords {
   const device = recovered.device ?? t("keykeeperRecoveryUnknownDevice");
   const atTime = keykeeperFormatAtTime(recovered.at, t, locale, timeZone);
-  return {
-    sentence: t("keykeeperRecoveryRecentFinished", device, atTime),
-    action: "sign-in-history",
-    actionLabel: t("keykeeperRecoveryThisWasntMe"),
-  };
+  return notMeWords(recovered.kind, t("keykeeperRecoveryRecentFinished", device, atTime), t);
 }
 
 /**

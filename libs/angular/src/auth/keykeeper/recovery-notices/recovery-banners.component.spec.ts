@@ -18,8 +18,11 @@ describe("KeykeeperRecoveryBannersComponent", () => {
         userId: "user-1" as UserId,
         kind: "finished",
         sentence: "Your account was recovered on Web vault in Firefox at 10:45 on 25 December.",
-        action: "sign-in-history",
+        action: "not-me",
         actionLabel: "This wasn't me",
+        historyLabel: "Sign-in history",
+        requestId: "r1",
+        device: "Web vault in Firefox",
       },
       {
         key: "email-stopped",
@@ -29,6 +32,9 @@ describe("KeykeeperRecoveryBannersComponent", () => {
           "This server stopped sending email, so recovering a lost second step is off until it does. Your recovery code still works.",
         action: null,
         actionLabel: null,
+        historyLabel: null,
+        requestId: null,
+        device: null,
       },
     ]);
     const dismissBanner = jest.fn();
@@ -62,6 +68,16 @@ describe("KeykeeperRecoveryBannersComponent", () => {
     )!;
     expect(actionButton.textContent?.trim()).toBe("This wasn't me");
     actionButton.click();
-    expect(actOnBanner).toHaveBeenCalledWith(bannersSignal()[0]);
+    expect(actOnBanner).toHaveBeenCalledWith(bannersSignal()[0], "action");
+
+    // The sign-in history, beside it.
+    const history = items[0].querySelector<HTMLButtonElement>(
+      '[data-testid="keykeeper-recovery-banner-history"]',
+    )!;
+    expect(history.textContent?.trim()).toBe("Sign-in history");
+    history.click();
+    expect(actOnBanner).toHaveBeenLastCalledWith(bannersSignal()[0], "history");
+
+    expect(items[1].querySelector('[data-testid="keykeeper-recovery-banner-history"]')).toBeNull();
   });
 });

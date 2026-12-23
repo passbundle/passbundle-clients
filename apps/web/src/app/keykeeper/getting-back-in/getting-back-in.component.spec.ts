@@ -2,6 +2,7 @@
 // (DESIGN.md, "The recovery code (D47.1)", "Waits", "Strict: no way back (D54)").
 
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { Router } from "@angular/router";
 import { mock, MockProxy } from "jest-mock-extended";
 import { of } from "rxjs";
 
@@ -132,6 +133,7 @@ describe("KeykeeperGettingBackInComponent", () => {
   let userVerificationService: MockProxy<UserVerificationService>;
   let dialogService: MockProxy<DialogService>;
   let toastService: MockProxy<ToastService>;
+  let router: MockProxy<Router>;
   let lastVerificationOptions: UserVerificationDialogOptions | null;
   let verifyOpenSpy: jest.SpyInstance;
   let keyRotationSpy: jest.SpyInstance;
@@ -192,6 +194,8 @@ describe("KeykeeperGettingBackInComponent", () => {
     userVerificationService = mock<UserVerificationService>();
     dialogService = mock<DialogService>();
     toastService = mock<ToastService>();
+    router = mock<Router>();
+    router.navigate.mockResolvedValue(true);
 
     mockMasterPasswordConfirmed();
     keyRotationSpy = jest
@@ -229,6 +233,7 @@ describe("KeykeeperGettingBackInComponent", () => {
         { provide: UserVerificationService, useValue: userVerificationService },
         { provide: DialogService, useValue: dialogService },
         { provide: ToastService, useValue: toastService },
+        { provide: Router, useValue: router },
         { provide: I18nService, useValue: { t: translate, translationLocale: "en-US" } },
       ],
     }).compileComponents();
@@ -1152,6 +1157,95 @@ describe("KeykeeperGettingBackInComponent", () => {
       expect(promptSpy).toHaveBeenCalledTimes(1);
       expect(keyRotationSpy).toHaveBeenCalledTimes(1);
       expect(el().querySelectorAll('[data-testid="getting-back-in-waiting-item"]')).toHaveLength(1);
+    });
+
+    // A recovery another device finished: "This wasn't me" answers it from
+    // here, with the sign-in history beside it (DESIGN.md, "Sign-in history
+    // and 'This wasn't me'").
+    describe("a recovery another device finished", () => {
+      const finished = {
+        id: "rec-finished",
+        kind: "code",
+        what: "finished",
+        at: "2026-12-21T11:00:00.000000Z",
+        device: "CLI on Linux",
+        thisDevice: false,
+      };
+
+      async function mountWithFinished() {
+        await mount({ initialWaiting: { data: [], recent: [finished] } });
+        const item = el().querySelector('[data-testid="getting-back-in-recent-item"]')!;
+        return {
+          action: item.querySelector<HTMLButtonElement>(
+            '[data-testid="getting-back-in-recent-action"]',
+          )!,
+          history: item.querySelector<HTMLButtonElement>(
+            '[data-testid="getting-back-in-recent-history"]',
+          )!,
+        };
+      }
+
+      it("offers This wasn't me with the sign-in history beside it", async () => {
+        const { action, history } = await mountWithFinished();
+
+        expect(action.textContent?.trim()).toBe("This wasn't me");
+        expect(history.textContent?.trim()).toBe("Sign-in history");
+      });
+
+      it("asks, then signs that device out and says what the email link's page says", async () => {
+        const { action } = await mountWithFinished();
+        dialogService.openSimpleDialog.mockResolvedValue(true);
+        apiService.send.mockImplementation(async (method: string, path: string) => {
+          if (method === "POST" && path === "/keykeeper/recovered/rec-finished/not-me") {
+            return { signedOut: "CLI on Linux", mustChangePassword: true, newPasswordSet: true };
+          }
+          if (method === "GET" && path === "/keykeeper/recovery/waiting") {
+            return { data: [], recent: [] };
+          }
+          throw new Error(`Unexpected API call: ${method} ${path}`);
+        });
+
+        action.click();
+        await settle();
+
+        expect(dialogService.openSimpleDialog).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({
+            content: "Sign out CLI on Linux and change your master password?",
+          }),
+        );
+        expect(apiService.send).toHaveBeenCalledWith(
+          "POST",
+          "/keykeeper/recovered/rec-finished/not-me",
+          null,
+          true,
+          true,
+        );
+        expect(dialogService.openSimpleDialog).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            content:
+              "CLI on Linux was signed out. Your master password was changed there, so get back in your own way: from a device that still unlocks, or with your recovery code if you made a new one since. Once you're back in, change your encryption key in Settings, Security, Keys.",
+          }),
+        );
+        // What ended is asked again.
+        expect(apiService.send).toHaveBeenLastCalledWith(
+          "GET",
+          "/keykeeper/recovery/waiting",
+          null,
+          true,
+          true,
+        );
+      });
+
+      it("opens the sign-in history from the link beside it", async () => {
+        const { history } = await mountWithFinished();
+
+        history.click();
+        await settle();
+
+        expect(dialogService.openSimpleDialog).not.toHaveBeenCalled();
+        expect(router.navigate).toHaveBeenCalledWith(["/settings/security/sign-in-history"]);
+      });
     });
 
     // Review RW-R9: a code request canceled after release offers "Make a new

@@ -25,6 +25,8 @@ import {
   keykeeperEmailLinkToken,
   keykeeperNotMe,
   keykeeperNotMeAbout,
+  KeykeeperNotMeDoneWords,
+  keykeeperNotMeDoneWords,
   KeykeeperNotMeLink,
 } from "@bitwarden/common/auth/keykeeper/email-links";
 import {
@@ -42,12 +44,6 @@ import {
 import { I18nPipe } from "@bitwarden/ui-common";
 
 import { keykeeperEmailLinkRefusal } from "./email-link-refusal";
-
-type NotMeDone = {
-  sentence: string;
-  /** Once back in, a key change: that device had the vault's key. */
-  changeKeyLater: boolean;
-};
 
 @Component({
   selector: "app-keykeeper-not-me-link",
@@ -150,7 +146,7 @@ export class KeykeeperNotMeLinkComponent implements OnInit {
   protected readonly busy = signal(false);
   protected readonly refusal = signal<string | null>(null);
   protected readonly linkEnded = signal(false);
-  protected readonly done = signal<NotMeDone | null>(null);
+  protected readonly done = signal<KeykeeperNotMeDoneWords | null>(null);
 
   private readonly translate = (key: string, ...args: string[]): string =>
     this.i18nService.t(key, ...args);
@@ -201,25 +197,10 @@ export class KeykeeperNotMeLinkComponent implements OnInit {
     this.refusal.set(null);
     try {
       const answer = await keykeeperNotMe(this.apiService, this.token);
-      const device = answer.signedOut ?? this.deviceName();
-      const newPasswordSet = answer.newPasswordSet || link.newPasswordSet;
-      if (newPasswordSet) {
-        this.done.set({
-          sentence: this.i18nService.t("keykeeperNotMeSignedOutNewPassword", device),
-          changeKeyLater: true,
-        });
-      } else if (answer.mustChangePassword) {
-        this.done.set({
-          sentence: this.i18nService.t("keykeeperNotMeSignedOut", device),
-          changeKeyLater: false,
-        });
-      } else {
-        // An account without a master password has none to change.
-        this.done.set({
-          sentence: this.i18nService.t("keykeeperDeviceSignedOut", device),
-          changeKeyLater: false,
-        });
-      }
+      // An account without a master password has none to change.
+      this.done.set(
+        keykeeperNotMeDoneWords(answer, this.deviceName(), this.translate, link.newPasswordSet),
+      );
     } catch (e) {
       const refusal = keykeeperEmailLinkRefusal(e);
       this.refusal.set(refusal.text);

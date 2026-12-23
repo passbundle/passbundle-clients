@@ -35,6 +35,7 @@ import { GlobalStateProvider, StateProvider } from "@bitwarden/common/platform/s
 import { UserId } from "@bitwarden/common/types/guid";
 import { DialogService } from "@bitwarden/components";
 
+import { keykeeperAnswerRecoveredNotMe } from "./recovered-not-me";
 import { KeykeeperRecoveryPromptDialogComponent } from "./recovery-prompt-dialog.component";
 
 /** How often an unlocked vault on screen asks what's waiting to get in. */
@@ -55,6 +56,12 @@ export type KeykeeperRecoveryBanner = {
   sentence: string;
   action: KeykeeperEndedNoticeAction | null;
   actionLabel: string | null;
+  /** Beside "This wasn't me": the link to the sign-in history. */
+  historyLabel: string | null;
+  /** The request it's about, for "This wasn't me". */
+  requestId: string | null;
+  /** The device that finished it, in the server's words. */
+  device: string | null;
 };
 
 @Injectable({ providedIn: "root" })
@@ -179,19 +186,53 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
     this.bannersSignal.update((list) => list.filter((b) => b.key !== key));
   }
 
-  async actOnBanner(banner: KeykeeperRecoveryBanner): Promise<void> {
+  /**
+   * A notice's action, or, with `history`, the sign-in history beside "This
+   * wasn't me". "This wasn't me" asks first, and the notice stays when the
+   * person says no or the server refuses.
+   */
+  async actOnBanner(
+    banner: KeykeeperRecoveryBanner,
+    which: "action" | "history" = "action",
+  ): Promise<void> {
+    if (which === "action" && banner.action === "not-me") {
+      if (banner.requestId == null || !(await this.stillShown(banner.userId))) {
+        return;
+      }
+      if (await this.answerNotMe(banner.requestId, banner.device)) {
+        this.dismissBanner(banner.key);
+      }
+      return;
+    }
     this.dismissBanner(banner.key);
-    if (banner.action == null || this.actions == null) {
+    const action = which === "history" ? "sign-in-history" : banner.action;
+    if (action == null || this.actions == null) {
       return;
     }
     if (!(await this.stillShown(banner.userId))) {
       return;
     }
-    if (banner.action === "sign-in-history") {
+    if (action === "sign-in-history") {
       await this.actions.openSignInHistory(banner.userId);
-    } else if (banner.action === "make-code") {
+    } else if (action === "make-code") {
       await this.actions.makeNewRecoveryCode(banner.userId);
     }
+  }
+
+  /** "This wasn't me" for a recovery another device finished; whether it was done. */
+  private async answerNotMe(requestId: string, device: string | null): Promise<boolean> {
+    if (this.apiService == null || this.dialogService == null || this.i18nService == null) {
+      return false;
+    }
+    const done = await keykeeperAnswerRecoveredNotMe(
+      { id: requestId, device },
+      {
+        apiService: this.apiService,
+        dialogService: this.dialogService,
+        i18nService: this.i18nService,
+      },
+    );
+    return done != null;
   }
 
   private run(): void {
@@ -371,6 +412,9 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
       sentence: words.sentence,
       action: words.action,
       actionLabel: words.actionLabel,
+      historyLabel: words.historyLabel,
+      requestId: recovered.id,
+      device: recovered.device,
     });
   }
 
@@ -402,6 +446,9 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
       sentence,
       action: null,
       actionLabel: null,
+      historyLabel: null,
+      requestId: null,
+      device: null,
     });
   }
 
@@ -455,6 +502,9 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
         sentence: words.sentence,
         action: words.action,
         actionLabel: words.actionLabel,
+        historyLabel: words.historyLabel,
+        requestId: item.id,
+        device: item.device,
       });
     }
 

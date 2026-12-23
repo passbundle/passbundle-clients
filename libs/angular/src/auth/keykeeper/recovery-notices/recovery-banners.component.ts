@@ -1,7 +1,9 @@
 // Keykeeper: one-line dismissible notices over the vault (web vault and
 // extension popup) for what ended in the last 7 days (`recent`), a sign-in
 // within 90 days of a finished recovery (`KeykeeperRecovered`), and a server
-// that stopped sending email (DESIGN.md, "Notices and Cancel").
+// that stopped sending email (DESIGN.md, "Notices and Cancel"). A recovery
+// another device finished offers "This wasn't me" with the sign-in history
+// beside it.
 
 import { ChangeDetectionStrategy, Component, inject, signal } from "@angular/core";
 
@@ -39,6 +41,18 @@ import {
             {{ banner.actionLabel }}
           </button>
         }
+        @if (banner.historyLabel) {
+          <button
+            id="recovery-banner_button_history"
+            type="button"
+            bitLink
+            linkType="secondary"
+            data-testid="keykeeper-recovery-banner-history"
+            (click)="act(banner, 'history')"
+          >
+            {{ banner.historyLabel }}
+          </button>
+        }
       </bit-banner>
     }
   `,
@@ -53,7 +67,10 @@ export class KeykeeperRecoveryBannersComponent {
     this.noticesService?.dismissBanner(banner.key);
   }
 
-  protected async act(banner: KeykeeperRecoveryBanner): Promise<void> {
-    await this.noticesService?.actOnBanner(banner);
+  protected async act(
+    banner: KeykeeperRecoveryBanner,
+    which: "action" | "history" = "action",
+  ): Promise<void> {
+    await this.noticesService?.actOnBanner(banner, which);
   }
 }

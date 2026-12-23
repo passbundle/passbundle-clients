@@ -4,8 +4,10 @@
 // "Keep my account" (`#/recovery-cancel`), "That wasn't me: sign that device
 // out" (`#/recovery-sign-out`), and "This wasn't me" (`#/not-me`). A link's
 // token is after the `#`, so it never reaches a server's log; it goes to the
-// server only in a request's body, once the person says yes. Only the
-// not-me link has a question first (`about`), which changes nothing.
+// server only in a request's body, once the person says yes. The not-me and
+// cancel links have a question first (`about`), which changes nothing. A
+// signed-in device's own "This wasn't me" for a recovery is here too, since it
+// says what the link's page says.
 
 import { ApiService } from "../../abstractions/api.service";
 
@@ -110,9 +112,65 @@ export async function keykeeperNotMe(
   token: string,
 ): Promise<KeykeeperNotMeDone> {
   const r = await api.send("POST", "/keykeeper/not-me", { token }, false, true);
+  return readNotMeDone(r);
+}
+
+/**
+ * "This wasn't me" from a signed-in device, for a recovery another device
+ * finished (the notice "Your account was recovered on <device> at <time>."):
+ * `POST /api/keykeeper/recovered/<id>/not-me` with this device's session. It
+ * does what the "finished" email's link does about that recovery's device.
+ * A recovery it can't answer is refused with a 404, which changes nothing.
+ */
+export async function keykeeperRecoveredNotMe(
+  api: Pick<ApiService, "send">,
+  requestId: string,
+): Promise<KeykeeperNotMeDone> {
+  const r = await api.send(
+    "POST",
+    `/keykeeper/recovered/${encodeURIComponent(requestId)}/not-me`,
+    null,
+    true,
+    true,
+  );
+  return readNotMeDone(r);
+}
+
+function readNotMeDone(r: Record<string, unknown> | null | undefined): KeykeeperNotMeDone {
   return {
     signedOut: text(r?.signedOut),
     mustChangePassword: r?.mustChangePassword === true,
     newPasswordSet: r?.newPasswordSet === true,
   };
+}
+
+/** What a "This wasn't me" page says once it's done. */
+export type KeykeeperNotMeDoneWords = {
+  sentence: string;
+  /** Once back in, a key change: that device had the vault's key. */
+  changeKeyLater: boolean;
+};
+
+/**
+ * What every "This wasn't me" says once done, the email link's page and a
+ * signed-in device's alike: where that device had set a new master password,
+ * the person no longer knows it, so to get back in their own way and change
+ * the encryption key once back; otherwise that every device asks for a new
+ * master password at its next unlock; for an account without a master
+ * password, only that the device was signed out.
+ */
+export function keykeeperNotMeDoneWords(
+  done: KeykeeperNotMeDone,
+  device: string,
+  t: (key: string, ...args: string[]) => string,
+  newPasswordSet = false,
+): KeykeeperNotMeDoneWords {
+  const signedOut = done.signedOut ?? device;
+  if (done.newPasswordSet || newPasswordSet) {
+    return { sentence: t("keykeeperNotMeSignedOutNewPassword", signedOut), changeKeyLater: true };
+  }
+  if (done.mustChangePassword) {
+    return { sentence: t("keykeeperNotMeSignedOut", signedOut), changeKeyLater: false };
+  }
+  return { sentence: t("keykeeperDeviceSignedOut", signedOut), changeKeyLater: false };
 }

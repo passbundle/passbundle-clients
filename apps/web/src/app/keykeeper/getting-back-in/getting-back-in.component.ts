@@ -16,11 +16,13 @@ import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
+import { keykeeperAnswerRecoveredNotMe } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovered-not-me";
 import { KeykeeperRecoveryPromptDialogComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-prompt-dialog.component";
 import {
   UserVerificationDialogComponent,
   UserVerificationDialogOptions,
 } from "@bitwarden/auth/angular";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { UserVerificationService } from "@bitwarden/common/auth/abstractions/user-verification/user-verification.service.abstraction";
@@ -30,6 +32,7 @@ import {
 } from "@bitwarden/common/auth/keykeeper/new-sheet";
 import {
   keykeeperAfterCancelWords,
+  KeykeeperEndedNoticeAction,
   KeykeeperEndedRecoveryRequest,
   keykeeperEndedRecoveryWords,
   KeykeeperWaitingRecoveryList,
@@ -544,6 +547,17 @@ const CONFIRMED_EMERGENCY_STATUSES = new Set<EmergencyAccessStatusType>([
                       >
                         {{ entry.words.actionLabel }}
                       </button>
+                      @if (entry.words.historyLabel) {
+                        <button
+                          id="getting-back-in_button_recent-history"
+                          data-testid="getting-back-in-recent-history"
+                          type="button"
+                          bitLink
+                          (click)="actOnRecentItem(entry.item, 'sign-in-history')"
+                        >
+                          {{ entry.words.historyLabel }}
+                        </button>
+                      }
                     }
                   </div>
                 }
@@ -557,6 +571,7 @@ const CONFIRMED_EMERGENCY_STATUSES = new Set<EmergencyAccessStatusType>([
 })
 export class KeykeeperGettingBackInComponent implements OnInit {
   private readonly gettingBackInService = inject(KeykeeperGettingBackInService);
+  private readonly apiService = inject(ApiService);
   private readonly accountService = inject(AccountService);
   private readonly keyService = inject(KeyService);
   private readonly organizationService = inject(OrganizationService, { optional: true });
@@ -1022,10 +1037,23 @@ export class KeykeeperGettingBackInComponent implements OnInit {
   }
 
   protected async actOnRecentItem(
-    _item: KeykeeperEndedRecoveryRequest,
-    action: "sign-in-history" | "make-code" | null,
+    item: KeykeeperEndedRecoveryRequest,
+    action: KeykeeperEndedNoticeAction | null,
   ): Promise<void> {
-    if (action === "sign-in-history") {
+    if (action === "not-me") {
+      // Asks first, then says what the email link's page says.
+      const done = await keykeeperAnswerRecoveredNotMe(
+        { id: item.id, device: item.device },
+        {
+          apiService: this.apiService,
+          dialogService: this.dialogService,
+          i18nService: this.i18nService,
+        },
+      );
+      if (done != null) {
+        await this.loadWaiting();
+      }
+    } else if (action === "sign-in-history") {
       await this.router?.navigate(["/settings/security/sign-in-history"]);
     } else if (action === "make-code") {
       await this.makeRecoveryCode(this.settings()?.code != null);

@@ -5,7 +5,8 @@
 // it opens and every minute while it's open; canceled or ended, it says why in
 // the server's words, with Start again, and forgets the request. Once the wait
 // is over, Continue: a lost second step's asks for the master password and
-// signs in; the recovery code's goes on in the next part.
+// signs in; the recovery code's goes on to its words again, which open the
+// vault (KeykeeperRecoveryFinishComponent).
 
 import {
   ChangeDetectionStrategy,
@@ -235,6 +236,16 @@ export class KeykeeperRecoveryWaitingComponent implements OnInit, OnDestroy {
         await this.end(status.message ?? this.i18nService.t("keykeeperRecoveryEnded"));
         return;
       }
+      // The server's end is the one that counts: it moves later only for
+      // time the server was down (DESIGN.md, "Waits").
+      const current = this.request();
+      if (
+        current != null &&
+        keykeeperParseServerDate(status.endsAt) != null &&
+        status.endsAt !== current.endsAt
+      ) {
+        this.request.set({ ...current, endsAt: status.endsAt });
+      }
       this.checkWait();
     } catch (e) {
       if (e instanceof ErrorResponse && e.statusCode === 404) {
@@ -279,16 +290,17 @@ export class KeykeeperRecoveryWaitingComponent implements OnInit, OnDestroy {
       this.phase.set("password");
       return;
     }
-    this.continueWithRecoveryCode();
+    await this.continueWithRecoveryCode();
   }
 
   /**
    * After the wait, for the recovery code: the words again, opening the
    * vault, a new master password and recovery code, and finishing (DESIGN.md,
-   * "The recovery code (D47.1)", "Using it", from step 6).
+   * "The recovery code (D47.1)", "Using it", from step 6), on a page of its own.
    */
-  protected continueWithRecoveryCode(): void {
-    // Coming in the next part.
+  protected async continueWithRecoveryCode(): Promise<void> {
+    this.stop();
+    await this.router.navigate([KEYKEEPER_RECOVERY_ROUTES.finish]);
   }
 
   /** A lost second step's end: the master password again, with the request. */

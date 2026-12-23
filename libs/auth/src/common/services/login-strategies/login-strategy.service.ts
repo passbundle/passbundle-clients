@@ -42,7 +42,10 @@ import { LoginStrategyCacheService } from "../../abstractions/login-strategy-cac
 import { LoginStrategySessionTimeoutService } from "../../abstractions/login-strategy-session-timeout.service";
 import { InternalUserDecryptionOptionsServiceAbstraction } from "../../abstractions/user-decryption-options.service.abstraction";
 import { AuthRequestLoginStrategy } from "../../login-strategies/auth-request-login.strategy";
-import { KeykeeperRecoveryCodeLoginStrategy } from "../../login-strategies/keykeeper-recovery-code-login.strategy";
+import {
+  KeykeeperRecoveryCodeLoginStrategy,
+  KeykeeperRecoveryFinish,
+} from "../../login-strategies/keykeeper-recovery-code-login.strategy";
 import { KeykeeperRecoveryStep } from "../../login-strategies/keykeeper-recovery-step";
 import { LoginStrategy } from "../../login-strategies/login.strategy";
 import { PasswordLoginStrategy } from "../../login-strategies/password-login.strategy";
@@ -326,6 +329,28 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
     }
   }
 
+  /**
+   * Keykeeper: finishing an account recovery with the recovery code (DESIGN.md,
+   * "The recovery code (D47.1)", "Finishing"): the recovery code's strategy
+   * sends it and finishes the sign-in it answers. Nothing of it is cached:
+   * the new master password and the recovery session stay in this call.
+   */
+  async logInKeykeeperRecoveryFinish(finish: KeykeeperRecoveryFinish): Promise<AuthResult> {
+    await this.clearCache();
+    await this.loginStrategyCacheService.setCurrentAuthType(
+      AuthenticationType.KeykeeperRecoveryCode,
+    );
+    const strategy = await firstValueFrom(this.loginStrategy$);
+    try {
+      if (!(strategy instanceof KeykeeperRecoveryCodeLoginStrategy)) {
+        throw new Error("This sign-in can't finish an account recovery.");
+      }
+      return await strategy.finishKeykeeperRecovery(finish);
+    } finally {
+      await this.clearCache();
+    }
+  }
+
   /** Keykeeper: keeps what the step changed (the request's id and token) for the next step. */
   private async keykeeperKeepCache(strategy: { exportCache(): CacheData }): Promise<void> {
     await this.loginStrategyCacheService.setCacheData(strategy.exportCache());
@@ -417,6 +442,7 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
           case AuthenticationType.KeykeeperRecoveryCode:
             return new KeykeeperRecoveryCodeLoginStrategy(
               data?.keykeeperRecoveryCode,
+              this.unlockService,
               ...sharedDeps,
             );
         }

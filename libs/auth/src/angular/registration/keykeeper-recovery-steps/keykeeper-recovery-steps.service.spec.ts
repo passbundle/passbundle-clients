@@ -122,6 +122,28 @@ describe("KeykeeperRecoveryStepsService", () => {
       service.discardPreparedCode();
       expect(service.getPreparedCode()).toBeNull();
     });
+
+    // Keykeeper: the end of a recovery (DESIGN.md, "The recovery code (D47.1)",
+    // "Using it", step 8) keeps the user key it opened.
+    it("wraps a user key that's already made, makes none of its own, and holds nothing", async () => {
+      const userKeyBytes = new Uint8Array(64).fill(9);
+      const userKey = new SymmetricCryptoKey(userKeyBytes) as UserKey;
+
+      const sheet = await service.prepareRecoveryCodeFor(userKey);
+
+      expect(sheet.userKey).toBe(userKey);
+      expect(sheet.words).toHaveLength(12);
+      expect(sheet.serverAddress).toBe("https://vault.example.test");
+      expect("encryptedUserKey" in sheet).toBe(false);
+      expect(legacyCompatKeyService.makeMasterKey).not.toHaveBeenCalled();
+      expect(legacyCompatKeyService.makeUserKey).not.toHaveBeenCalled();
+      expect(service.getPreparedCode()).toBeNull();
+
+      const secrets = await recoveryCodeSecrets(sheet.code);
+      await expect(recoveryProofHash(secrets.proof)).resolves.toBe(sheet.proofHash);
+      const opened = await openRecoveryWrap(sheet.wrap, secrets.wrapKey);
+      expect("userKey" in opened && opened.userKey).toEqual(userKeyBytes);
+    });
   });
 
   describe("pickRecoveryCheckPositions()", () => {

@@ -3,6 +3,8 @@ export * from "./keykeeper-lost-second-step.component";
 export * from "./keykeeper-recovery-banner.component";
 export * from "./keykeeper-recovery-code.component";
 export * from "./keykeeper-recovery-email-code.component";
+export * from "./keykeeper-recovery-finish.component";
+export * from "./keykeeper-recovery-finish.service";
 export * from "./keykeeper-recovery-flow";
 export * from "./keykeeper-recovery-waiting.component";
 export * from "./keykeeper-recovery.service";

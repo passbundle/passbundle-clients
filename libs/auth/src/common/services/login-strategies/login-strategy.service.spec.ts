@@ -57,6 +57,7 @@ import {
 } from "../../abstractions";
 import { LoginStrategyCacheService } from "../../abstractions/login-strategy-cache.service";
 import { LoginStrategySessionTimeoutService } from "../../abstractions/login-strategy-session-timeout.service";
+import { KeykeeperRecoveryCodeLoginStrategy } from "../../login-strategies/keykeeper-recovery-code-login.strategy";
 import {
   AuthRequestLoginCredentials,
   KeykeeperRecoveryCodeLoginCredentials,
@@ -731,6 +732,64 @@ describe("LoginStrategyService", () => {
     it("refuses a step without a sign-in in progress", async () => {
       await expect(sut.logInKeykeeperRecovery({ emailCode: "12345678" })).rejects.toThrow();
       expect(apiService.postIdentityToken).not.toHaveBeenCalled();
+    });
+
+    // Keykeeper: finishing after the wait (DESIGN.md, "Finishing"), through the
+    // recovery code's strategy, which these tests stand in for; nothing of it
+    // stays in the login cache, whatever it answers.
+    describe("finishing", () => {
+      const finish = {
+        email: "ana@x.test",
+        masterPassword: "seven owls hum softly at dawn",
+        recovery: { id: ID, token: TOKEN },
+        proof: "PROOF",
+        session: { token: "SESSION", expiresIn: 900, challenge: "CHALLENGE" },
+        values: {
+          masterPasswordHash: "HASH",
+          key: "2.a|b|c",
+          kdf: { kdfType: 0, iterations: 600000 },
+          recoveryCodeProofHash: "PROOF_HASH",
+          recoveryCodeWrap: "2.d|e|f",
+        },
+        sign: async () => "SIGNATURE",
+      };
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it("finishes through the recovery code's strategy and keeps nothing after", async () => {
+        const signedIn = new AuthResult();
+        signedIn.userId = "user-1" as UserId;
+        const finishing = jest
+          .spyOn(KeykeeperRecoveryCodeLoginStrategy.prototype, "finishKeykeeperRecovery")
+          .mockImplementation(async function (this: KeykeeperRecoveryCodeLoginStrategy) {
+            expect(this).toBeInstanceOf(KeykeeperRecoveryCodeLoginStrategy);
+            return signedIn;
+          });
+
+        const result = await sut.logInKeykeeperRecoveryFinish(finish);
+
+        expect(result).toBe(signedIn);
+        expect(finishing).toHaveBeenCalledWith(finish);
+        expect(loginStrategyCacheService.setCacheData).not.toHaveBeenCalled();
+        expect(await firstValueFrom(sut.currentAuthType$)).toBeNull();
+      });
+
+      it("keeps nothing after a refusal either", async () => {
+        const refusal = new ErrorResponse(
+          { message: "This request has ended. Start again." },
+          400,
+          true,
+        );
+        jest
+          .spyOn(KeykeeperRecoveryCodeLoginStrategy.prototype, "finishKeykeeperRecovery")
+          .mockRejectedValue(refusal);
+
+        await expect(sut.logInKeykeeperRecoveryFinish(finish)).rejects.toBe(refusal);
+        expect(loginStrategyCacheService.setCacheData).not.toHaveBeenCalled();
+        expect(await firstValueFrom(sut.currentAuthType$)).toBeNull();
+      });
     });
   });
 });

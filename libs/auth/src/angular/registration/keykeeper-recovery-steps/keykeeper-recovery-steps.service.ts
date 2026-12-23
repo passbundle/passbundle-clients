@@ -21,13 +21,23 @@ import { KeykeeperRegistrationRecoveryCode } from "../registration-finish/regist
 /** Copied recovery codes clear from the clipboard after 60 seconds. */
 export const RECOVERY_CODE_CLIPBOARD_CLEAR_MS = 60_000;
 
-/** What step B prepares and shows on the sheet, kept only in memory. */
-export type PreparedRecoveryCode = KeykeeperRegistrationRecoveryCode & {
+/** A new recovery code for a user key: what the server keeps, and the key it wraps. */
+export type KeykeeperNewRecoveryCode = {
+  userKey: UserKey;
+  proofHash: string;
+  wrap: string;
+};
+
+/** A new recovery code's sheet, kept only in memory. */
+export type RecoveryCodeSheet = KeykeeperNewRecoveryCode & {
   words: string[];
   code: string;
   serverAddress: string;
   madeAt: Date;
 };
+
+/** What step B prepares and shows on the sheet, kept only in memory. */
+export type PreparedRecoveryCode = KeykeeperRegistrationRecoveryCode & RecoveryCodeSheet;
 
 /** Text printed on the recovery code sheet. */
 export type RecoveryCodeSheetPrint = {
@@ -220,8 +230,8 @@ export class KeykeeperRecoveryStepsService {
   /**
    * Makes the account's user key and its encrypted form under the master key
    * (with the same master key `DefaultRegistrationFinishService` would make),
-   * then wraps the user key in a new 12-word recovery code via
-   * `makeRecoveryCode`, which verifies its own wrap before returning.
+   * then wraps the user key in a new 12-word recovery code
+   * (`prepareRecoveryCodeFor`).
    */
   async prepareRecoveryCode(
     passwordInputResult: PasswordInputResult,
@@ -250,20 +260,31 @@ export class KeykeeperRecoveryStepsService {
       throw new Error("User key could not be created.");
     }
 
-    const made = await makeRecoveryCode(userKey.toEncoded(), random);
-    const serverAddress = await this.getServerAddress();
     const prepared: PreparedRecoveryCode = {
-      userKey,
+      ...(await this.prepareRecoveryCodeFor(userKey, random)),
       encryptedUserKey,
+    };
+    this.held = prepared;
+    return prepared;
+  }
+
+  /**
+   * A new 12-word recovery code's sheet for a user key that's already made:
+   * sign-up's, or the one a recovery opened (DESIGN.md, "The recovery code
+   * (D47.1)", "Using it", step 8), which keeps its user key. `makeRecoveryCode`
+   * verifies its own wrap before returning. Not held here: the caller keeps it.
+   */
+  async prepareRecoveryCodeFor(userKey: UserKey, random?: RandomBytes): Promise<RecoveryCodeSheet> {
+    const made = await makeRecoveryCode(userKey.toEncoded(), random);
+    return {
+      userKey,
       words: made.words,
       code: made.code,
       proofHash: made.proofHash,
       wrap: made.wrap,
-      serverAddress,
+      serverAddress: await this.getServerAddress(),
       madeAt: new Date(),
     };
-    this.held = prepared;
-    return prepared;
   }
 
   /** Drops any prepared user key and recovery code from memory. */

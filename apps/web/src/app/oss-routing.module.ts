@@ -51,6 +51,7 @@ import {
   KeykeeperLostSecondStepComponent,
   KeykeeperRecoveryCodeComponent,
   KeykeeperRecoveryEmailCodeComponent,
+  KeykeeperRecoveryFinishComponent,
   KeykeeperRecoveryWaitingComponent,
 } from "@bitwarden/auth/angular";
 import { canAccessEmergencyAccess } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
@@ -623,6 +624,19 @@ const routes: Routes = [
           pageIcon: LockIcon,
         } satisfies RouteDataProperties & AnonLayoutWrapperData,
         children: [{ path: "", component: KeykeeperRecoveryWaitingComponent }],
+      },
+      {
+        // After the wait: the words again, a new master password and recovery
+        // code, and finishing. Only the web vault has it; the extension opens
+        // this page for the recovery code.
+        path: "keykeeper-recovery/finish",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperRecoveryCodeTitle" },
+          titleId: "keykeeperRecoveryCodeTitle",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryFinishComponent }],
       },
       {
         path: "keykeeper-recovery/lost-second-step",

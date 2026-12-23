@@ -7,6 +7,7 @@ import {
   KeykeeperLostSecondStepComponent,
   KeykeeperRecoveryCodeComponent,
   KeykeeperRecoveryEmailCodeComponent,
+  KeykeeperRecoveryFinishComponent,
   KeykeeperRecoveryWaitingComponent,
 } from "@bitwarden/auth/angular";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
@@ -99,6 +100,7 @@ describe("web account recovery routes", () => {
     ["keykeeper-recovery/code", KeykeeperRecoveryCodeComponent],
     ["keykeeper-recovery/email-code", KeykeeperRecoveryEmailCodeComponent],
     ["keykeeper-recovery/waiting", KeykeeperRecoveryWaitingComponent],
+    ["keykeeper-recovery/finish", KeykeeperRecoveryFinishComponent],
     ["keykeeper-recovery/lost-second-step", KeykeeperLostSecondStepComponent],
   ])("has %s for people signed out", (path, component) => {
     const found = findRoute(routes, path);

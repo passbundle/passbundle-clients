@@ -3544,6 +3544,21 @@
   "keykeeperRecoveryGoToIt": {
     "message": "Go to it"
   },
+  "keykeeperRecoveryWordsAgain": {
+    "message": "Enter your 12 words again to open your vault. This device didn't keep them."
+  },
+  "keykeeperRecoveryDidntOpen": {
+    "message": "Your recovery code didn't open your vault."
+  },
+  "keykeeperRecoveryWrapGone": {
+    "message": "This page was closed or reloaded after your vault opened, so it can't open it again. Start again."
+  },
+  "keykeeperRecoveryNewMasterPasswordTitle": {
+    "message": "Set a new master password"
+  },
+  "keykeeperRecoveryNewMasterPasswordSet": {
+    "message": "Your new master password is set. Sign in with it."
+  },
   "keykeeperLostSecondStep": {
     "message": "I lost my second step"
   },

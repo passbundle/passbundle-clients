@@ -231,16 +231,31 @@ describe("KeykeeperRecoveryWaitingComponent", () => {
     expect(byId("keykeeper-recovery-continue")).not.toBeNull();
   });
 
-  it("leaves the recovery code's Continue to the next part", async () => {
+  it("takes the end the server says, which moves only for time the server was down", async () => {
+    await render();
+    // The server's end is now, by its clock: earlier than the one this page kept.
+    const now = new Date(Date.now()).toISOString();
+    api.send.mockResolvedValue({ ...status("waiting", null, now), endsAt: now });
+
+    await jest.advanceTimersByTimeAsync(KEYKEEPER_RECOVERY_POLL_MS);
+    fixture.detectChanges();
+
+    expect(text("keykeeper-recovery-wait-over")).toBe("Your wait is over.");
+  });
+
+  it("goes on to the words again for the recovery code's Continue, and stops asking", async () => {
     await render("code", "2026-12-21T10:42:00.000000Z");
-    const next = jest.spyOn(fixture.componentInstance as any, "continueWithRecoveryCode");
+    const asked = statusCalls();
 
     (byId("keykeeper-recovery-continue") as HTMLButtonElement).click();
     await settle();
 
-    expect(next).toHaveBeenCalled();
-    expect(router.navigate).not.toHaveBeenCalled();
+    expect(router.navigate).toHaveBeenCalledWith([KEYKEEPER_RECOVERY_ROUTES.finish]);
     expect(loginStrategyService.logIn).not.toHaveBeenCalled();
+    // The request stays kept for the page that finishes it.
+    expect(recovery.inProgress()?.id).toBe(RECOVERY_ID);
+    await jest.advanceTimersByTimeAsync(KEYKEEPER_RECOVERY_POLL_MS * 2);
+    expect(statusCalls()).toBe(asked);
   });
 
   describe("a lost second step's end", () => {

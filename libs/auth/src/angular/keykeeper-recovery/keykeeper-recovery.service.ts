@@ -32,6 +32,7 @@ export const KEYKEEPER_RECOVERY_ROUTES = {
   code: "/keykeeper-recovery/code",
   emailCode: "/keykeeper-recovery/email-code",
   waiting: "/keykeeper-recovery/waiting",
+  finish: "/keykeeper-recovery/finish",
   lostSecondStep: "/keykeeper-recovery/lost-second-step",
 } as const;
 
@@ -46,7 +47,58 @@ export type KeykeeperKeptRecoveryRequest = {
   endsAt: string | null;
   /** Two-step login is turned off when it finishes. */
   endsTwoStep: boolean;
+  /**
+   * Once the server opened it after the wait: what only that answer carries,
+   * all of it what the server keeps too and opens only with the words (the
+   * wrap, and the private keys under the user key), so a page closed while
+   * the new master password and code are written can still finish with a
+   * fresh session, which carries none of it (DESIGN.md, "The recovery
+   * session", "Finishing in time").
+   */
+  released?: KeykeeperKeptRelease;
 };
+
+/** What a request's release gave, kept with the request until it finishes. */
+export type KeykeeperKeptRelease = {
+  wrap: string;
+  userId: string;
+  privateKey: string;
+  kemPrivateKey: string | null;
+  kdf: { kdfType: number; iterations: number; memory?: number; parallelism?: number };
+};
+
+const whole = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+/** A kept release as storage gives it back, or undefined when it isn't whole. */
+function readKeptRelease(value: unknown): KeykeeperKeptRelease | undefined {
+  if (value == null || typeof value !== "object") {
+    return undefined;
+  }
+  const r = value as Record<string, unknown>;
+  const k = (r.kdf ?? {}) as Record<string, unknown>;
+  const wrap = text(r.wrap);
+  const userId = text(r.userId);
+  const privateKey = text(r.privateKey);
+  const kdfType = whole(k.kdfType);
+  const iterations = whole(k.iterations);
+  if (
+    wrap == null ||
+    userId == null ||
+    privateKey == null ||
+    kdfType == null ||
+    iterations == null
+  ) {
+    return undefined;
+  }
+  return {
+    wrap,
+    userId,
+    privateKey,
+    kemPrivateKey: text(r.kemPrivateKey),
+    kdf: { kdfType, iterations, memory: whole(k.memory), parallelism: whole(k.parallelism) },
+  };
+}
 
 const text = (value: unknown): string | null =>
   typeof value === "string" && value !== "" ? value : null;
@@ -71,6 +123,7 @@ function readKeptRequests(value: unknown): Record<string, KeykeeperKeptRecoveryR
       kind,
       endsAt: keykeeperParseServerDate(r.endsAt) == null ? null : (r.endsAt as string),
       endsTwoStep: r.endsTwoStep === true,
+      released: readKeptRelease(r.released),
     };
   }
   return kept;
@@ -234,6 +287,22 @@ export class KeykeeperRecoveryService {
       endsTwoStep: kept.endsTwoStep,
     };
     return true;
+  }
+
+  /**
+   * Keeps what the request's release gave beside the kept request for
+   * `email`, so the page can finish after a close or a reload.
+   */
+  async keepRelease(email: string, released: KeykeeperKeptRelease): Promise<void> {
+    const key = await this.storageKey(email);
+    if (key == null || this.stateProvider == null) {
+      return;
+    }
+    await this.stateProvider
+      .get(KEYKEEPER_RECOVERY_REQUESTS)
+      .update((kept) => ({ ...(kept ?? {}), [key]: { ...kept![key], released } }), {
+        shouldUpdate: (kept) => kept?.[key] != null,
+      });
   }
 
   /** Forgets the request in progress: finished, canceled, or ended. */

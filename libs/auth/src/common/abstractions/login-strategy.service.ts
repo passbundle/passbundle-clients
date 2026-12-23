@@ -4,6 +4,7 @@ import { AuthenticationType } from "@bitwarden/common/auth/enums/authentication-
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
 
+import { KeykeeperRecoveryFinish } from "../login-strategies/keykeeper-recovery-code-login.strategy";
 import { KeykeeperRecoveryStep } from "../login-strategies/keykeeper-recovery-step";
 import { KeykeeperRecoveryCodeLoginCredentials } from "../models/domain/keykeeper-recovery-code-login-credentials";
 import {
@@ -77,4 +78,12 @@ export abstract class LoginStrategyServiceAbstraction {
    * answered (`keykeeperRecovery`), or is a sign-in.
    */
   abstract logInKeykeeperRecovery(step: KeykeeperRecoveryStep): Promise<AuthResult>;
+  /**
+   * Keykeeper: finishes an account recovery with the recovery code, after
+   * the wait (DESIGN.md, "The recovery code (D47.1)", "Finishing"): the new
+   * master password and recovery code, with the recovery session. The result
+   * is a sign-in, or `keykeeperRecoverySaved` when the server saved it
+   * without signing in.
+   */
+  abstract logInKeykeeperRecoveryFinish(finish: KeykeeperRecoveryFinish): Promise<AuthResult>;
 }

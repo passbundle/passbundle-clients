@@ -1,6 +1,8 @@
 // Keykeeper: step B at personal sign-up, the 12-word recovery code sheet and
 // two-word check before the account is made (DESIGN.md, "The recovery code
-// (D47.1)").
+// (D47.1)"). The end of a recovery shows the same sheet and check for a new
+// code that wraps the user key it opened (`userKey`), not a new one ("Using
+// it", step 8).
 
 import {
   ChangeDetectionStrategy,
@@ -17,6 +19,7 @@ import { FormBuilder, FormControl, ReactiveFormsModule } from "@angular/forms";
 import { startWith } from "rxjs";
 
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { UserKey } from "@bitwarden/common/types/key";
 // eslint-disable-next-line no-restricted-imports
 import {
   ButtonModule,
@@ -36,9 +39,11 @@ import { KeykeeperRegistrationRecoveryCode } from "../registration-finish/regist
 
 import {
   formatRecoverySheetDate,
+  KeykeeperNewRecoveryCode,
   KeykeeperRecoveryStepsService,
   pickRecoveryCheckPositions,
   PreparedRecoveryCode,
+  RecoveryCodeSheet,
   RecoveryCodeSheetPrint,
 } from "./keykeeper-recovery-steps.service";
 
@@ -366,16 +371,22 @@ export class KeykeeperRecoveryCodeStepComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
 
   readonly email = input.required<string>();
-  readonly passwordInputResult = input.required<PasswordInputResult>();
+  /** Sign-up's master password, which the new account's user key is made under. */
+  readonly passwordInputResult = input<PasswordInputResult | null>(null);
+  /** The user key a recovery opened: the code wraps it, and no new one is made. */
+  readonly userKey = input<UserKey | null>(null);
   readonly sendsEmail = input<boolean>(true);
   readonly submitting = input<boolean>(false);
 
   readonly back = output<void>();
+  /** Sign-up's code, checked: with the new user key under the master key. */
   readonly verified = output<KeykeeperRegistrationRecoveryCode>();
+  /** A code for the given `userKey`, checked. */
+  readonly verifiedNewCode = output<KeykeeperNewRecoveryCode>();
 
   protected readonly Phase = RecoveryCodeStepPhase;
   protected readonly phase = signal<RecoveryCodeStepPhase>(RecoveryCodeStepPhase.Making);
-  protected readonly prepared = signal<PreparedRecoveryCode | null>(null);
+  protected readonly prepared = signal<RecoveryCodeSheet | PreparedRecoveryCode | null>(null);
   protected readonly wrongWord = signal<boolean>(false);
   protected readonly checkPositions = signal<[number, number] | null>(null);
 
@@ -429,7 +440,8 @@ export class KeykeeperRecoveryCodeStepComponent implements OnInit {
   });
 
   async ngOnInit(): Promise<void> {
-    const existing = this.recoveryStepsService.getPreparedCode();
+    // Sign-up's Back and forth keeps the code it made; a recovery's page keeps its own.
+    const existing = this.userKey() == null ? this.recoveryStepsService.getPreparedCode() : null;
     if (existing != null) {
       this.prepared.set(existing);
       this.phase.set(RecoveryCodeStepPhase.Sheet);
@@ -447,7 +459,16 @@ export class KeykeeperRecoveryCodeStepComponent implements OnInit {
     this.wrongWord.set(false);
     this.savedControl.setValue(false);
     try {
-      const made = await this.recoveryStepsService.prepareRecoveryCode(this.passwordInputResult());
+      const opened = this.userKey();
+      const password = this.passwordInputResult();
+      let made: RecoveryCodeSheet | PreparedRecoveryCode;
+      if (opened != null) {
+        made = await this.recoveryStepsService.prepareRecoveryCodeFor(opened);
+      } else if (password != null) {
+        made = await this.recoveryStepsService.prepareRecoveryCode(password);
+      } else {
+        throw new Error("Master password details are incomplete.");
+      }
       this.prepared.set(made);
       this.phase.set(RecoveryCodeStepPhase.Sheet);
     } catch {
@@ -513,11 +534,17 @@ export class KeykeeperRecoveryCodeStepComponent implements OnInit {
       this.phase.set(RecoveryCodeStepPhase.Sheet);
       return;
     }
-    this.verified.emit({
+    const made: KeykeeperNewRecoveryCode = {
       userKey: sheet.userKey,
-      encryptedUserKey: sheet.encryptedUserKey,
       proofHash: sheet.proofHash,
       wrap: sheet.wrap,
-    });
+    };
+    if (this.userKey() != null) {
+      this.verifiedNewCode.emit(made);
+      return;
+    }
+    if ("encryptedUserKey" in sheet) {
+      this.verified.emit({ ...made, encryptedUserKey: sheet.encryptedUserKey });
+    }
   }
 }

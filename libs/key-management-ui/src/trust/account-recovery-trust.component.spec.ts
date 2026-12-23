@@ -49,6 +49,19 @@ describe("AccountRecoveryTrustComponent", () => {
     expect(component.loading).toBe(false);
   });
 
+  it("never shows 8 words for bytes in a hybrid key's form whose halves aren't keys", async () => {
+    const organization = await HybridKeyPair.generate();
+    const offCurve = new Uint8Array(organization.publicKey);
+    offCurve[1667] ^= 0x01;
+    const { component } = dialog(offCurve);
+
+    await component.ngOnInit();
+
+    expect(component.fingerprint).not.toBe(
+      (await hybridFingerprintPhrase(ORG, offCurve)).join("-"),
+    );
+  });
+
   it("keeps upstream's phrase for any other key", async () => {
     const { component, legacyCompatKeyService } = dialog(new Uint8Array(294).fill(0x30));
 

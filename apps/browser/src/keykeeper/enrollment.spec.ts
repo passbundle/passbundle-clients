@@ -187,6 +187,18 @@ describe("Keykeeper enrollment through the install command", () => {
 
     const none = setUp({ joinParts: { secret: joinSecret, orgKey: null } });
     expect(await none.enrollment.recoveryPin()).toBeNull();
+
+    // As a pin's form says: spaces around it trimmed, and anything that isn't
+    // 43 base64url characters is none.
+    const padded = setUp({
+      joinParts: { secret: joinSecret, orgKey: ` ${fingerprintOf(orgPublicKey)} ` },
+    });
+    expect(await padded.enrollment.recoveryPin()).toBe(fingerprintOf(orgPublicKey));
+    for (const orgKey of [`${fingerprintOf(orgPublicKey)}=`, "not a pin", ""]) {
+      expect(
+        await setUp({ joinParts: { secret: joinSecret, orgKey } }).enrollment.recoveryPin(),
+      ).toBeNull();
+    }
   });
 
   it("does nothing without a token from browser policy", async () => {

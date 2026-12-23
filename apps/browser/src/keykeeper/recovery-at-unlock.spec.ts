@@ -112,6 +112,8 @@ function setup(
   syncService.syncInProgress = false;
   const keyService = mock<KeyService>();
   keyService.userKey$.mockReturnValue(of(USER_KEY));
+  // A member, not an owner or admin: no organization key to check the pair with.
+  keyService.orgKeys$.mockReturnValue(of({}));
   const encryptService = mock<EncryptService>();
   const apiService = mock<ApiService>();
   apiService.send.mockImplementation(async (method, path) => {

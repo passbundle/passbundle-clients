@@ -15,12 +15,7 @@ import {
   LinkModule,
   TypographyModule,
 } from "@bitwarden/components";
-import {
-  HYBRID_FORMAT,
-  HYBRID_KEM_ID,
-  HYBRID_PUBLIC_KEY_LENGTH,
-  hybridFingerprintPhrase,
-} from "@bitwarden/key-management";
+import { checkHybridPublicKey, hybridFingerprintPhrase } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 
@@ -30,11 +25,13 @@ import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
  * (piece 2)").
  */
 function isHybridPublicKey(key: Uint8Array): boolean {
-  return (
-    key.length === HYBRID_PUBLIC_KEY_LENGTH &&
-    key[0] === HYBRID_FORMAT &&
-    ((key[1] << 8) | key[2]) === HYBRID_KEM_ID
-  );
+  try {
+    // Its form, and both halves keys.
+    checkHybridPublicKey(key);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 type AccountRecoveryTrustDialogData = {

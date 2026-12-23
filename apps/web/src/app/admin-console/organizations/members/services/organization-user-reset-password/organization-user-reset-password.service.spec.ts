@@ -25,6 +25,7 @@ import { UserKey, OrgKey } from "@bitwarden/common/types/key";
 import {
   HybridKeyPair,
   KeyService,
+  KeykeeperOrganizationKeyMismatchError,
   KeykeeperRecoveryKeyRefusedError,
   openRecoveryKey,
   wrapUserKeyForRecovery,
@@ -120,6 +121,8 @@ describe("OrganizationUserResetPasswordService", () => {
         keykeeperKemPublicKey: organizationPublicKey,
       }),
     );
+    // No organization keys unless a test gives some.
+    keyService.orgKeys$.mockReturnValue(of({}));
   });
 
   afterEach(() => {
@@ -191,6 +194,36 @@ describe("OrganizationUserResetPasswordService", () => {
         sut.buildRecoveryKey(mockOrgId, mockUserKey, mockPublicKeys, mockUserId),
       ).rejects.toThrow();
       expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+    });
+
+    // Keykeeper: an owner or admin holds the organization key and gets the
+    // private form, so the key wrapped to must be the one it makes.
+    it("refuses an organization key that isn't the one its private form makes, where it holds the organization key", async () => {
+      const orgKey = new SymmetricCryptoKey(new Uint8Array(64).fill(1)) as OrgKey;
+      keyService.orgKeys$.mockReturnValue(
+        of({ [mockOrgId]: orgKey } as Record<OrganizationId, OrgKey>),
+      );
+      encryptService.decryptBytes.mockResolvedValue(organizationPair.privateForm());
+      const answer = (keykeeperKemPublicKey: string) =>
+        new OrganizationKeysResponse({
+          privateKey: "test-private-key",
+          publicKey: "test-public-key",
+          keykeeperKemPublicKey,
+          keykeeperKemPrivateKey: "2.hybrid|private|form",
+        });
+
+      // Its own: wrapped.
+      organizationApiService.getKeys.mockResolvedValue(answer(organizationPublicKey));
+      await expect(
+        sut.buildRecoveryKey(mockOrgId, mockUserKey, mockPublicKeys, mockUserId),
+      ).resolves.toMatch(/^pq1\./);
+
+      // Another, even one the person trusted: refused.
+      const swapped = await HybridKeyPair.generate();
+      organizationApiService.getKeys.mockResolvedValue(answer(swapped.publicKeyBase64()));
+      await expect(
+        sut.buildRecoveryKey(mockOrgId, mockUserKey, [swapped.publicKey], mockUserId),
+      ).rejects.toBeInstanceOf(KeykeeperOrganizationKeyMismatchError);
     });
 
     it("should throw an error if the public key is not trusted", async () => {
@@ -283,6 +316,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should call putOrganizationUserRecoverAccount with resetTwoFactor: true and resetMasterPassword: false", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: false,
           resetTwoFactor: true,
@@ -303,6 +337,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should not fetch reset password details when only resetting 2FA", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: false,
           resetTwoFactor: true,
@@ -316,6 +351,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should not perform any crypto operations when only resetting 2FA", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: false,
           resetTwoFactor: true,
@@ -335,6 +371,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should call putOrganizationUserRecoverAccount with resetMasterPassword: true and resetTwoFactor: false", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: true,
           resetTwoFactor: false,
@@ -352,6 +389,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should derive the salt from the email and pass it to the master password helpers", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: true,
           resetTwoFactor: false,
@@ -374,6 +412,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should still complete the recover-account API call with the fallback-derived data", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: true,
           resetTwoFactor: false,
@@ -399,6 +438,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -414,6 +454,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -436,6 +477,7 @@ describe("OrganizationUserResetPasswordService", () => {
       const recover = () =>
         sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: true,
           resetTwoFactor: false,
@@ -485,6 +527,27 @@ describe("OrganizationUserResetPasswordService", () => {
         expect(organizationUserApiService.putOrganizationUserRecoverAccount).not.toHaveBeenCalled();
       });
 
+      // Keykeeper: the details must be about the member the admin picked.
+      it("refuses details about anyone but the member the admin picked, sending nothing", async () => {
+        for (const userId of ["another-member", undefined]) {
+          await expect(
+            sut.recoverAccount({
+              organizationUserId: orgUserId,
+              userId,
+              organizationId: orgId,
+              resetMasterPassword: true,
+              resetTwoFactor: false,
+              newMasterPassword,
+              email,
+            }),
+          ).rejects.toBeInstanceOf(KeykeeperRecoveryKeyRefusedError);
+        }
+        await detailsWith({ organizationUserId: "another-membership" });
+        await expect(recover()).rejects.toBeInstanceOf(KeykeeperRecoveryKeyRefusedError);
+        expect(masterPasswordService.mock.makeMasterPasswordUnlockData).not.toHaveBeenCalled();
+        expect(organizationUserApiService.putOrganizationUserRecoverAccount).not.toHaveBeenCalled();
+      });
+
       it("refuses a key for another organization, sending nothing", async () => {
         const otherOrganization = "other-org" as OrganizationId;
         keyService.orgKeys$.mockReturnValue(
@@ -496,6 +559,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: otherOrganization,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -531,6 +595,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should call putOrganizationUserRecoverAccount with password data and resetTwoFactor: false", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: true,
           resetTwoFactor: false,
@@ -553,6 +618,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should pass the server-provided salt (not the email) to the master password helpers", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: true,
           resetTwoFactor: false,
@@ -578,6 +644,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -593,6 +660,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -611,6 +679,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should call putOrganizationUserRecoverAccount with both flags true and password data", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: true,
           resetTwoFactor: true,
@@ -633,6 +702,7 @@ describe("OrganizationUserResetPasswordService", () => {
       it("should fetch reset password details when resetting both", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: true,
           resetTwoFactor: true,
@@ -651,6 +721,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -668,6 +739,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -683,6 +755,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -700,6 +773,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -751,6 +825,7 @@ describe("OrganizationUserResetPasswordService", () => {
 
         await sut.recoverAccount({
           organizationUserId: orgUserId,
+          userId: MEMBER_USER_ID,
           organizationId: orgId,
           resetMasterPassword: true,
           resetTwoFactor: false,
@@ -786,6 +861,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -813,6 +889,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,
@@ -839,6 +916,7 @@ describe("OrganizationUserResetPasswordService", () => {
         await expect(
           sut.recoverAccount({
             organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
             organizationId: orgId,
             resetMasterPassword: true,
             resetTwoFactor: false,

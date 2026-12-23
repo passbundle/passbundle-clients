@@ -23,6 +23,7 @@ import { UserKey } from "@bitwarden/common/types/key";
 import {
   HybridKeyPair,
   KeykeeperRecoveryKeyRefusedError,
+  checkOrganizationKeyPair,
   UserKeyRotationKeyRecoveryProvider,
   KeyService,
   openRecoveryKey,
@@ -45,6 +46,12 @@ import { OrganizationUserResetPasswordEntry } from "./organization-user-reset-pa
 
 export type RecoverAccountRequest = {
   organizationUserId: string;
+  /**
+   * Keykeeper: the member's own user id, as the members list has it. The
+   * recovery key opens only for that member, and the server's details must
+   * be about them (DESIGN.md in the meta repo, "Account recovery (piece 2)").
+   */
+  userId?: string | null;
   organizationId: OrganizationId;
   resetMasterPassword: boolean;
   resetTwoFactor: boolean;
@@ -107,6 +114,18 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
       )
     ) {
       throw new Error("Untrusted public key");
+    }
+
+    // Where this account holds the organization key (an owner or admin, to
+    // whom the server gives the private form), the key wrapped to must be the
+    // one the private form makes.
+    const orgKey = (await firstValueFrom(this.keyService.orgKeys$(userId)))?.[
+      orgId as OrganizationId
+    ];
+    if (orgKey != null) {
+      await checkOrganizationKeyPair(orgKeys, (sealed) =>
+        this.encryptService.decryptBytes(new EncString(sealed), orgKey),
+      );
     }
 
     return (await wrapUserKeyForRecovery(userKey, orgId, userId, publicKey)) as EncryptedString;
@@ -301,6 +320,17 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
 
     if (resetPasswordDetails == null) {
       throw new Error(this.i18nService.t("resetPasswordDetailsError"));
+    }
+
+    // Keykeeper: details about anyone but the member the admin picked are
+    // refused before anything is opened or sent.
+    if (
+      request.userId == null ||
+      request.userId === "" ||
+      resetPasswordDetails.keykeeperUserId !== request.userId ||
+      resetPasswordDetails.organizationUserId !== request.organizationUserId
+    ) {
+      throw new KeykeeperRecoveryKeyRefusedError();
     }
 
     const kdfConfig = this.buildKdfConfig(resetPasswordDetails);

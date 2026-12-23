@@ -12,15 +12,17 @@ import {
 // eslint-disable-next-line no-restricted-imports
 import {
   KeyService,
+  checkOrganizationKeyPair,
   organizationRecoveryKey,
   wrapUserKeyForRecovery,
 } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
-import { EncryptService } from "@bitwarden/legacy-crypto";
+import { EncryptService, EncString } from "@bitwarden/legacy-crypto";
 import { UserId } from "@bitwarden/user-core";
 
 import { OrganizationApiServiceAbstraction } from "../../admin-console/abstractions/organization/organization-api.service.abstraction";
 import { I18nService } from "../../platform/abstractions/i18n.service";
+import { OrganizationId } from "../../types/guid";
 import { UserKey } from "../../types/key";
 import { AccountService } from "../abstractions/account.service";
 import { PasswordResetEnrollmentServiceAbstraction } from "../abstractions/password-reset-enrollment.service.abstraction";
@@ -65,12 +67,24 @@ export class PasswordResetEnrollmentServiceImplementation implements PasswordRes
     // RSA key, which the server refuses (DESIGN.md in the meta repo,
     // "Account recovery (piece 2)"). The key wrapped to is the one in the
     // answer above: through the extension's pinned source, the pinned one.
+    const recoveryKey = organizationRecoveryKey(orgKeyResponse);
+    // Where this account holds the organization key (an owner or admin, to
+    // whom the server gives the private form), that key must be the one the
+    // private form makes.
+    const orgKey = (await firstValueFrom(this.keyService.orgKeys$(activeUserId as UserId)))?.[
+      organizationId as OrganizationId
+    ];
+    if (orgKey != null) {
+      await checkOrganizationKeyPair(orgKeyResponse, (sealed) =>
+        this.encryptService.decryptBytes(new EncString(sealed), orgKey),
+      );
+    }
     const resetRequest = new OrganizationUserResetPasswordEnrollmentRequest();
     resetRequest.resetPasswordKey = await wrapUserKeyForRecovery(
       userKey,
       organizationId,
       activeUserId,
-      organizationRecoveryKey(orgKeyResponse),
+      recoveryKey,
     );
 
     await this.organizationUserApiService.putOrganizationUserResetPasswordEnrollment(

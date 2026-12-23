@@ -60,12 +60,12 @@ function setup(answer: Record<string, unknown>, privateForm: Uint8Array | null) 
 describe("the install command's parts", () => {
   it("pins the organization's quantum-safe key, made from its private form, and shows its 8 words", async () => {
     const organization = await HybridKeyPair.generate();
-    // The server reports another key, and an RSA private key: neither is used.
+    // The server's RSA private key isn't used; its public key is the private form's.
     const { sealer, encryptService, legacyCompatKeyService } = setup(
       {
         encryptedPrivateKey: "2.rsa|private|key",
         keykeeperKemPrivateKey: "2.hybrid|private|form",
-        keykeeperKemPublicKey: (await HybridKeyPair.generate()).publicKeyBase64(),
+        keykeeperKemPublicKey: organization.publicKeyBase64(),
       },
       organization.privateForm(),
     );
@@ -84,6 +84,22 @@ describe("the install command's parts", () => {
     );
     expect(encryptService.unwrapDecapsulationKey).not.toHaveBeenCalled();
     expect(legacyCompatKeyService.getFingerprint).not.toHaveBeenCalled();
+  });
+
+  it("makes no command parts when the server's public key isn't the one the private form makes", async () => {
+    const organization = await HybridKeyPair.generate();
+    const swapped = await HybridKeyPair.generate();
+    const { sealer } = setup(
+      {
+        encryptedPrivateKey: "2.rsa|private|key",
+        keykeeperKemPrivateKey: "2.hybrid|private|form",
+        keykeeperKemPublicKey: swapped.publicKeyBase64(),
+      },
+      organization.privateForm(),
+    );
+
+    // The pin would name one key while members' web vaults wrap to another.
+    expect(await sealer.commandParts(ORG, "2.secret|secret|secret")).toBeNull();
   });
 
   it("makes no command parts without the organization's quantum-safe private form", async () => {

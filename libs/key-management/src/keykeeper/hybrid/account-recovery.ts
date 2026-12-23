@@ -20,7 +20,50 @@ import {
 export type KeykeeperOrganizationRecoveryKey = {
   /** The organization's hybrid public key (standard base64), as `GET /organizations/<id>/keys` serves it. */
   keykeeperKemPublicKey?: string | null;
+  /** Its private form, a type 2 string under the organization key: only for owners and admins. */
+  keykeeperKemPrivateKey?: string | null;
 };
+
+/** The organization's public key isn't the one its private form makes: nothing is wrapped or sent. */
+export class KeykeeperOrganizationKeyMismatchError extends Error {
+  constructor() {
+    super(
+      "This organization's quantum-safe key on the server isn't the one its own private key makes, so nothing was sent. Tell the organization's owner.",
+    );
+    this.name = "KeykeeperOrganizationKeyMismatchError";
+  }
+}
+
+/**
+ * Where the caller holds the organization key and the server gave the
+ * organization's private form (owners and admins): the public key the server
+ * serves must be the one that private form makes, or nothing may be wrapped
+ * to it (DESIGN.md in the meta repo, "Account recovery (piece 2)"). `open`
+ * opens the type 2 string with the organization key. Without a private form
+ * there's nothing to compare, and it passes.
+ */
+export async function checkOrganizationKeyPair(
+  keys: KeykeeperOrganizationRecoveryKey | null | undefined,
+  open: (sealed: string) => Promise<Uint8Array | null | undefined>,
+): Promise<void> {
+  const sealed = keys?.keykeeperKemPrivateKey;
+  if (typeof sealed !== "string" || sealed === "") {
+    return;
+  }
+  let made: string;
+  try {
+    const form = await open(sealed);
+    if (form == null) {
+      throw new KeykeeperOrganizationKeyMismatchError();
+    }
+    made = (await HybridKeyPair.fromPrivateForm(form)).publicKeyBase64();
+  } catch {
+    throw new KeykeeperOrganizationKeyMismatchError();
+  }
+  if (made !== keys?.keykeeperKemPublicKey) {
+    throw new KeykeeperOrganizationKeyMismatchError();
+  }
+}
 
 /** The organization has no quantum-safe key to wrap a user key to: nothing is sent. */
 export class KeykeeperNoOrganizationRecoveryKeyError extends Error {
@@ -93,6 +136,19 @@ export async function wrapUserKeyForRecovery(
   );
 }
 
+/**
+ * A pin as an administrator set it, if it is one (DESIGN.md, "Account recovery
+ * (piece 2)": version 1's form): 43 base64url characters, spaces around them
+ * trimmed. Anything else is none.
+ */
+export function recoveryPinForm(value: string | null | undefined): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.replace(/^ +| +$/g, "");
+  return /^[A-Za-z0-9_-]{43}$/.test(trimmed) ? trimmed : null;
+}
+
 /** The install command's pin of a hybrid public key: its SHA-256, base64url without padding. */
 export async function recoveryPinOf(publicKey: Uint8Array): Promise<string> {
   const hash = await hybridPublicKeyHash(publicKey);
@@ -107,14 +163,16 @@ export async function recoveryPinOf(publicKey: Uint8Array): Promise<string> {
  * The organization's hybrid public key from the server's answer, only if it's
  * the one the install command pins (the extension's and our apps' rule,
  * DESIGN.md, "Enrolling at unlock", "Which key"): read from
- * `keykeeperKemPublicKey` alone, a hybrid key in the form this version knows,
- * whose pin is `pin`. Null otherwise. The bytes returned are the bytes checked.
+ * `keykeeperKemPublicKey` alone, a hybrid key in the form this version knows
+ * (both halves keys), whose pin is the pin as set (`recoveryPinForm`). Null
+ * otherwise. The bytes returned are the bytes checked.
  */
 export async function pinnedRecoveryKey(
   keys: KeykeeperOrganizationRecoveryKey | null | undefined,
-  pin: string | null | undefined,
+  pinAsSet: string | null | undefined,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
-  if (pin == null || pin === "") {
+  const pin = recoveryPinForm(pinAsSet);
+  if (pin == null) {
     return null;
   }
   let key: Uint8Array<ArrayBuffer>;

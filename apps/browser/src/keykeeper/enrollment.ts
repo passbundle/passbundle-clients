@@ -29,6 +29,7 @@ import {
   hybridFingerprintPhrase,
   organizationRecoveryKey,
   pinnedRecoveryKey,
+  recoveryPinForm,
   wrapUserKeyForRecovery,
 } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
@@ -301,7 +302,9 @@ export class KeykeeperEnrollment {
    * never from the server. Null without one. See recovery-at-unlock.ts.
    */
   async recoveryPin(): Promise<string | null> {
-    return (await this.platform.managedJoinParts()).orgKey;
+    // Keykeeper: a pin's form (43 base64url characters, spaces around them
+    // trimmed); anything else is none, and with none nothing is sent.
+    return recoveryPinForm((await this.platform.managedJoinParts()).orgKey);
   }
 
   /**

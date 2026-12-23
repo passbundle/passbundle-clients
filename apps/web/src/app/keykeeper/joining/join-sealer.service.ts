@@ -234,7 +234,8 @@ export class KeykeeperJoinSealer {
    * Keykeeper: the organization's quantum-safe key, which account recovery
    * wraps to: the pin is the SHA-256 of its 1,668 bytes, made from its private
    * form (`keykeeperKemPrivateKey`), and the phrase is its 8 words (DESIGN.md,
-   * "Account recovery (piece 2)"). Never the RSA key's.
+   * "Account recovery (piece 2)"). Never the RSA key's. Null when the public
+   * key the server serves isn't the one the private form makes.
    */
   async commandParts(
     organizationId: string,
@@ -246,7 +247,7 @@ export class KeykeeperJoinSealer {
     }
     try {
       const secret = await this.encryptService.decryptString(new EncString(encryptedSecret), key);
-      const { keykeeperKemPrivateKey } = await this.apiService.send(
+      const { keykeeperKemPrivateKey, keykeeperKemPublicKey } = await this.apiService.send(
         "GET",
         `/keykeeper/organizations/${organizationId}/private-key`,
         null,
@@ -260,7 +261,14 @@ export class KeykeeperJoinSealer {
         new EncString(keykeeperKemPrivateKey),
         key,
       );
-      const { publicKey } = await HybridKeyPair.fromPrivateForm(form);
+      const pair = await HybridKeyPair.fromPrivateForm(form);
+      // The key members' web vaults wrap to must be the one this pin names:
+      // a public key on the server that the private form doesn't make gets
+      // no command.
+      if (pair.publicKeyBase64() !== keykeeperKemPublicKey) {
+        return null;
+      }
+      const publicKey = pair.publicKey;
       return {
         secret,
         fingerprint: await this.seals.fingerprint(publicKey),

@@ -5,12 +5,15 @@
 // Recover account opens it, each refusal at its stage, and new wraps that open
 // only for their organization and member.
 import {
+  KeykeeperOrganizationKeyMismatchError,
   KeykeeperNoOrganizationRecoveryKeyError,
+  checkOrganizationKeyPair,
   KeykeeperRecoveryKeyRefusedError,
   openRecoveryKey,
   organizationRecoveryKey,
   pinnedRecoveryKey,
   recoveryContext,
+  recoveryPinForm,
   recoveryPinOf,
   wrapUserKeyForRecovery,
 } from "./account-recovery";
@@ -28,12 +31,6 @@ const b64 = (s: string) => {
 const organization = () => HybridKeyPair.fromSeed(hex(vectors.organization.seed));
 const ORG = vectors.organization.id;
 const USER = vectors.enrollment.userId;
-
-/** A pin as an administrator set it: 43 base64url characters, spaces around them trimmed. */
-const pinForm = (value: string) => {
-  const trimmed = value.replace(/^ +| +$/g, "");
-  return /^[A-Za-z0-9_-]{43}$/.test(trimmed) ? trimmed : null;
-};
 
 describe("the organization's key and its pin", () => {
   it("is the vectors' key, made from its seed, and its pin is the SHA-256 of all 1,668 bytes", async () => {
@@ -65,8 +62,15 @@ describe("the organization's key and its pin", () => {
 
   it.each(vectors.pinForms.map((f) => [f.why, f] as const))(
     "a pin's form is version 1's: %s",
-    (_why, form) => {
-      expect(pinForm(form.value)).toBe(form.pin);
+    async (_why, form) => {
+      expect(recoveryPinForm(form.value)).toBe(form.pin);
+      // And the pin the key check takes is that form: the organization's key
+      // is taken for its own pin however it's padded, and for nothing else.
+      const taken = await pinnedRecoveryKey(
+        { keykeeperKemPublicKey: vectors.organization.publicKey },
+        form.value,
+      );
+      expect(taken != null).toBe(form.pin === vectors.organization.fingerprint);
     },
   );
 
@@ -79,6 +83,12 @@ describe("the organization's key and its pin", () => {
     expect(() => organizationRecoveryKey({ keykeeperKemPublicKey: vectors.old.publicKey })).toThrow(
       HybridRefusal,
     );
+    // A key of the right form whose halves aren't keys (the vectors' checks).
+    const notKeys = vectors.checks.filter((c) => /coefficient|off the curve/.test(c.why));
+    expect(notKeys).toHaveLength(2);
+    for (const check of notKeys) {
+      expect(() => organizationRecoveryKey(check.answer)).toThrow(HybridRefusal);
+    }
     expect(
       Array.from(
         organizationRecoveryKey({ keykeeperKemPublicKey: vectors.organization.publicKey }),
@@ -108,15 +118,18 @@ describe("the member's recovery key", () => {
   });
 
   it.each(vectors.opening.map((o) => [o.name, o] as const))(
-    "Recover account refuses %s, at its stage, as damaged",
+    "Recover account refuses %s, at its stage",
     async (_name, o) => {
       const pair = await organization();
       // The stage, from the wrap's own opening.
       const stage = await pair
         .open(o.wrap, HybridPurpose.AccountRecovery, o.context)
         .then(() => "opened")
-        .catch((e: HybridRefusal) => e.stage);
-      expect(stage).toBe(o.refusedAt);
+        .catch((e: HybridRefusal) => e);
+      expect(stage).toBeInstanceOf(HybridRefusal);
+      expect((stage as HybridRefusal).stage).toBe(o.refusedAt);
+      // Made by a newer app for a format or suite it doesn't know, damaged otherwise.
+      expect((stage as HybridRefusal).newer).toBe(o.outcome === "newer");
       // And Recover account says so, never a guess.
       const error = await openRecoveryKey(pair, o.wrap, o.context[0], o.context[1] ?? "").catch(
         (e) => e,
@@ -171,5 +184,55 @@ describe("the member's recovery key", () => {
     await expect(
       wrapUserKeyForRecovery(userKey, ORG, USER, b64(vectors.old.publicKey)),
     ).rejects.toBeInstanceOf(HybridRefusal);
+  });
+});
+
+describe("the organization's key pair, where an owner or admin holds the organization key", () => {
+  const sealed = "2.the|private|form";
+  const opener = (form: Uint8Array | null) => async (text: string) => {
+    expect(text).toBe(sealed);
+    return form;
+  };
+
+  it("takes a public key that its private form makes", async () => {
+    const pair = await organization();
+    await expect(
+      checkOrganizationKeyPair(
+        { keykeeperKemPublicKey: pair.publicKeyBase64(), keykeeperKemPrivateKey: sealed },
+        opener(pair.privateForm()),
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it("refuses a public key that isn't the one its private form makes", async () => {
+    const pair = await organization();
+    const other = await HybridKeyPair.generate();
+    await expect(
+      checkOrganizationKeyPair(
+        { keykeeperKemPublicKey: other.publicKeyBase64(), keykeeperKemPrivateKey: sealed },
+        opener(pair.privateForm()),
+      ),
+    ).rejects.toBeInstanceOf(KeykeeperOrganizationKeyMismatchError);
+  });
+
+  it("refuses a private form that doesn't open, or isn't one", async () => {
+    const pair = await organization();
+    for (const form of [null, new Uint8Array(35), new Uint8Array(3)]) {
+      await expect(
+        checkOrganizationKeyPair(
+          { keykeeperKemPublicKey: pair.publicKeyBase64(), keykeeperKemPrivateKey: sealed },
+          opener(form),
+        ),
+      ).rejects.toBeInstanceOf(KeykeeperOrganizationKeyMismatchError);
+    }
+  });
+
+  it("has nothing to check where the server gives no private form (anyone but an owner or admin)", async () => {
+    const pair = await organization();
+    const open = jest.fn();
+    await expect(
+      checkOrganizationKeyPair({ keykeeperKemPublicKey: pair.publicKeyBase64() }, open),
+    ).resolves.toBeUndefined();
+    expect(open).not.toHaveBeenCalled();
   });
 });

@@ -54,11 +54,17 @@ jest.mock("@bitwarden/key-management", () => ({
   wrapUserKeyForRecovery: jest.fn(),
 }));
 
-/** A hybrid public key in the form the apps check (format 1, MLKEM1024-P384, 1,668 bytes). */
+/** P-384's generator, uncompressed: a point on the curve. */
+const P384_GENERATOR =
+  "04aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab73617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f";
+
+/** A hybrid public key the apps take (format 1, MLKEM1024-P384, 1,668 bytes, both halves keys). */
 const HYBRID_PUBLIC_KEY = (() => {
-  const key = new Uint8Array(1668).fill(7);
+  // ML-KEM-1024's t all zeros (every coefficient below q) and rho, then
+  // P-384's generator: both halves keys, so the form check takes it.
+  const key = new Uint8Array(1668);
   key.set([1, 0x00, 0x51]);
-  key[3 + 1568] = 0x04;
+  key.set(Buffer.from(P384_GENERATOR, "hex"), 3 + 1568);
   return key;
 })();
 const HYBRID_PUBLIC_KEY_B64 = Buffer.from(HYBRID_PUBLIC_KEY).toString("base64");

@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { mock, MockProxy } from "jest-mock-extended";
 import { BehaviorSubject } from "rxjs";
 
+import { ClientType } from "@bitwarden/common/enums";
 import { MasterPasswordSalt } from "@bitwarden/common/key-management/master-password/types/master-password.types";
 import {
   Environment,
@@ -160,6 +161,138 @@ describe("KeykeeperRecoveryCodeStepComponent", () => {
 
     el().querySelector<HTMLButtonElement>('[data-testid="keykeeper-recovery-code-back"]')!.click();
     expect(backCount).toBe(2);
+  });
+
+  // Review RW-R4: in the web vault a timer can't clear the clipboard (a
+  // browser lets a page write it only right after the person does something),
+  // so the person's next action in the flow clears it, and the page doesn't
+  // promise a clear. A real browser is needed to see the clipboard itself.
+  describe("Copy", () => {
+    const button = (id: string) =>
+      el().querySelector<HTMLButtonElement | HTMLInputElement>(`[data-testid="${id}"]`)!;
+    const clears = () =>
+      platformUtilsService.copyToClipboard.mock.calls.filter(([text]) => text === "\u0000");
+
+    async function renderIn(clientType: ClientType) {
+      await render(true);
+      platformUtilsService.getClientType.mockReturnValue(clientType);
+    }
+
+    function copy() {
+      button("keykeeper-recovery-code-copy").click();
+      fixture.detectChanges();
+    }
+
+    it("in the web vault, says to clear the clipboard instead of promising it, and asks no 60-second clear", async () => {
+      await renderIn(ClientType.Web);
+
+      copy();
+
+      const code = recoveryStepsService.getPreparedCode()!.code;
+      expect(platformUtilsService.copyToClipboard).toHaveBeenCalledWith(code, {
+        window: expect.anything(),
+      });
+      expect(
+        el().querySelector('[data-testid="keykeeper-recovery-code-copied-note"]')?.textContent,
+      ).toContain("Copied. Clear your clipboard when you're done.");
+      expect(toastService.showToast).not.toHaveBeenCalled();
+      expect(clears()).toHaveLength(0);
+    });
+
+    it("in the web vault, clears it when I saved my recovery code is ticked", async () => {
+      await renderIn(ClientType.Web);
+      copy();
+
+      button("keykeeper-recovery-code-saved").click();
+      fixture.detectChanges();
+
+      expect(clears()).toHaveLength(1);
+      expect(platformUtilsService.copyToClipboard).toHaveBeenLastCalledWith(
+        "\u0000",
+        expect.objectContaining({ clearing: true }),
+      );
+    });
+
+    it("in the web vault, clears it at Continue when it was copied after the tick, then at nothing else", async () => {
+      await renderIn(ClientType.Web);
+      button("keykeeper-recovery-code-saved").click();
+      fixture.detectChanges();
+      copy();
+      expect(clears()).toHaveLength(0);
+
+      button("keykeeper-recovery-code-continue").click();
+      fixture.detectChanges();
+      expect(clears()).toHaveLength(1);
+
+      // Nothing copied since: the check's submit has nothing to clear.
+      const form = el().querySelector("form")!;
+      form.dispatchEvent(new Event("submit"));
+      fixture.detectChanges();
+      expect(clears()).toHaveLength(1);
+    });
+
+    it("in the web vault, clears it at the check's submit, at Back, and when the step closes", async () => {
+      await renderIn(ClientType.Web);
+      button("keykeeper-recovery-code-saved").click();
+      fixture.detectChanges();
+      button("keykeeper-recovery-code-continue").click();
+      fixture.detectChanges();
+
+      // Copied again from the sheet after a wrong word, then the check's submit.
+      (fixture.componentInstance as any).copyCode();
+      el().querySelector("form")!.dispatchEvent(new Event("submit"));
+      fixture.detectChanges();
+      expect(clears()).toHaveLength(1);
+
+      (fixture.componentInstance as any).copyCode();
+      button("keykeeper-recovery-code-back").click();
+      expect(clears()).toHaveLength(2);
+
+      (fixture.componentInstance as any).copyCode();
+      fixture.destroy();
+      expect(clears()).toHaveLength(3);
+    });
+
+    it("in the web vault, also writes an empty clipboard while the page has focus", async () => {
+      await renderIn(ClientType.Web);
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(window.navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+      const focus = jest.spyOn(document, "hasFocus").mockReturnValue(true);
+      copy();
+
+      button("keykeeper-recovery-code-saved").click();
+
+      expect(writeText).toHaveBeenCalledWith("");
+
+      focus.mockReturnValue(false);
+      writeText.mockClear();
+      copy();
+      button("keykeeper-recovery-code-continue").click();
+      expect(writeText).not.toHaveBeenCalled();
+      expect(clears()).toHaveLength(2);
+      delete (window.navigator as { clipboard?: unknown }).clipboard;
+    });
+
+    it("in the extension, says Copied and leaves the clear to its 60 seconds", async () => {
+      await renderIn(ClientType.Browser);
+
+      copy();
+      button("keykeeper-recovery-code-saved").click();
+      fixture.detectChanges();
+
+      expect(platformUtilsService.copyToClipboard).toHaveBeenCalledWith(
+        recoveryStepsService.getPreparedCode()!.code,
+        expect.objectContaining({ clearMs: 60_000 }),
+      );
+      expect(toastService.showToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Copied" }),
+      );
+      expect(el().querySelector('[data-testid="keykeeper-recovery-code-copied-note"]')).toBeNull();
+      expect(clears()).toHaveLength(0);
+    });
   });
 
   // Keykeeper: the end of a recovery (DESIGN.md, "The recovery code (D47.1)",

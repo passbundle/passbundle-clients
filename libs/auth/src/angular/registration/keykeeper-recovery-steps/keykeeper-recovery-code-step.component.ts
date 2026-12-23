@@ -10,11 +10,12 @@ import {
   computed,
   inject,
   input,
+  OnDestroy,
   OnInit,
   output,
   signal,
 } from "@angular/core";
-import { toSignal } from "@angular/core/rxjs-interop";
+import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { FormBuilder, FormControl, ReactiveFormsModule } from "@angular/forms";
 import { startWith } from "rxjs";
 
@@ -250,6 +251,15 @@ type RecoveryCodeStepPhase = (typeof RecoveryCodeStepPhase)[keyof typeof Recover
               >
                 {{ "keykeeperRecoveryCodeCopy" | i18n }}
               </button>
+              @if (copiedNote()) {
+                <span
+                  class="tw-self-center tw-text-sm tw-text-fg-body"
+                  role="status"
+                  data-testid="keykeeper-recovery-code-copied-note"
+                >
+                  {{ "keykeeperRecoveryCodeCopiedClearIt" | i18n }}
+                </span>
+              }
             </div>
 
             <div class="tw-mt-5">
@@ -273,7 +283,7 @@ type RecoveryCodeStepPhase = (typeof RecoveryCodeStepPhase)[keyof typeof Recover
                 bitLink
                 linkType="primary"
                 [disabled]="submitting()"
-                (click)="back.emit()"
+                (click)="goBack()"
               >
                 {{ "keykeeperSignUpBack" | i18n }}
               </button>
@@ -340,7 +350,7 @@ type RecoveryCodeStepPhase = (typeof RecoveryCodeStepPhase)[keyof typeof Recover
                   bitLink
                   linkType="primary"
                   [disabled]="submitting()"
-                  (click)="back.emit()"
+                  (click)="goBack()"
                 >
                   {{ "keykeeperSignUpBack" | i18n }}
                 </button>
@@ -364,7 +374,7 @@ type RecoveryCodeStepPhase = (typeof RecoveryCodeStepPhase)[keyof typeof Recover
     </div>
   `,
 })
-export class KeykeeperRecoveryCodeStepComponent implements OnInit {
+export class KeykeeperRecoveryCodeStepComponent implements OnInit, OnDestroy {
   private readonly recoveryStepsService = inject(KeykeeperRecoveryStepsService);
   private readonly i18nService = inject(I18nService);
   private readonly toastService = inject(ToastService, { optional: true });
@@ -395,6 +405,18 @@ export class KeykeeperRecoveryCodeStepComponent implements OnInit {
     this.savedControl.valueChanges.pipe(startWith(this.savedControl.value)),
     { initialValue: false },
   );
+  /** In the web vault, after Copy: the clipboard's clear can't be promised there. */
+  protected readonly copiedNote = signal<boolean>(false);
+
+  constructor() {
+    // Ticking "I saved my recovery code" is the person's next action after
+    // Copy: the web vault clears the clipboard then.
+    this.savedControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((saved) => {
+      if (saved) {
+        this.clearCopy();
+      }
+    });
+  }
 
   protected readonly checkForm = this.formBuilder.nonNullable.group({
     firstWord: [""],
@@ -477,17 +499,41 @@ export class KeykeeperRecoveryCodeStepComponent implements OnInit {
     }
   }
 
+  /**
+   * Copy. Where the clipboard clears itself after 60 seconds, a toast says
+   * it's copied; in the web vault, where only the person's next action here
+   * can clear it, and that isn't certain, the page says to clear it.
+   */
   protected copyCode(): void {
     const sheet = this.prepared();
     if (sheet == null) {
       return;
     }
     this.recoveryStepsService.copyRecoveryCode(sheet.code);
+    if (this.recoveryStepsService.copyClearsOnNextAction()) {
+      this.copiedNote.set(true);
+      return;
+    }
     this.toastService?.showToast({
       variant: "success",
       title: "",
       message: this.i18nService.t("keykeeperRecoveryCodeCopied"),
     });
+  }
+
+  /** The web vault's clear of a copied code, from the person's next action. */
+  private clearCopy(): void {
+    this.recoveryStepsService.clearCopiedCode();
+  }
+
+  protected goBack(): void {
+    this.clearCopy();
+    this.back.emit();
+  }
+
+  ngOnDestroy(): void {
+    // Closing the dialog or leaving the page: the last chance to clear it.
+    this.clearCopy();
   }
 
   protected printSheet(): void {
@@ -510,6 +556,7 @@ export class KeykeeperRecoveryCodeStepComponent implements OnInit {
   }
 
   protected startWordCheck(): void {
+    this.clearCopy();
     if (!this.saved() || this.submitting() || this.prepared() == null) {
       return;
     }
@@ -520,6 +567,7 @@ export class KeykeeperRecoveryCodeStepComponent implements OnInit {
   }
 
   protected submitWordCheck(): void {
+    this.clearCopy();
     if (this.submitting()) {
       return;
     }

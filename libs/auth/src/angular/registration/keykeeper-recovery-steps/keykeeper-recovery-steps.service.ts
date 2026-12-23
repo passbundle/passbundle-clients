@@ -8,6 +8,7 @@ import { inject, Injectable } from "@angular/core";
 import { firstValueFrom } from "rxjs";
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { ClientType } from "@bitwarden/common/enums";
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { UserKey } from "@bitwarden/common/types/key";
@@ -186,6 +187,8 @@ export class KeykeeperRecoveryStepsService {
 
   private held: PreparedRecoveryCode | null = null;
   private clearClipboardTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The web vault's window a code was copied in, until it's cleared. */
+  private copiedIn: Window | null = null;
 
   /**
    * Asks `GET /api/config` unauthenticated whether the server sends email.
@@ -308,11 +311,22 @@ export class KeykeeperRecoveryStepsService {
   }
 
   /**
-   * Copies the 12 words to the clipboard and clears them after 60 seconds,
-   * both via `PlatformUtilsService.copyToClipboard`'s `clearMs` option (used
-   * by the extension's background service) and via a 60-second timer for
-   * clients like the web vault whose `PlatformUtilsService` does not schedule
-   * clearing of its own.
+   * Whether a copied code waits for the person's next action to be cleared:
+   * the web vault, where a browser lets a page write the clipboard only right
+   * after the person does something, so a timer's clear never happens. It
+   * can't be sure of it either (the tab may close first), so the page says to
+   * clear the clipboard.
+   */
+  copyClearsOnNextAction(): boolean {
+    return this.platformUtilsService?.getClientType() === ClientType.Web;
+  }
+
+  /**
+   * Copies the 12 words to the clipboard. In the web vault, the person's next
+   * action in the flow clears them (`clearCopiedCode`). Elsewhere they clear
+   * after 60 seconds, both via `PlatformUtilsService.copyToClipboard`'s
+   * `clearMs` option (used by the extension's background service) and via a
+   * 60-second timer while the page is open.
    */
   copyRecoveryCode(code: string, win: Window = window): void {
     if (this.platformUtilsService == null || !code) {
@@ -322,6 +336,11 @@ export class KeykeeperRecoveryStepsService {
       clearTimeout(this.clearClipboardTimer);
       this.clearClipboardTimer = null;
     }
+    if (this.copyClearsOnNextAction()) {
+      this.platformUtilsService.copyToClipboard(code, { window: win });
+      this.copiedIn = win;
+      return;
+    }
     this.platformUtilsService.copyToClipboard(code, {
       clearMs: RECOVERY_CODE_CLIPBOARD_CLEAR_MS,
       window: win,
@@ -330,6 +349,33 @@ export class KeykeeperRecoveryStepsService {
       this.clearClipboardTimer = null;
       void this.clearClipboardIfUnchanged(code, win);
     }, RECOVERY_CODE_CLIPBOARD_CLEAR_MS);
+  }
+
+  /**
+   * In the web vault, clears a code copied there, from the person's next
+   * action in the flow (ticking "I saved my recovery code", Continue, the
+   * check's submit, Back, closing the dialog), while the browser still counts
+   * it as theirs: upstream's `"\u0000"` (an empty copy copies nothing), then
+   * `navigator.clipboard.writeText("")` while the page has focus. Nothing
+   * when nothing was copied here since the last clear.
+   */
+  clearCopiedCode(): void {
+    const win = this.copiedIn;
+    if (win == null || this.platformUtilsService == null) {
+      return;
+    }
+    this.copiedIn = null;
+    this.platformUtilsService.copyToClipboard("\u0000", { clearing: true, window: win });
+    try {
+      const clipboard = win.navigator?.clipboard;
+      if (win.document?.hasFocus?.() === true && typeof clipboard?.writeText === "function") {
+        void clipboard.writeText("").catch(() => {
+          // The browser refused: the "\u0000" copy is what's left.
+        });
+      }
+    } catch {
+      // As above.
+    }
   }
 
   private async clearClipboardIfUnchanged(copiedCode: string, win: Window): Promise<void> {
@@ -343,7 +389,7 @@ export class KeykeeperRecoveryStepsService {
         shouldClear = current === copiedCode;
       }
     } catch {
-      // The web vault throws on readFromClipboard; clear unconditionally there.
+      // A client that can't read the clipboard: clear it unconditionally.
       shouldClear = true;
     }
     if (shouldClear) {

@@ -3,6 +3,7 @@ import { mock, MockProxy } from "jest-mock-extended";
 import { BehaviorSubject } from "rxjs";
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { ClientType } from "@bitwarden/common/enums";
 import { MasterPasswordSalt } from "@bitwarden/common/key-management/master-password/types/master-password.types";
 import {
   Environment,
@@ -218,7 +219,7 @@ describe("KeykeeperRecoveryStepsService", () => {
       );
     });
 
-    it("clears after 60 seconds on the web vault where readFromClipboard throws", async () => {
+    it("clears after 60 seconds where the clipboard can't be read", async () => {
       jest.useFakeTimers();
       const code =
         "abacus banana felt-tip gentle harbor island jungle kernel lantern meadow nectar yo-yo";
@@ -249,6 +250,56 @@ describe("KeykeeperRecoveryStepsService", () => {
       await Promise.resolve();
 
       expect(platformUtilsService.copyToClipboard).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Review RW-R4: in the web vault a timer's clear never happens, so the
+  // person's next action clears it instead.
+  describe("copyRecoveryCode() and clearCopiedCode() in the web vault", () => {
+    const code =
+      "abacus banana felt-tip gentle harbor island jungle kernel lantern meadow nectar yo-yo";
+
+    beforeEach(() => {
+      platformUtilsService.getClientType.mockReturnValue(ClientType.Web);
+    });
+
+    it("copies with no 60-second clear, which can't happen there", () => {
+      jest.useFakeTimers();
+
+      service.copyRecoveryCode(code);
+      jest.advanceTimersByTime(RECOVERY_CODE_CLIPBOARD_CLEAR_MS * 2);
+
+      expect(service.copyClearsOnNextAction()).toBe(true);
+      expect(platformUtilsService.copyToClipboard).toHaveBeenCalledTimes(1);
+      expect(platformUtilsService.copyToClipboard).toHaveBeenCalledWith(code, {
+        window: expect.anything(),
+      });
+      expect(platformUtilsService.readFromClipboard).not.toHaveBeenCalled();
+    });
+
+    it("clears with upstream's null character once, at the next action", () => {
+      service.copyRecoveryCode(code);
+
+      service.clearCopiedCode();
+      service.clearCopiedCode();
+
+      expect(platformUtilsService.copyToClipboard).toHaveBeenCalledTimes(2);
+      expect(platformUtilsService.copyToClipboard).toHaveBeenLastCalledWith(
+        "\u0000",
+        expect.objectContaining({ clearing: true }),
+      );
+    });
+
+    it("clears nothing when nothing was copied", () => {
+      service.clearCopiedCode();
+
+      expect(platformUtilsService.copyToClipboard).not.toHaveBeenCalled();
+    });
+
+    it("isn't how the extension clears", () => {
+      platformUtilsService.getClientType.mockReturnValue(ClientType.Browser);
+
+      expect(service.copyClearsOnNextAction()).toBe(false);
     });
   });
 

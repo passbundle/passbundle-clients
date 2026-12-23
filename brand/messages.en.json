@@ -3274,6 +3274,9 @@
   "keykeeperRecoveryCodeCopied": {
     "message": "Copied"
   },
+  "keykeeperRecoveryCodeCopiedClearIt": {
+    "message": "Copied. Clear your clipboard when you're done."
+  },
   "keykeeperRecoveryCodeAccountLabel": {
     "message": "Account"
   },

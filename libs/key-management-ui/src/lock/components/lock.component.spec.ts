@@ -425,8 +425,8 @@ describe("LockComponent", () => {
       expect(mockKeykeeperSigningKeyCheck.check).not.toHaveBeenCalled();
     });
 
-    // Keykeeper: after "This wasn't me", an unlock with the master password asks
-    // for a new one before the vault opens (DESIGN.md, "Sign-in history and 'This
+    // Keykeeper: after "This wasn't me", every unlock asks for a new master
+    // password before the vault opens (DESIGN.md, "Sign-in history and 'This
     // wasn't me'").
     it("asks the server whether a new master password is needed before going on to the vault", async () => {
       mockPolicyService.masterPasswordPolicyOptions$.mockReturnValue(of(undefined));
@@ -444,11 +444,30 @@ describe("LockComponent", () => {
       expect(mockRouter.navigate).toHaveBeenCalledWith(["vault"]);
     });
 
-    it("does not ask for a new master password on an unlock without the master password", async () => {
+    // Review RW-R2: DESIGN.md "This wasn't me": "the next unlock on any device
+    // asks for a new master password ... before the vault opens"; the not-me
+    // page says "Every device will ask for a new master password at its next
+    // unlock." A PIN, biometrics, or a passkey (PRF) unlock reaches here
+    // without the master password.
+    it("asks for a new master password after a PIN or biometric unlock too", async () => {
       await (component as any).continueAfterSettingUserKey();
 
       assertUnlocked();
-      expect(mockKeykeeperMustChangePassword.askIfMarked).not.toHaveBeenCalled();
+      expect(mockKeykeeperMustChangePassword.askIfMarked).toHaveBeenCalledWith(userId, true);
+    });
+
+    it("asks before going on to the vault after an unlock without the master password", async () => {
+      component.clientType = ClientType.Web;
+      mockActivatedRoute.snapshot.paramMap.get.mockReturnValue(null);
+      mockKeykeeperMustChangePassword.askIfMarked.mockImplementation(async () => {
+        expect(mockRouter.navigate).not.toHaveBeenCalled();
+        return true;
+      });
+
+      await (component as any).continueAfterSettingUserKey();
+
+      expect(mockKeykeeperMustChangePassword.askIfMarked).toHaveBeenCalledTimes(1);
+      expect(mockRouter.navigate).toHaveBeenCalledWith(["vault"]);
     });
 
     function assertUnlocked(): void {

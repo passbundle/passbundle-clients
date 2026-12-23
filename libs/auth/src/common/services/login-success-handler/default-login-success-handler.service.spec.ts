@@ -168,8 +168,8 @@ describe("DefaultLoginSuccessHandlerService", () => {
     });
   });
 
-  // Keykeeper: after "This wasn't me", a sign-in with the master password asks
-  // for a new one before the vault opens (DESIGN.md, "Sign-in history and 'This
+  // Keykeeper: after "This wasn't me", every sign-in asks for a new master
+  // password before the vault opens (DESIGN.md, "Sign-in history and 'This
   // wasn't me'").
   describe("a new master password after This wasn't me", () => {
     let mustChange: MockProxy<KeykeeperMustChangePassword>;
@@ -201,11 +201,16 @@ describe("DefaultLoginSuccessHandlerService", () => {
       expect(mustChange.askIfMarked).toHaveBeenCalledWith(userId, false);
     });
 
-    it("does not ask after a sign-in without the master password", async () => {
+    // Review RW-R2: single sign-on and another device's approval open the
+    // vault too, so they ask as well; the change password page asks for the
+    // current master password itself.
+    it("asks after a sign-in without the master password too", async () => {
       await service.run(userId, null);
       await service.run(userId, "");
 
-      expect(mustChange.askIfMarked).not.toHaveBeenCalled();
+      expect(mustChange.askIfMarked).toHaveBeenCalledTimes(2);
+      expect(mustChange.askIfMarked).toHaveBeenNthCalledWith(1, userId, false);
+      expect(mustChange.askIfMarked).toHaveBeenNthCalledWith(2, userId, false);
     });
   });
 });

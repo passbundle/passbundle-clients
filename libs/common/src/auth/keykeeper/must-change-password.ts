@@ -2,15 +2,16 @@
 // "Sign-in history and 'This wasn't me'", in the meta repo). Using the link
 // marks the account (`keykeeperMustChangePassword` in the sync and the
 // profile) until any new master password clears it on the server. While it's
-// marked, an unlock or a sign-in with the master password asks for a new one
-// before the vault opens: upstream's change password page, by the path it
-// takes for a master password that doesn't meet an organization's rules
-// (ForceSetPasswordReason.WeakMasterPassword): the current master password,
-// then a new one by the rules, with our line in place of upstream's.
+// marked, every unlock and every sign-in asks for a new one before the vault
+// opens, whatever opened it (the master password, a PIN, biometrics, a
+// passkey, single sign-on, another device's approval): upstream's change
+// password page, by the path it takes for a master password that doesn't meet
+// an organization's rules (ForceSetPasswordReason.WeakMasterPassword): the
+// current master password, then a new one by the rules, with our line in
+// place of upstream's. Only an account with a master password is ever marked.
 //
-// Only an unlock or sign-in with the master password asks, since the person
-// has just typed the current one. An unlock asks the server first: the last
-// sync may be from before the link was used. A sign-in has just synced.
+// An unlock asks the server first: the last sync may be from before the link
+// was used. A sign-in has just synced.
 
 import { firstValueFrom, map, Observable } from "rxjs";
 
@@ -52,11 +53,11 @@ export class KeykeeperMustChangePassword {
   }
 
   /**
-   * After an unlock or a sign-in with the master password: when the account
-   * is marked, the vault doesn't open until a new master password is set.
-   * `askServer` asks the server first (an unlock), falling back to what this
-   * device last heard when it can't be reached. Whether it asks. Never throws:
-   * what goes wrong is logged, and the server's mark stays for the next one.
+   * After any unlock or sign-in: when the account is marked, the vault
+   * doesn't open until a new master password is set. `askServer` asks the
+   * server first (an unlock), falling back to what this device last heard
+   * when it can't be reached. Whether it asks. Never throws: what goes wrong
+   * is logged, and the server's mark stays for the next one.
    */
   async askIfMarked(userId: UserId, askServer: boolean): Promise<boolean> {
     try {

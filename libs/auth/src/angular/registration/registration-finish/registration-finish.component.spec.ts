@@ -5,6 +5,7 @@
 import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
+import { By } from "@angular/platform-browser";
 import { ActivatedRoute, Params, Router } from "@angular/router";
 import { mock, MockProxy } from "jest-mock-extended";
 import { BehaviorSubject } from "rxjs";
@@ -109,6 +110,7 @@ function translate(key: string, ...args: string[]): string {
 class StubInputPasswordComponent {
   readonly email = input<string | undefined>();
   readonly keykeeperAccount = input<unknown>();
+  readonly keykeeperGuide = input<unknown>();
   readonly flow = input<InputPasswordFlow | undefined>();
   readonly masterPasswordPolicyOptions = input<MasterPasswordPolicyOptions | null | undefined>();
   readonly loading = input<boolean>(false);
@@ -279,6 +281,50 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
   }
 
   afterEach(() => TestBed.resetTestingModule());
+
+  // The guide (DESIGN.md, "Master password rules (D47.3)"): all of it on a
+  // personal sign-up, where choosing what happens if it's forgotten comes
+  // next; its first three sentences on a business one, which has no such step.
+  describe("the guide above the master password", () => {
+    const guide = () =>
+      (
+        fixture.debugElement.query(By.directive(StubInputPasswordComponent))
+          .componentInstance as StubInputPasswordComponent
+      ).keykeeperGuide();
+
+    it("is all of it on a personal sign-up", async () => {
+      await createComponent({ email: EMAIL, token: TOKEN });
+
+      expect(guide()).toBe("signUp");
+    });
+
+    it("is its first three sentences on an organization's invitation", async () => {
+      await createComponent(
+        { email: EMAIL },
+        new DirectOrganizationInvite({
+          organizationId: "org-1",
+          organizationUserId: "org-user-1",
+          token: "org-token",
+          email: EMAIL,
+          organizationName: "Acme Corp",
+          initOrganization: false,
+          orgUserHasExistingUser: false,
+        }),
+      );
+
+      expect(guide()).toBe("elsewhere");
+    });
+
+    it("is its first three sentences on a provider's invitation", async () => {
+      await createComponent({
+        email: EMAIL,
+        providerInviteToken: "provider-token",
+        providerUserId: "provider-user-1",
+      });
+
+      expect(guide()).toBe("elsewhere");
+    });
+  });
 
   it("keeps what was typed in the master password form when clicking Back from step A", async () => {
     await createComponent();

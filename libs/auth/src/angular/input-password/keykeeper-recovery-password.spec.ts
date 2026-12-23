@@ -38,7 +38,7 @@ import { PBKDF2KdfConfig } from "@bitwarden/legacy-crypto";
 import { InputPasswordComponent, InputPasswordFlow } from "./input-password.component";
 
 const GUIDE =
-  "Long beats complicated. Write a sentence or phrase only you would think of, at least 15 characters. Spaces are fine. We can't reset it, so make it one you'll remember.";
+  "Your master password is the one password we can't reset. Make it a sentence only you would write: at least 15 characters, used nowhere else, and not a quote or a song lyric. Spaces are fine.";
 const EMAIL = "ana.lopez@example.test";
 const GOOD = "seven owls hum softly at dawn";
 /** The account's own KDF settings, from the release: not a new account's. */

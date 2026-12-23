@@ -304,17 +304,30 @@ describe("InputPasswordComponent, with the master password rules", () => {
   });
 
   describe("the guide", () => {
-    it("is the same text at sign-up, for a first master password, and changing it", () => {
-      for (const flow of [
-        InputPasswordFlow.SetInitialPasswordAccountRegistration,
-        InputPasswordFlow.SetInitialPasswordAuthedUser,
-        InputPasswordFlow.ChangePassword,
-        InputPasswordFlow.ChangePasswordWithOptionalUserKeyRotation,
-      ]) {
+    it("is all of it on a personal sign-up", () => {
+      make(InputPasswordFlow.SetInitialPasswordAccountRegistration, (c) => {
+        c.email = EMAIL;
+        c.keykeeperGuide = "signUp";
+      });
+      expect(i18n.t(component["keykeeperGuideKey"]!)).toBe(
+        "Your master password is the one password we can't reset. Make it a sentence only you would write: at least 15 characters, used nowhere else, and not a quote or a song lyric. Spaces are fine. Next you'll choose what happens if you forget it.",
+      );
+    });
+
+    it("is its first three sentences elsewhere: a first master password, changing it, and a business sign-up", () => {
+      for (const [flow, guide] of [
+        [InputPasswordFlow.SetInitialPasswordAccountRegistration, "elsewhere"],
+        [InputPasswordFlow.SetInitialPasswordAuthedUser, undefined],
+        [InputPasswordFlow.ChangePassword, undefined],
+        [InputPasswordFlow.ChangePasswordWithOptionalUserKeyRotation, undefined],
+      ] as const) {
         TestBed.resetTestingModule();
-        make(flow, signedIn);
+        make(flow, (c) => {
+          signedIn(c);
+          c.keykeeperGuide = guide;
+        });
         expect(i18n.t(component["keykeeperGuideKey"]!)).toBe(
-          "Long beats complicated. Write a sentence or phrase only you would think of, at least 15 characters. Spaces are fine. We can't reset it, so make it one you'll remember.",
+          "Your master password is the one password we can't reset. Make it a sentence only you would write: at least 15 characters, used nowhere else, and not a quote or a song lyric. Spaces are fine.",
         );
       }
     });

@@ -208,6 +208,15 @@ export class InputPasswordComponent implements OnInit, OnChanges {
   // eslint-disable-next-line @angular-eslint/prefer-signals
   @Input() keykeeperAccount?: MasterPasswordAccount;
 
+  // Keykeeper: the guide above the fields (DESIGN.md, "Master password rules
+  // (D47.3)"): "signUp", all of it, on a personal sign-up, where choosing what
+  // happens if it's forgotten comes next; "elsewhere", its first three
+  // sentences; "none". Unset, it's "elsewhere", and "none" in the flow where
+  // someone sets another person's master password.
+  // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
+  // eslint-disable-next-line @angular-eslint/prefer-signals
+  @Input() keykeeperGuide?: "signUp" | "elsewhere" | "none";
+
   // Keykeeper: the account's own KDF settings, in the flow that ends a
   // recovery, where nobody is signed in to read them from.
   // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
@@ -267,14 +276,19 @@ export class InputPasswordComponent implements OnInit, OnChanges {
     return this.i18nService.t("characterMinimum", Math.max(this.minPasswordLength, policyMinimum));
   }
 
-  /**
-   * Keykeeper: the guide's words above the fields (DESIGN.md, "Master password
-   * rules (D47.3)"), or null where someone sets another person's master password.
-   */
+  /** Keykeeper: the guide's words above the fields, or null for none. */
   protected get keykeeperGuideKey(): string | null {
-    return this.flow === InputPasswordFlow.ChangePasswordDelegation
-      ? null
-      : "keykeeperMasterPasswordGuide";
+    const guide =
+      this.keykeeperGuide ??
+      (this.flow === InputPasswordFlow.ChangePasswordDelegation ? "none" : "elsewhere");
+    switch (guide) {
+      case "signUp":
+        return "keykeeperMasterPasswordGuideSignUp";
+      case "elsewhere":
+        return "keykeeperMasterPasswordGuide";
+      default:
+        return null;
+    }
   }
 
   constructor(

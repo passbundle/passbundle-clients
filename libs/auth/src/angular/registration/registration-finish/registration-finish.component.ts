@@ -158,6 +158,14 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     RegistrationFinishViewState.Loading,
   );
 
+  /**
+   * Keykeeper: a personal sign-up, where choosing what happens if the master
+   * password is forgotten comes next: it gets the whole guide above the
+   * fields (DESIGN.md, "Master password rules (D47.3)"), and the rest get its
+   * first three sentences.
+   */
+  protected readonly keykeeperPersonalSignUp = signal(false);
+
   // Body-message i18n key rendered by the `Error` view state. Empty string is only
   // observable when `viewState()` is not `'error'`, in which case the template never
   // reads this — the mutual exclusion is enforced by the discriminated view state rather
@@ -247,6 +255,7 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       await this.registerVerificationEmailClicked(this.email, this.emailVerificationToken);
     }
 
+    this.keykeeperPersonalSignUp.set(await this.isKeykeeperPersonalSignUp());
     this.viewState.set(RegistrationFinishViewState.PasswordForm);
   }
 

@@ -15,14 +15,24 @@
 //   unlock's KeykeeperSigningKeyCheck then finds the stored key the same.
 //
 // Closing the sheet stops the key change: nothing is sent, and the error says
-// so in plain words.
+// so in plain words. Once the sheet was saved and checked, anything that stops
+// the change says what it means for the sheets: the new one wasn't saved and
+// the old one still works, or, when the server didn't answer the change
+// itself, to keep both (new-sheet.ts).
 
 import { inject, Injectable } from "@angular/core";
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { Account } from "@bitwarden/common/auth/abstractions/account.service";
+import {
+  KeykeeperKeyChangeStoppedError,
+  KeykeeperNewSheetNotSavedError,
+  keykeeperNewSheetSentence,
+  keykeeperWithNewSheetSentence,
+} from "@bitwarden/common/auth/keykeeper/new-sheet";
 import { fetchKeykeeperSecondStepConfig } from "@bitwarden/common/auth/keykeeper/second-step-config";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { UserKey } from "@bitwarden/common/types/key";
 import { DialogService } from "@bitwarden/components";
@@ -44,8 +54,7 @@ export type KeykeeperKeyChangeRecoveryData = {
   signature: string;
 };
 
-/** The person closed the new recovery code's sheet, so the key change stopped before anything was sent. */
-export class KeykeeperKeyChangeStoppedError extends Error {}
+export { KeykeeperKeyChangeStoppedError };
 
 /** Whether a profile (`GET /api/accounts/profile`) says the account keeps a code a key change must replace. */
 export function keyChangeAsksForCode(profile: unknown): boolean {
@@ -73,9 +82,36 @@ export class KeykeeperKeyChangeRecovery {
    */
   async forNewKey(user: Account, newUserKey: UserKey): Promise<KeykeeperKeyChangeRecoveryData> {
     const code = await this.newCode(user, newUserKey);
-    // Fetched after the sheet, which can take minutes: the challenge lasts 5.
-    const signing = await this.newSigningKey(user, newUserKey);
-    return { ...code, ...signing };
+    try {
+      // Fetched after the sheet, which can take minutes: the challenge lasts 5.
+      const signing = await this.newSigningKey(user, newUserKey);
+      return { ...code, ...signing };
+    } catch (e) {
+      // Nothing was sent: the new sheet surely wasn't saved.
+      throw this.stoppedAfterSheet(code.recoveryCodeWrap != null, e, false);
+    }
+  }
+
+  /**
+   * What to throw when sending the key change with `data` failed: the error
+   * as it was where no new sheet was shown, and otherwise one that also says
+   * what it means for the sheets.
+   */
+  sendFailed(data: KeykeeperKeyChangeRecoveryData | undefined, e: unknown): unknown {
+    return this.stoppedAfterSheet(data?.recoveryCodeWrap != null, e, true);
+  }
+
+  private stoppedAfterSheet(sheetShown: boolean, e: unknown, sent: boolean): unknown {
+    if (!sheetShown) {
+      return e;
+    }
+    const sentence = keykeeperNewSheetSentence(e, { path: "key-change", sent }, (key) =>
+      this.i18nService.t(key),
+    );
+    return new KeykeeperNewSheetNotSavedError(
+      keykeeperWithNewSheetSentence(plainErrorMessage(e), sentence),
+      e,
+    );
   }
 
   private async newCode(

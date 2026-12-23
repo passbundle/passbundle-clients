@@ -3,6 +3,8 @@ import { of } from "rxjs";
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { Account } from "@bitwarden/common/auth/abstractions/account.service";
+import { KeykeeperNewSheetNotSavedError } from "@bitwarden/common/auth/keykeeper/new-sheet";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { UserId } from "@bitwarden/common/types/guid";
@@ -213,6 +215,78 @@ describe("what a key change carries for getting back in", () => {
     await expect(service.forNewKey(USER, newUserKey())).rejects.toThrow(
       "The server didn't answer as expected, so your encryption key wasn't changed. Try again.",
     );
+  });
+
+  it("says the new sheet wasn't saved and the old one still works when the challenge fails after the sheet", async () => {
+    sheetSaves();
+    challengeAnswer = {};
+
+    const stopped = service.forNewKey(USER, newUserKey());
+
+    await expect(stopped).rejects.toBeInstanceOf(KeykeeperNewSheetNotSavedError);
+    await expect(stopped).rejects.toThrow(
+      "The server didn't answer as expected, so your encryption key wasn't changed. Try again. " +
+        "The recovery code you just wrote down wasn't saved. Your old sheet still works: keep it.",
+    );
+  });
+
+  it("says nothing of sheets when the challenge fails and no sheet was shown", async () => {
+    profile = { keykeeperRecoveryCode: false, keykeeperStrict: false };
+    challengeAnswer = {};
+
+    const stopped = service.forNewKey(USER, newUserKey());
+
+    await expect(stopped).rejects.not.toBeInstanceOf(KeykeeperNewSheetNotSavedError);
+    await expect(stopped).rejects.toThrow(
+      "The server didn't answer as expected, so your encryption key wasn't changed. Try again.",
+    );
+  });
+
+  describe("a key change refused or unanswered after the sheet", () => {
+    const withCode = {
+      recoveryCodeProofHash: "new-proof-hash",
+      recoveryCodeWrap: "2.new|code|wrap",
+      signingKey: "key",
+      challenge: CHALLENGE,
+      signature: "sig",
+    };
+
+    it("says the new sheet wasn't saved and the old one still works after a refusal", () => {
+      const message = "The signature over the new key isn't right.";
+      const refused = new ErrorResponse(
+        { message, errorModel: { message, object: "error" }, object: "error" },
+        400,
+      );
+
+      const thrown = service.sendFailed(withCode, refused);
+
+      expect(thrown).toBeInstanceOf(KeykeeperNewSheetNotSavedError);
+      expect((thrown as Error).message).toBe(
+        "The signature over the new key isn't right. The recovery code you just wrote down wasn't saved. Your old sheet still works: keep it.",
+      );
+      expect((thrown as KeykeeperNewSheetNotSavedError).reason).toBe(refused);
+    });
+
+    it("says to keep both sheets when the server didn't answer", () => {
+      const thrown = service.sendFailed(withCode, new TypeError("Failed to fetch"));
+
+      expect((thrown as Error).message).toBe(
+        "Couldn't reach the server. Check your internet connection, then try again. " +
+          "The server didn't answer, so we can't tell whether the recovery code you just wrote down was saved. Keep it and your old sheet.",
+      );
+    });
+
+    it("leaves the error as it was when no sheet was shown", () => {
+      const offline = new TypeError("Failed to fetch");
+      const noCode = {
+        signingKey: withCode.signingKey,
+        challenge: withCode.challenge,
+        signature: withCode.signature,
+      };
+
+      expect(service.sendFailed(noCode, offline)).toBe(offline);
+      expect(service.sendFailed(undefined, offline)).toBe(offline);
+    });
   });
 
   it("stops when the profile can't be read, rather than letting the old code go unreplaced", async () => {

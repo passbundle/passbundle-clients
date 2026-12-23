@@ -496,7 +496,7 @@ describe("KeykeeperRecoveryFinishComponent", () => {
     expect(recheck.newAccountUnchecked).toHaveBeenCalledWith(EMAIL);
   });
 
-  it("says a refusal at finishing in the server's words, and stays to try again", async () => {
+  it("says a refusal at finishing in the server's words, that the new sheet wasn't saved, and stays to try again", async () => {
     await render();
     await upToFinishing();
     finishService.finish.mockRejectedValue(
@@ -506,11 +506,52 @@ describe("KeykeeperRecoveryFinishComponent", () => {
     await finish();
 
     expect(text("keykeeper-recovery-finish-error")).toBe(
-      "Your 15 minutes to finish ran out. Type your recovery code again to go on.",
+      "Your 15 minutes to finish ran out. Type your recovery code again to go on. " +
+        "The recovery code you just wrote down wasn't saved. Your old one still works: keep it.",
     );
     expect(shown("keykeeper-recovery-finish-code")).toBe(true);
     expect(finishService.clear).not.toHaveBeenCalled();
     expect(Object.keys((await kept()) ?? {})).toHaveLength(1);
+  });
+
+  // Review RW-R1: the new sheet was shown ("A new sheet replaces this one.")
+  // and two of its words typed back; the finish was then refused, so the
+  // server still keeps the OLD code, and Start again needs the old sheet.
+  it("says the new sheet wasn't saved and the old one still works when finishing ends", async () => {
+    await render();
+    await upToFinishing();
+    stage = status("canceled", CANCELED);
+    finishService.finish.mockRejectedValue(refusal(CANCELED));
+
+    await finish();
+
+    expect(text("keykeeper-recovery-finish-ended")).toBe(
+      `${CANCELED} The recovery code you just wrote down wasn't saved. Your old one still works: keep it.`,
+    );
+    expect(byId("keykeeper-recovery-finish-start-again")).not.toBeNull();
+  });
+
+  it("says to keep both sheets when finishing got no answer", async () => {
+    await render();
+    await upToFinishing();
+    finishService.finish.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await finish();
+
+    expect(text("keykeeper-recovery-finish-error")).toContain(
+      "The server didn't answer, so we can't tell whether the recovery code you just wrote down was saved. Keep it and your old one.",
+    );
+    expect(text("keykeeper-recovery-finish-error")).not.toContain("wasn't saved.");
+  });
+
+  it("says nothing of sheets when the words are refused before a sheet was shown", async () => {
+    await render();
+    stage = status("canceled", CANCELED);
+    finishService.comeBack.mockRejectedValue(refusal(CANCELED));
+
+    await typeWords(BEN.code);
+
+    expect(text("keykeeper-recovery-finish-ended")).toBe(CANCELED);
   });
 
   it("forgets a request canceled while finishing, with Start again", async () => {
@@ -521,7 +562,7 @@ describe("KeykeeperRecoveryFinishComponent", () => {
 
     await finish();
 
-    expect(text("keykeeper-recovery-finish-ended")).toBe(CANCELED);
+    expect(text("keykeeper-recovery-finish-ended")).toContain(CANCELED);
     expect(await kept()).toEqual({});
     expect(codeStep()).toBeUndefined();
     expect(passwordForm()).toBeUndefined();

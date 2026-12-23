@@ -369,6 +369,60 @@ describe("KeykeeperGettingBackInComponent", () => {
       expect(apiService.send.mock.calls.filter(([method]) => method === "POST").length).toBe(posts);
     });
 
+    // Review RW-R1: "Make a new recovery code" shows the new sheet ("A new
+    // sheet replaces this one.") and checks two words before the POST. When
+    // the POST is refused, the server keeps the old code, and the page says so.
+    describe("a new code the server refused or didn't answer", () => {
+      async function makeNewCodeFailing(failure: unknown) {
+        await mount({
+          initialSettings: makeSettings({ code: { createdAt: "2026-12-01T18:00:00.000000Z" } }),
+        });
+        const made = await makeRecoveryCode(CURRENT_USER_KEY.toEncoded());
+        jest
+          .spyOn(KeykeeperMakeRecoveryCodeDialogComponent, "open")
+          .mockImplementation(async (_ds, data) => ({
+            code: { userKey: data.userKey, proofHash: made.proofHash, wrap: made.wrap },
+            rotateKey: false,
+          }));
+        apiService.send.mockImplementation(async (method: string, path: string) => {
+          if (method === "POST" && path === "/keykeeper/recovery/code") {
+            throw failure;
+          }
+          throw new Error(`Unexpected ${method} ${path}`);
+        });
+
+        byTestId<HTMLButtonElement>("getting-back-in-make-new-code")!.click();
+        await settle();
+        return byTestId("getting-back-in-error")?.textContent?.trim();
+      }
+
+      it("says the sheet just shown wasn't saved and the old one still works", async () => {
+        const shown = await makeNewCodeFailing(
+          serverError("Your session ended. Sign in again, then try again.", 400),
+        );
+
+        expect(shown).toBe(
+          "Your session ended. Sign in again, then try again. " +
+            "The recovery code you just wrote down wasn't saved. Your old one still works: keep it.",
+        );
+        expect(toastService.showToast).toHaveBeenCalledWith(
+          expect.objectContaining({ variant: "error", message: shown }),
+        );
+        expect(byTestId("getting-back-in-code-made-on")?.textContent?.trim()).toBe(
+          "Your recovery code was made on December 1, 2026.",
+        );
+      });
+
+      it("says to keep both sheets when the server didn't answer", async () => {
+        const shown = await makeNewCodeFailing(new TypeError("Failed to fetch"));
+
+        expect(shown).toBe(
+          "Couldn't reach the server. Check your internet connection, then try again. " +
+            "The server didn't answer, so we can't tell whether the recovery code you just wrote down was saved. Keep it and your old one.",
+        );
+      });
+    });
+
     it("turns off the recovery code with DELETE /keykeeper/recovery/code, updating the page and opening key rotation only when ticked", async () => {
       await mount();
 

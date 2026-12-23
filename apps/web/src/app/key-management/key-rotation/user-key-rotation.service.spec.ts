@@ -6,11 +6,13 @@ import { OrganizationUserResetPasswordWithIdRequest } from "@bitwarden/admin-con
 import { LogoutService } from "@bitwarden/auth/common";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { Account } from "@bitwarden/common/auth/abstractions/account.service";
+import { KeykeeperNewSheetNotSavedError } from "@bitwarden/common/auth/keykeeper/new-sheet";
 import { WebauthnRotateCredentialRequest } from "@bitwarden/common/auth/models/request/webauthn-rotate-credential.request";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { DeviceTrustServiceAbstraction } from "@bitwarden/common/key-management/device-trust/abstractions/device-trust.service.abstraction";
 import { MasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { MasterPasswordSalt } from "@bitwarden/common/key-management/master-password/types/master-password.types";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
@@ -727,6 +729,45 @@ describe("KeyRotationService", () => {
 
         expect(mockApiService.postUserKeyUpdate).not.toHaveBeenCalled();
         expect(mockLogoutService.logout).not.toHaveBeenCalled();
+      });
+
+      it("says the new sheet wasn't saved and the old one still works when the server refuses the key change", async () => {
+        jest
+          .spyOn(KeykeeperKeyChangeCodeDialogComponent, "open")
+          .mockImplementation(async (_dialogs, data) => {
+            const made = await makeRecoveryCode(data.userKey.toEncoded());
+            return { userKey: data.userKey, proofHash: made.proofHash, wrap: made.wrap };
+          });
+        const message = "The signature over the new key isn't right.";
+        const refused = new ErrorResponse(
+          { message, errorModel: { message, object: "error" }, object: "error" },
+          400,
+        );
+        mockApiService.postUserKeyUpdate.mockRejectedValueOnce(refused);
+
+        const changing = keykeeperService.rotateUserKeyMasterPasswordAndEncryptedData(
+          "mockMasterPassword",
+          "mockMasterPassword",
+          mockUser,
+        );
+
+        await expect(changing).rejects.toBeInstanceOf(KeykeeperNewSheetNotSavedError);
+        await expect(changing).rejects.toThrow(`${message} keykeeperNewSheetNotSaved`);
+        expect(mockLogoutService.logout).not.toHaveBeenCalled();
+      });
+
+      it("leaves a refused key change's error as it was when no sheet was shown", async () => {
+        profile = { keykeeperRecoveryCode: false, keykeeperStrict: false };
+        const refused = new Error("refused");
+        mockApiService.postUserKeyUpdate.mockRejectedValueOnce(refused);
+
+        await expect(
+          keykeeperService.rotateUserKeyMasterPasswordAndEncryptedData(
+            "mockMasterPassword",
+            "mockMasterPassword",
+            mockUser,
+          ),
+        ).rejects.toBe(refused);
       });
 
       it.each([

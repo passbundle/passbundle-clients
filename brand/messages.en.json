@@ -4223,6 +4223,21 @@
   "keykeeperKeyChangeNoChallenge": {
     "message": "The server didn't answer as expected, so your encryption key wasn't changed. Try again."
   },
+  "keykeeperNewCodeNotSaved": {
+    "message": "The recovery code you just wrote down wasn't saved. Your old one still works: keep it."
+  },
+  "keykeeperNewCodeMaybeSaved": {
+    "message": "The server didn't answer, so we can't tell whether the recovery code you just wrote down was saved. Keep it and your old one."
+  },
+  "keykeeperNewSheetNotSaved": {
+    "message": "The recovery code you just wrote down wasn't saved. Your old sheet still works: keep it."
+  },
+  "keykeeperNewSheetMaybeSaved": {
+    "message": "The server didn't answer, so we can't tell whether the recovery code you just wrote down was saved. Keep it and your old sheet."
+  },
+  "keykeeperKeyChangeMasterPasswordNotChanged": {
+    "message": "Your master password wasn't changed either."
+  },
   "keykeeperTwoStepCheckupLine": {
     "message": "Check your second step still works"
   },

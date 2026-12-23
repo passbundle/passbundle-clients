@@ -25,6 +25,10 @@ import { OrganizationService } from "@bitwarden/common/admin-console/abstraction
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { UserVerificationService } from "@bitwarden/common/auth/abstractions/user-verification/user-verification.service.abstraction";
 import {
+  keykeeperNewSheetSentence,
+  keykeeperWithNewSheetSentence,
+} from "@bitwarden/common/auth/keykeeper/new-sheet";
+import {
   keykeeperAfterCancelWords,
   KeykeeperEndedRecoveryRequest,
   keykeeperEndedRecoveryWords,
@@ -33,7 +37,9 @@ import {
   keykeeperWaitingRecoveryWords,
 } from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { ServerSideVerification } from "@bitwarden/common/auth/types/verification";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import {
   ButtonModule,
   CalloutModule,
@@ -728,14 +734,25 @@ export class KeykeeperGettingBackInComponent implements OnInit {
       return;
     }
     const code = dialogResult.code;
-    await this.runChange(async () => {
-      const updated = await this.gettingBackInService.saveRecoveryCode(
-        masterPasswordHash,
-        code.proofHash,
-        code.wrap,
-      );
-      this.applySettings(updated);
-    });
+    // The sheet was shown and checked before this is sent: a failure also
+    // says the new one wasn't saved and the old one still works, or, when no
+    // answer came, to keep both (new-sheet.ts).
+    await this.runChange(
+      async () => {
+        const updated = await this.gettingBackInService.saveRecoveryCode(
+          masterPasswordHash,
+          code.proofHash,
+          code.wrap,
+        );
+        this.applySettings(updated);
+      },
+      (e, message) =>
+        keykeeperWithNewSheetSentence(
+          // No answer has no server sentence: ours, not the browser's.
+          e instanceof ErrorResponse ? message : plainErrorMessage(e),
+          keykeeperNewSheetSentence(e, { path: "code", sent: true }, this.translate),
+        ),
+    );
   }
 
   protected async turnOffRecoveryCode(): Promise<void> {
@@ -1121,13 +1138,16 @@ export class KeykeeperGettingBackInComponent implements OnInit {
     return null;
   }
 
-  private async runChange(action: () => Promise<void>): Promise<void> {
+  private async runChange(
+    action: () => Promise<void>,
+    describe: (e: unknown, message: string) => string = (_e, message) => message,
+  ): Promise<void> {
     this.busy.set(true);
     this.syncControls(this.settings(), true);
     try {
       await action();
     } catch (e) {
-      this.showErrorMessage(keykeeperSettingsErrorMessage(e));
+      this.showErrorMessage(describe(e, keykeeperSettingsErrorMessage(e)));
     } finally {
       this.busy.set(false);
       this.syncControls(this.settings(), false);

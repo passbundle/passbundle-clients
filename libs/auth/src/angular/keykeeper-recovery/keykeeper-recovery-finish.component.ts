@@ -21,6 +21,10 @@ import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 
 import { LoginSuccessHandlerService } from "@bitwarden/auth/common";
+import {
+  keykeeperNewSheetSentence,
+  keykeeperWithNewSheetSentence,
+} from "@bitwarden/common/auth/keykeeper/new-sheet";
 import { KeykeeperRecoverySaved } from "@bitwarden/common/auth/keykeeper/recovery-release";
 import {
   keykeeperRecoveryEnded,
@@ -382,9 +386,20 @@ export class KeykeeperRecoveryFinishComponent implements OnInit {
   /**
    * A refusal in the server's words. When the request has ended (canceled,
    * expired, or gone, as its status says), it's forgotten, with Start again.
+   * Once the new code's sheet was shown ("A new sheet replaces this one"),
+   * it also says the new one wasn't saved and the old one still works, which
+   * Start again needs, or, when no answer came, to keep both.
    */
   private async refused(e: unknown): Promise<void> {
-    const text = keykeeperRecoveryErrorText(e);
+    let text = keykeeperRecoveryErrorText(e);
+    if (this.codeShown()) {
+      text = keykeeperWithNewSheetSentence(
+        text,
+        keykeeperNewSheetSentence(e, { path: "code", sent: true }, (key) =>
+          this.i18nService.t(key),
+        ),
+      );
+    }
     if (e instanceof ErrorResponse && e.statusCode !== 429 && (await this.requestEnded())) {
       await this.end(text);
       return;

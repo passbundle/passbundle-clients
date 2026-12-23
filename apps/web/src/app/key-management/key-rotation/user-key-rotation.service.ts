@@ -230,7 +230,15 @@ export class UserKeyRotationService {
     }
 
     this.logService.info("[Userkey rotation] Posting user key rotation request to server");
-    await this.apiService.postUserKeyUpdate(request);
+    try {
+      await this.apiService.postUserKeyUpdate(request);
+    } catch (e) {
+      // Keykeeper: after a new recovery code's sheet, the error also says what
+      // it means for the sheets (KeykeeperKeyChangeRecovery.sendFailed).
+      throw this.keykeeperKeyChangeRecovery != null
+        ? this.keykeeperKeyChangeRecovery.sendFailed(request.keykeeperRecovery, e)
+        : e;
+    }
     this.logService.info("[Userkey rotation] Userkey rotation request posted to server");
 
     this.toastService.showToast({

@@ -14,6 +14,12 @@ import {
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { RegistrationCheckEmailIcon } from "@bitwarden/assets/svg";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
+import {
+  bindFamilySignUp,
+  FAMILY_SIGN_UP_PARAM,
+  familySignUp,
+  forgetFamilySignUp,
+} from "@bitwarden/common/auth/keykeeper/family-sign-up";
 import { RegisterSendVerificationEmailRequest } from "@bitwarden/common/auth/models/request/registration/register-send-verification-email.request";
 import { RegisterStartOpenOrgInviteRequest } from "@bitwarden/common/auth/models/request/registration/register-start-open-org-invite.request";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
@@ -119,6 +125,14 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
 
   private keykeeperServerSettings = inject(DefaultServerSettingsService);
 
+  /**
+   * Keykeeper: whether a family's join page opened this form (its Create
+   * account), so the family's invite link it kept goes with this sign-up
+   * (DESIGN.md, "A family's invite link", "Signing up with the link"). Any
+   * other sign-up never sends it.
+   */
+  private keykeeperFromJoinPage = false;
+
   private destroy$ = new Subject<void>();
 
   constructor(
@@ -144,10 +158,13 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
 
     // Keykeeper: a server that isn't taking new accounts gets the plain
     // sentence, not a form that fails at the end.
+    // A family's invite link kept for a sign-up its join page opened opens
+    // the form there, for that family only (DESIGN.md, "A family's invite
+    // link", "Signing up with the link").
     this.keykeeperServerSettings.isUserRegistrationDisabled$
       .pipe(takeUntil(this.destroy$))
       .subscribe((disabled) => {
-        this.keykeeperClosed = disabled === true;
+        this.keykeeperClosed = disabled === true && this.keykeeperFamilyLink() == null;
       });
     this.email.valueChanges.pipe(takeUntil(this.destroy$)).subscribe(() => {
       this.keykeeperRefusal = null;
@@ -181,8 +198,14 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** Keykeeper: the family's invite link this sign-up sends, if its join page opened it. */
+  private keykeeperFamilyLink() {
+    return this.keykeeperFromJoinPage ? familySignUp() : null;
+  }
+
   private listenForQueryParamChanges() {
     this.route.queryParams.pipe(takeUntil(this.destroy$)).subscribe((qParams) => {
+      this.keykeeperFromJoinPage = qParams[FAMILY_SIGN_UP_PARAM] === "1";
       if (qParams.email != null && qParams.email.indexOf("@") > -1) {
         this.email?.setValue(qParams.email);
         this.emailReadonly = qParams.emailReadonly === "true";
@@ -226,6 +249,12 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
       this.receiveMarketingEmails.value,
       openOrgInviteRequest,
     );
+    // Keykeeper: and a family's invite link, for a sign-up its join page
+    // opened.
+    const familyLink = this.keykeeperFamilyLink();
+    if (familyLink != null) {
+      request.keykeeperFamilyLink = familyLink;
+    }
 
     // Keykeeper: a server that turns the address down and says why gets the
     // plain sentence in the form, not an error toast. Any other error goes on
@@ -235,12 +264,20 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
     try {
       result = await this.accountApiService.registerSendVerificationEmail(request);
     } catch (error: unknown) {
+      // Keykeeper: a refused sign-up with the family's link is done with it.
+      if (familyLink != null) {
+        forgetFamilySignUp();
+      }
       const refusal = keykeeperRefusalOf(error);
       if (refusal == null) {
         throw error;
       }
       this.keykeeperRefusal = refusal;
       return;
+    }
+    // Keykeeper: the link goes with this address's last step, and no other.
+    if (familyLink != null) {
+      bindFamilySignUp(this.email.value);
     }
 
     if (typeof result === "string") {

@@ -3,6 +3,7 @@ import {
   MasterPasswordUnlockData,
 } from "../../../../key-management/master-password/types/master-password.types";
 import { KeysRequest } from "../../../../models/request/keys.request";
+import { KeykeeperFamilySignUp } from "../../../keykeeper/family-sign-up";
 
 import { OpenOrgInviteRequest } from "./open-org-invite.request";
 
@@ -12,6 +13,9 @@ export class RegisterFinishRequest {
   // and the private form as a type 2 string under the user key.
   keykeeperKemPublicKey?: string;
   keykeeperKemPrivateKey?: string;
+  // Keykeeper: a family's invite link, the same as the first step's
+  // (RegisterSendVerificationEmailRequest).
+  keykeeperFamilyLink?: KeykeeperFamilySignUp;
 
   constructor(
     public email: string,

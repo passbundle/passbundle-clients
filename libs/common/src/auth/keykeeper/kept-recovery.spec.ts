@@ -16,6 +16,7 @@ import {
   KeykeeperKeptRecoveries,
   keykeeperLiveKeptRecoveries,
   keykeeperRecoveryKey,
+  KeykeeperReleaseToKeep,
   keykeeperStampRelease,
 } from "./kept-recovery";
 
@@ -24,7 +25,7 @@ const NOW = Date.parse("2026-12-22T12:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
 const ANA = "00000000-0000-0000-0000-000000000001" as UserId;
 
-const release = {
+const release: KeykeeperReleaseToKeep = {
   wrap: "2.AAAAAAAAAAAAAAAAAAAAAA==|" + "A".repeat(108) + "|" + "A".repeat(43) + "=",
   userId: ANA,
   privateKey: "2.iv==|data==|mac==",
@@ -154,7 +155,7 @@ describe("KeykeeperKeptRecoveries", () => {
 
   it("rewrites storage even when a read already leaves the old release out", async () => {
     await store({});
-    const state = states.get(KEYKEEPER_RECOVERY_REQUESTS);
+    const state = states.getFake(KEYKEEPER_RECOVERY_REQUESTS);
 
     await kept.sweep(NOW);
 
@@ -162,7 +163,7 @@ describe("KeykeeperKeptRecoveries", () => {
   });
 
   it("writes nothing when nothing is stored", async () => {
-    const state = states.get(KEYKEEPER_RECOVERY_REQUESTS);
+    const state = states.getFake(KEYKEEPER_RECOVERY_REQUESTS);
 
     await kept.sweep(NOW);
 

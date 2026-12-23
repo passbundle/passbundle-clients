@@ -54,7 +54,7 @@ const NO_POLICY = { Object: "masterPasswordPolicy" };
 
 /** An organization's policy: at least 20 characters and a number. */
 const POLICY = {
-  MinComplexity: null,
+  MinComplexity: null as number | null,
   MinLength: 20,
   RequireLower: false,
   RequireUpper: false,

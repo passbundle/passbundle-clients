@@ -1,9 +1,10 @@
 // Keykeeper: while the browser extension is locked or its popup is closed, the
 // background asks `GET /api/keykeeper/recovery/waiting` every 60 seconds with
-// the account's tokens and raises at most one OS notification per waiting
-// request (DESIGN.md, "Notices and Cancel", "On every signed-in device").
-// Clicking the notification opens the popup, or the web vault when the browser
-// doesn't open the popup.
+// each signed-in account's own tokens and raises at most one OS notification
+// per waiting request (DESIGN.md, "Notices and Cancel", "On every signed-in
+// device"). An account the popup isn't showing is asked whatever the popup
+// shows, since its prompt can't appear there. Clicking the notification opens
+// the popup, or the web vault when the browser doesn't open the popup.
 
 import { firstValueFrom, Subscription } from "rxjs";
 
@@ -28,6 +29,7 @@ import {
   SystemNotificationEvent,
   SystemNotificationsService,
 } from "@bitwarden/common/platform/system-notifications/system-notifications.service";
+import { UserId } from "@bitwarden/common/types/guid";
 import { StateProvider } from "@bitwarden/state";
 
 import { BrowserApi } from "../platform/browser/browser-api";
@@ -48,7 +50,7 @@ export class KeykeeperRecoveryNoticesBackground {
 
   constructor(
     private readonly apiService: Pick<ApiService, "send">,
-    private readonly accountService: Pick<AccountService, "activeAccount$">,
+    private readonly accountService: Pick<AccountService, "activeAccount$" | "accounts$">,
     private readonly authService: Pick<AuthService, "getAuthStatus">,
     private readonly tokenService: Pick<TokenService, "getAccessToken" | "getRefreshToken">,
     private readonly platformUtilsService: Pick<PlatformUtilsService, "isPopupOpen">,
@@ -113,9 +115,10 @@ export class KeykeeperRecoveryNoticesBackground {
   }
 
   /**
-   * Asks once when signed in with tokens and either locked or with the popup
-   * closed; raises at most one OS notification per request. Returns the request
-   * ids notified in this call.
+   * Asks once for each account signed in with tokens: the active one when
+   * it's locked or the popup is closed, any other whatever the popup shows.
+   * Raises at most one OS notification per request, kept per account.
+   * Returns the request ids notified in this call.
    */
   async check(): Promise<string[]> {
     if (this.busy) {
@@ -123,68 +126,21 @@ export class KeykeeperRecoveryNoticesBackground {
     }
     this.busy = true;
     try {
-      const account = await firstValueFrom(this.accountService.activeAccount$);
-      if (account == null) {
-        return [];
-      }
-      const userId = account.id;
-      const status = await this.authService.getAuthStatus(userId);
-      if (status === AuthenticationStatus.LoggedOut) {
-        return [];
-      }
-
-      const [accessToken, refreshToken] = await Promise.all([
-        this.tokenService.getAccessToken(userId),
-        this.tokenService.getRefreshToken(userId),
+      const [accounts, active] = await Promise.all([
+        firstValueFrom(this.accountService.accounts$),
+        firstValueFrom(this.accountService.activeAccount$),
       ]);
-      if (!accessToken && !refreshToken) {
-        return [];
+      const userIds = new Set<UserId>(Object.keys(accounts ?? {}) as UserId[]);
+      if (active != null) {
+        userIds.add(active.id);
       }
-
-      if (
-        status === AuthenticationStatus.Unlocked &&
-        (await this.platformUtilsService.isPopupOpen())
-      ) {
-        return [];
-      }
-
-      const waiting = await keykeeperListWaitingRecoveries(this.apiService);
-      const state = this.stateProvider.getUser(userId, KEYKEEPER_RECOVERY_NOTICES_STATE);
-      const current: KeykeeperRecoveryNoticesDeviceState = (await firstValueFrom(state.state$)) ?? {
-        dismissedRequests: [],
-        notifiedRequests: [],
-        seenEnded: [],
-        ownRequests: [],
-        emailStoppedShown: false,
-      };
-
       const notifiedNow: string[] = [];
-      for (const request of waiting.data) {
-        if (
-          request.thisDevice ||
-          current.notifiedRequests.includes(request.id) ||
-          current.dismissedRequests.includes(request.id) ||
-          notifiedNow.includes(request.id)
-        ) {
-          continue;
+      for (const userId of userIds) {
+        try {
+          notifiedNow.push(...(await this.checkAccount(userId, userId === active?.id)));
+        } catch (e) {
+          this.logService.debug("Keykeeper: background recovery check failed", e);
         }
-        await this.systemNotificationsService.create({
-          id: `${KEYKEEPER_RECOVERY_NOTIFICATION_TAG}_${request.id}`,
-          title: this.notificationTitle(),
-          body: this.notificationBody(),
-          buttons: [],
-        });
-        notifiedNow.push(request.id);
-      }
-
-      if (notifiedNow.length > 0) {
-        await state.update((prev) => {
-          const base = prev ?? current;
-          return {
-            ...base,
-            notifiedRequests: [...new Set([...base.notifiedRequests, ...notifiedNow])],
-          };
-        });
       }
       return notifiedNow;
     } catch (e) {
@@ -193,6 +149,69 @@ export class KeykeeperRecoveryNoticesBackground {
     } finally {
       this.busy = false;
     }
+  }
+
+  private async checkAccount(userId: UserId, isActive: boolean): Promise<string[]> {
+    const status = await this.authService.getAuthStatus(userId);
+    if (status === AuthenticationStatus.LoggedOut) {
+      return [];
+    }
+
+    const [accessToken, refreshToken] = await Promise.all([
+      this.tokenService.getAccessToken(userId),
+      this.tokenService.getRefreshToken(userId),
+    ]);
+    if (!accessToken && !refreshToken) {
+      return [];
+    }
+
+    if (
+      isActive &&
+      status === AuthenticationStatus.Unlocked &&
+      (await this.platformUtilsService.isPopupOpen())
+    ) {
+      return [];
+    }
+
+    const waiting = await keykeeperListWaitingRecoveries(this.apiService, userId);
+    const state = this.stateProvider.getUser(userId, KEYKEEPER_RECOVERY_NOTICES_STATE);
+    const current: KeykeeperRecoveryNoticesDeviceState = (await firstValueFrom(state.state$)) ?? {
+      dismissedRequests: [],
+      notifiedRequests: [],
+      seenEnded: [],
+      ownRequests: [],
+      emailStoppedShown: false,
+    };
+
+    const notifiedNow: string[] = [];
+    for (const request of waiting.data) {
+      if (
+        request.thisDevice ||
+        current.notifiedRequests.includes(request.id) ||
+        current.dismissedRequests.includes(request.id) ||
+        notifiedNow.includes(request.id)
+      ) {
+        continue;
+      }
+      await this.systemNotificationsService.create({
+        id: `${KEYKEEPER_RECOVERY_NOTIFICATION_TAG}_${request.id}`,
+        title: this.notificationTitle(),
+        body: this.notificationBody(),
+        buttons: [],
+      });
+      notifiedNow.push(request.id);
+    }
+
+    if (notifiedNow.length > 0) {
+      await state.update((prev) => {
+        const base = prev ?? current;
+        return {
+          ...base,
+          notifiedRequests: [...new Set([...base.notifiedRequests, ...notifiedNow])],
+        };
+      });
+    }
+    return notifiedNow;
   }
 
   async handleNotificationClicked(event: SystemNotificationEvent): Promise<void> {

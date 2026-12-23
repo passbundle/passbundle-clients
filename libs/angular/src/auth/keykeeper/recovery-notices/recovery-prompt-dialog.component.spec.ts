@@ -345,7 +345,7 @@ describe("KeykeeperRecoveryPromptDialogComponent", () => {
       rotateKey: false,
     });
 
-    // 4. Delete: closes immediately with nothing more
+    // 4. Delete: says to fix the email, with nothing to press but Close
     TestBed.resetTestingModule();
     const del = await render({
       request: makeRequest({ id: "req-del", kind: "delete", device: null }),
@@ -359,6 +359,14 @@ describe("KeykeeperRecoveryPromptDialogComponent", () => {
       afterRelease: false,
     });
     del.byTestId<HTMLButtonElement>("keykeeper-recovery-prompt-cancel")!.click();
+    await del.settle();
+    expect(del.byTestId("keykeeper-recovery-after-cancel-fix")?.textContent?.trim()).toBe(
+      "Someone may have your email. Change its password and turn on its own two-step login.",
+    );
+    expect(del.byTestId("keykeeper-recovery-after-cancel-action")).toBeNull();
+    expect(del.byTestId("keykeeper-recovery-after-cancel-change-key")).toBeNull();
+    closeMock.mockClear();
+    del.byTestId<HTMLButtonElement>("keykeeper-recovery-after-cancel-close")!.click();
     await del.settle();
     expect(closeMock).toHaveBeenCalledWith({
       outcome: "canceled",

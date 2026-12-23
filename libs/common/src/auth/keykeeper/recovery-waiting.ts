@@ -353,11 +353,19 @@ export function keykeeperParseWaitingRecoveryList(raw: unknown): KeykeeperWaitin
   };
 }
 
-/** Asks `GET /api/keykeeper/recovery/waiting` with the current session. */
+/**
+ * Asks `GET /api/keykeeper/recovery/waiting` with the current session, or
+ * with `userId`'s session where one is given (the extension's background
+ * asks for every signed-in account).
+ */
 export async function keykeeperListWaitingRecoveries(
   api: Pick<ApiService, "send">,
+  userId?: UserId,
 ): Promise<KeykeeperWaitingRecoveryList> {
-  const response = await api.send("GET", "/keykeeper/recovery/waiting", null, true, true);
+  const response =
+    userId != null
+      ? await api.send("GET", "/keykeeper/recovery/waiting", null, userId, true)
+      : await api.send("GET", "/keykeeper/recovery/waiting", null, true, true);
   return keykeeperParseWaitingRecoveryList(response);
 }
 
@@ -484,7 +492,7 @@ export function keykeeperWaitingRecoveryWords(
 /**
  * Formats what the prompt offers right after canceling a request, by its kind
  * and whether it was canceled after release. Null when nothing more is shown
- * (such as a canceled `delete` or `strict-off` before release).
+ * (such as a canceled `strict-off` before release).
  */
 export function keykeeperAfterCancelWords(
   canceled: { kind: string; device: string | null; afterRelease: boolean },
@@ -510,6 +518,11 @@ export function keykeeperAfterCancelWords(
       fixSentence = t("keykeeperRecoveryAfterCancelPinReset", deviceName);
       fixAction = "sign-out-device";
       fixButtonLabel = t("keykeeperRecoveryAfterCancelSignOutDevice", deviceName);
+      break;
+    case "delete":
+      // Only the mailbox could start it: what to fix is the email's own
+      // account, which nothing here can do.
+      fixSentence = t("keykeeperRecoveryAfterCancelDelete");
       break;
     default:
       break;

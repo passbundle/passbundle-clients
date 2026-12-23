@@ -17,6 +17,7 @@ import {
 import {
   FakeAccountService,
   FakeStateProvider,
+  mockAccountInfoWith,
   mockAccountServiceWith,
 } from "@bitwarden/common/spec";
 import { UserId } from "@bitwarden/common/types/guid";
@@ -137,7 +138,7 @@ describe("KeykeeperRecoveryNoticesBackground", () => {
       "GET",
       "/keykeeper/recovery/waiting",
       null,
-      true,
+      USER_ID,
       true,
     );
     expect(systemNotificationsService.create).toHaveBeenCalledTimes(1);
@@ -211,6 +212,60 @@ describe("KeykeeperRecoveryNoticesBackground", () => {
     platformUtilsService.isPopupOpen.mockResolvedValue(true);
     expect(await background.check()).toEqual([]);
     expect(apiService.send).not.toHaveBeenCalled();
+  });
+
+  // Review RW-R10: a second signed-in account got no OS notification while
+  // locked, since only the active one was asked.
+  it("asks for every signed-in account with tokens, each with its own session, and keeps what it notified per account", async () => {
+    const OTHER = "user-2" as UserId;
+    const GONE = "user-3" as UserId;
+    accountService.accountsSubject.next({
+      [USER_ID]: mockAccountInfoWith({ email: "ana@example.test" }),
+      [OTHER]: mockAccountInfoWith({ email: "bo@example.test" }),
+      [GONE]: mockAccountInfoWith({ email: "cy@example.test" }),
+    });
+    // The active account is unlocked with the popup open: the popup shows its
+    // prompt. The second is locked; the third has no tokens.
+    authService.getAuthStatus.mockImplementation(async (userId) =>
+      userId === USER_ID ? AuthenticationStatus.Unlocked : AuthenticationStatus.Locked,
+    );
+    platformUtilsService.isPopupOpen.mockResolvedValue(true);
+    tokenService.getAccessToken.mockImplementation(async (userId) =>
+      userId === GONE ? null : "access-token",
+    );
+    tokenService.getRefreshToken.mockImplementation(async (userId) =>
+      userId === GONE ? null : "refresh-token",
+    );
+    apiService.send.mockImplementation(async (_method, _path, _body, who) => ({
+      data: [
+        {
+          id: `req-for-${String(who)}`,
+          kind: "code",
+          stage: "waiting",
+          device: "An app on Android",
+          thisDevice: false,
+          endsAt: "2026-12-25T10:42:00.000000Z",
+          mayCancel: true,
+        },
+      ],
+      recent: [],
+    }));
+
+    expect(await background.check()).toEqual([`req-for-${OTHER}`]);
+    expect(apiService.send).toHaveBeenCalledTimes(1);
+    expect(apiService.send).toHaveBeenCalledWith(
+      "GET",
+      "/keykeeper/recovery/waiting",
+      null,
+      OTHER,
+      true,
+    );
+
+    // Asked again: nothing new for the second account; the active one, now
+    // locked, gets its own.
+    authService.getAuthStatus.mockResolvedValue(AuthenticationStatus.Locked);
+    expect(await background.check()).toEqual([`req-for-${USER_ID}`]);
+    expect(systemNotificationsService.create).toHaveBeenCalledTimes(2);
   });
 
   it("opens the popup when the OS notification is clicked, or falls back to the web vault", async () => {

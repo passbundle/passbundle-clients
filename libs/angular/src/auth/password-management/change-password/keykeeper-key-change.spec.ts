@@ -10,6 +10,7 @@ import { mock, MockProxy } from "jest-mock-extended";
 // eslint-disable-next-line no-restricted-imports
 import { LogoutService } from "@bitwarden/auth/common";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { KeykeeperKeyChangeStoppedError } from "@bitwarden/common/auth/keykeeper/new-sheet";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
@@ -82,6 +83,24 @@ describe("ChangePasswordComponent, when a key change stops", () => {
     changePassword.changePasswordAndRotateUserKey.mockRejectedValue(error);
     await submit(true);
     expect(toasts.showToast).toHaveBeenCalledWith({ variant: "error", message: said });
+  });
+
+  // Review RW-R8: closing the new code's sheet stops both changes; the page
+  // says the master password wasn't changed either.
+  it("says the master password wasn't changed either when the new code's sheet is closed", async () => {
+    changePassword.changePasswordAndRotateUserKey.mockRejectedValue(
+      new KeykeeperKeyChangeStoppedError(
+        "Your encryption key wasn't changed, because the new recovery code wasn't saved.",
+      ),
+    );
+
+    await submit(true);
+
+    expect(toasts.showToast).toHaveBeenCalledWith({
+      variant: "error",
+      message:
+        "Your encryption key wasn't changed, because the new recovery code wasn't saved. keykeeperKeyChangeMasterPasswordNotChanged",
+    });
   });
 
   it("keeps upstream's message for a change without a key change", async () => {

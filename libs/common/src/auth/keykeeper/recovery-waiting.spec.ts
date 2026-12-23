@@ -309,7 +309,7 @@ describe("Keykeeper recovery waiting and notices", () => {
   });
 
   describe("after-cancel fixes and recent words", () => {
-    it("offers the fix for code, second-step, and pin-reset, nothing for delete, and key change ticked after release", () => {
+    it("offers the fix for code, second-step, and pin-reset, and key change ticked after release", () => {
       expect(
         keykeeperAfterCancelWords(
           { kind: "code", device: "Web vault in Firefox", afterRelease: false },
@@ -348,10 +348,24 @@ describe("Keykeeper recovery waiting and notices", () => {
           "It was canceled after that device received your vault's key. Change your encryption key to lock it out.",
         rotateKeyDefault: true,
       });
+    });
 
-      expect(
-        keykeeperAfterCancelWords({ kind: "delete", device: null, afterRelease: false }, translate),
-      ).toBeNull();
+    // Review RW-R6: DESIGN.md, "After a Cancel, the fix for what it shows":
+    // "... or a delete by the emailed link, 'Someone may have your email.
+    // Change its password and turn on its own two-step login.'"
+    it("offers the email fix after a canceled delete, with nothing to press", () => {
+      const words = keykeeperAfterCancelWords(
+        { kind: "delete", device: null, afterRelease: false },
+        translate,
+      );
+
+      expect(words).not.toBeNull();
+      expect(words?.fixSentence).toBe(
+        "Someone may have your email. Change its password and turn on its own two-step login.",
+      );
+      expect(words?.fixAction).toBeNull();
+      expect(words?.fixButtonLabel).toBeNull();
+      expect(words?.afterReleaseSentence).toBeNull();
     });
 
     it("formats canceled, finished, wrong-second-step, not-deleted, and KeykeeperRecovered sentences", () => {

@@ -474,7 +474,9 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
     if (this.actions == null) {
       return;
     }
-    if (fixAction === "make-code") {
+    // A new code with a key change ticked: the key change makes the one new
+    // sheet for the new key, so no code is made first (one sheet, not two).
+    if (fixAction === "make-code" && !rotateKey) {
       await this.actions.makeNewRecoveryCode(userId);
     } else if (fixAction === "change-password") {
       await this.actions.changeMasterPassword(userId);

@@ -189,7 +189,7 @@ describe("KeykeeperRecoveryNoticesService", () => {
     expect(apiService.send).toHaveBeenCalledTimes(4);
   });
 
-  it("skips thisDevice requests, remembers It's me per request, and runs after-cancel fix and key rotation", async () => {
+  it("skips thisDevice requests, remembers It's me per request, and runs after-cancel key rotation alone for a new code", async () => {
     apiService.send.mockResolvedValue(
       emptyWaitingResponse({
         data: [
@@ -244,7 +244,9 @@ describe("KeykeeperRecoveryNoticesService", () => {
     expect(openDialogSpy).toHaveBeenCalledTimes(2);
     expect(openDialogSpy.mock.calls[0][1].request.id).toBe("dismiss-me");
     expect(openDialogSpy.mock.calls[1][1].request.id).toBe("cancel-me");
-    expect(actions.makeNewRecoveryCode).toHaveBeenCalledWith(USER_ID);
+    // Review RW-R9: with the key change ticked, the key change makes the one
+    // new sheet: no code is made first, which it would void at once.
+    expect(actions.makeNewRecoveryCode).not.toHaveBeenCalled();
     expect(actions.changeEncryptionKey).toHaveBeenCalledWith(USER_ID);
 
     // Next poll only returns dismiss-me: It's me was remembered, so no dialog opens

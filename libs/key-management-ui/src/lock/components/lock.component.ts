@@ -459,17 +459,34 @@ export class LockComponent implements OnInit, OnDestroy {
 
   /**
    * Keykeeper: "Forgot your master password?" (DESIGN.md, "The recovery code
-   * (D47.1)", "Using it", step 1): signs out first, then opens its page with
-   * the account's email.
+   * (D47.1)", "Using it", step 1): asks first, as Log out does, saying what
+   * signing out loses on this device; on yes, signs out, then opens its page
+   * with the account's email.
    */
   protected async keykeeperForgotMasterPassword(): Promise<void> {
-    if (this.activeAccount == null || this.keykeeperEnvironmentService == null) {
+    const account = this.activeAccount;
+    if (account == null || this.keykeeperEnvironmentService == null) {
+      return;
+    }
+    const clientType = this.platformUtilsService.getClientType();
+    const confirmed = await this.dialogService.openSimpleDialog({
+      title: { key: "keykeeperForgotMasterPassword" },
+      content: {
+        key:
+          clientType === ClientType.Web
+            ? "keykeeperForgotSignsOutWeb"
+            : "keykeeperForgotSignsOutHere",
+      },
+      acceptButtonText: { key: "logOut" },
+      type: "warning",
+    });
+    if (!confirmed) {
       return;
     }
     await keykeeperForgotMasterPasswordFromLock(
-      { id: this.activeAccount.id, email: this.activeAccount.email },
+      { id: account.id, email: account.email },
       {
-        clientType: this.platformUtilsService.getClientType(),
+        clientType,
         router: this.router,
         platformUtilsService: this.platformUtilsService,
         environmentService: this.keykeeperEnvironmentService,

@@ -416,6 +416,19 @@ describe("KeykeeperRecoveryFinishComponent", () => {
     expect(passwordForm()).toBe(form);
   });
 
+  // Review RW-R5: the service is root-scoped and holds the opened user key,
+  // the proof, the request's token, and the recovery session; its own comment
+  // says "only while the finishing pages are open".
+  it("drops the opened vault when the page is left before finishing", async () => {
+    await render();
+    await upToFinishing();
+    expect(finishService.clear).not.toHaveBeenCalled();
+
+    fixture.destroy();
+
+    expect(finishService.clear).toHaveBeenCalled();
+  });
+
   it("finishes with the new master password and code, then signs in to the vault", async () => {
     await render();
     await upToFinishing();

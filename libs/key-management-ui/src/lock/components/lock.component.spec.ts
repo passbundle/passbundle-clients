@@ -504,16 +504,49 @@ describe("LockComponent", () => {
     });
   });
 
-  // Keykeeper: "Forgot your master password?" signs out first, then opens its
-  // page with the account's email (DESIGN.md, "The recovery code (D47.1)",
-  // "Using it", step 1).
+  // Keykeeper: "Forgot your master password?" asks first, signs out on yes,
+  // then opens its page with the account's email (DESIGN.md, "The recovery
+  // code (D47.1)", "Using it", step 1).
   describe("Forgot your master password?", () => {
     beforeEach(async () => {
       component.activeAccount = await firstValueFrom(mockAccountService.activeAccount$);
       mockKeykeeperEnvironment.getWebVaultUrl.mockReturnValue("https://vault.example.test");
+      mockDialogService.openSimpleDialog.mockResolvedValue(true);
     });
 
-    it("in the web vault, opens the page, then signs out so the reload lands on it", async () => {
+    // Review RW-R7: upstream's Log out on this screen asks first; this link
+    // signed out (the extension loses its PIN and biometric unlock) on one
+    // click.
+    it("asks before signing the extension out, naming what's lost here", async () => {
+      mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Browser);
+      mockDialogService.openSimpleDialog.mockResolvedValue(false);
+
+      await (component as any).keykeeperForgotMasterPassword();
+
+      expect(mockDialogService.openSimpleDialog).toHaveBeenCalledWith({
+        title: { key: "keykeeperForgotMasterPassword" },
+        content: { key: "keykeeperForgotSignsOutHere" },
+        acceptButtonText: { key: "logOut" },
+        type: "warning",
+      });
+      expect(mockLogoutService.logout).not.toHaveBeenCalled();
+      expect(mockPlatformUtilsService.launchUri).not.toHaveBeenCalled();
+    });
+
+    it("asks before signing the web vault out, and stays on no", async () => {
+      mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Web);
+      mockDialogService.openSimpleDialog.mockResolvedValue(false);
+
+      await (component as any).keykeeperForgotMasterPassword();
+
+      expect(mockDialogService.openSimpleDialog).toHaveBeenCalledWith(
+        expect.objectContaining({ content: { key: "keykeeperForgotSignsOutWeb" } }),
+      );
+      expect(mockRouter.navigate).not.toHaveBeenCalled();
+      expect(mockMessagingService.send).not.toHaveBeenCalledWith("logout", expect.anything());
+    });
+
+    it("in the web vault, on yes, opens the page, then signs out so the reload lands on it", async () => {
       mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Web);
       mockRouter.navigate.mockResolvedValue(true);
 
@@ -527,10 +560,10 @@ describe("LockComponent", () => {
         logoutReason: "userInitiated",
         redirect: false,
       });
-      expect(mockDialogService.openSimpleDialog).not.toHaveBeenCalled();
+      expect(mockDialogService.openSimpleDialog).toHaveBeenCalledTimes(1);
     });
 
-    it("in the extension, signs out, then opens the web vault's page", async () => {
+    it("in the extension, on yes, signs out, then opens the web vault's page", async () => {
       mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Browser);
 
       await (component as any).keykeeperForgotMasterPassword();

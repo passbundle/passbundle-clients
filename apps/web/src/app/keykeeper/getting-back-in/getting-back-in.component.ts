@@ -1007,7 +1007,9 @@ export class KeykeeperGettingBackInComponent implements OnInit {
     if (result?.outcome !== "canceled") {
       return;
     }
-    if (result.fixAction === "make-code") {
+    // A new code with a key change ticked: the key change makes the one new
+    // sheet for the new key, so no code is made first (one sheet, not two).
+    if (result.fixAction === "make-code" && !result.rotateKey) {
       await this.makeRecoveryCode(this.settings()?.code != null);
     } else if (result.fixAction === "change-password") {
       await this.router?.navigate(["/settings/security/password"]);

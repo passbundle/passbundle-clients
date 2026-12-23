@@ -139,7 +139,7 @@ describe("KeykeeperRecoveryCancelLinkComponent", () => {
     },
   );
 
-  it("after a delete, says the account is kept, with no fix", async () => {
+  it("after a delete, says the account is kept and to fix the email, with nothing to sign in to", async () => {
     await open();
     apiService.send.mockResolvedValue({
       canceled: true,
@@ -153,7 +153,9 @@ describe("KeykeeperRecoveryCancelLinkComponent", () => {
 
     expect(textOf("recovery-cancel-done")).toBe("It's canceled.");
     expect(textOf("recovery-cancel-delete-kept")).toBe("Your account won't be deleted.");
-    expect(byTestId("recovery-cancel-fix")).toBeNull();
+    expect(textOf("recovery-cancel-fix")).toBe(
+      "Someone may have your email. Change its password and turn on its own two-step login.",
+    );
     expect(byTestId("recovery-cancel-sign-in")).toBeNull();
   });
 

@@ -14,6 +14,7 @@ import {
   Component,
   computed,
   inject,
+  OnDestroy,
   OnInit,
   signal,
 } from "@angular/core";
@@ -221,7 +222,7 @@ type FinishPhase = "words" | "password" | "code" | "saved" | "ended";
     </div>
   `,
 })
-export class KeykeeperRecoveryFinishComponent implements OnInit {
+export class KeykeeperRecoveryFinishComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly i18nService = inject(I18nService);
   private readonly logService = inject(LogService);
@@ -272,6 +273,16 @@ export class KeykeeperRecoveryFinishComponent implements OnInit {
     } catch {
       // The sheet then says what it says with email.
     }
+  }
+
+  /**
+   * Leaving the page before finishing (Back, the logo, another sign-in in
+   * this tab): the opened vault, the proof, the request's token, and the
+   * recovery session go from memory. The request kept with its release stays
+   * until its end, so the page can be opened again.
+   */
+  ngOnDestroy(): void {
+    this.finishService.clear();
   }
 
   /** The words again: the vault opens, or the wait isn't over, or a refusal. */

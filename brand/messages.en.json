@@ -3449,6 +3449,12 @@
   "keykeeperForgotMasterPassword": {
     "message": "Forgot your master password?"
   },
+  "keykeeperForgotSignsOutWeb": {
+    "message": "Getting back in with your recovery code starts signed out, so this signs you out of the web vault here first."
+  },
+  "keykeeperForgotSignsOutHere": {
+    "message": "Getting back in with your recovery code starts signed out. Signing out removes your vault from this device, with its PIN and biometric unlock. If either still opens your vault, use it instead."
+  },
   "keykeeperRecoveryUseMyCode": {
     "message": "Use my recovery code"
   },
@@ -3911,6 +3917,9 @@
         "example": "An app on Android"
       }
     }
+  },
+  "keykeeperRecoveryAfterCancelDelete": {
+    "message": "Someone may have your email. Change its password and turn on its own two-step login."
   },
   "keykeeperRecoveryAfterCancelSignOutDevice": {
     "message": "Sign out $DEVICE$",

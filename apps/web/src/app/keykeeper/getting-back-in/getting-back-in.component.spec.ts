@@ -1153,5 +1153,74 @@ describe("KeykeeperGettingBackInComponent", () => {
       expect(keyRotationSpy).toHaveBeenCalledTimes(1);
       expect(el().querySelectorAll('[data-testid="getting-back-in-waiting-item"]')).toHaveLength(1);
     });
+
+    // Review RW-R9: a code request canceled after release offers "Make a new
+    // recovery code" with "Change my encryption key" ticked. The key change
+    // makes the one new sheet, so no code is made first.
+    describe("after canceling a code request", () => {
+      async function cancelWith(result: { fixAction: "make-code"; rotateKey: boolean }) {
+        const waiting = {
+          data: [
+            {
+              id: "wait-code-1",
+              kind: "code",
+              stage: "released",
+              device: "Web vault in Firefox",
+              thisDevice: false,
+              endsAt: "2026-12-25T18:42:00.000000Z",
+              endsTwoStep: false,
+              mayCancel: true,
+            },
+          ],
+          recent: [],
+        };
+        await mount({ initialWaiting: waiting });
+        jest.spyOn(KeykeeperRecoveryPromptDialogComponent, "open").mockReturnValue({
+          closed: of({ outcome: "canceled", ...result }),
+        } as never);
+        const makeDialogSpy = jest
+          .spyOn(KeykeeperMakeRecoveryCodeDialogComponent, "open")
+          .mockResolvedValue(null);
+        apiService.send.mockImplementation(async (method: string, path: string) => {
+          if (method === "POST" && path === "/keykeeper/recovery/requests/wait-code-1/cancel") {
+            return {
+              canceled: true,
+              id: "wait-code-1",
+              kind: "code",
+              device: "Web vault in Firefox",
+              afterRelease: true,
+            };
+          }
+          if (method === "GET" && path === "/keykeeper/recovery") {
+            return makeSettings();
+          }
+          if (method === "GET" && path === "/keykeeper/recovery/waiting") {
+            return { data: [], recent: [] };
+          }
+          throw new Error(`Unexpected API call: ${method} ${path}`);
+        });
+        verifyOpenSpy.mockClear();
+
+        byTestId<HTMLButtonElement>("getting-back-in-waiting-cancel")!.click();
+        await settle();
+        return makeDialogSpy;
+      }
+
+      it("with the key change ticked, opens only the key change, which makes the one sheet", async () => {
+        const makeDialogSpy = await cancelWith({ fixAction: "make-code", rotateKey: true });
+
+        expect(keyRotationSpy).toHaveBeenCalledTimes(1);
+        expect(makeDialogSpy).not.toHaveBeenCalled();
+        expect(verifyOpenSpy).not.toHaveBeenCalled();
+      });
+
+      it("without it, makes a new code", async () => {
+        const makeDialogSpy = await cancelWith({ fixAction: "make-code", rotateKey: false });
+
+        expect(verifyOpenSpy).toHaveBeenCalledTimes(1);
+        expect(makeDialogSpy).toHaveBeenCalledTimes(1);
+        expect(keyRotationSpy).not.toHaveBeenCalled();
+      });
+    });
   });
 });

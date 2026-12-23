@@ -37,6 +37,29 @@ export type KeykeeperCanceledByEmail = {
   afterRelease: boolean;
 };
 
+/**
+ * Upstream's emailed delete link (`POST /api/accounts/delete-recover-token`
+ * with the link's user id and token), which starts a 7-day wait instead of
+ * deleting: when the account will be deleted, the request's end, or null when
+ * the answer doesn't say. The same end comes back for a link followed again
+ * while it waits.
+ */
+export async function keykeeperDeleteByEmailLink(
+  api: Pick<ApiService, "send">,
+  link: { userId: string; token: string },
+): Promise<{ endsAt: string | null }> {
+  const r = await api.send(
+    "POST",
+    "/accounts/delete-recover-token",
+    { userId: link.userId, token: link.token },
+    false,
+    true,
+  );
+  return {
+    endsAt: keykeeperParseServerDate(r?.endsAt) == null ? null : (r.endsAt as string),
+  };
+}
+
 /** What a cancel email's link would cancel, from `POST /api/keykeeper/recovery/cancel-by-email/about`. */
 export type KeykeeperCancelLink = {
   /** "code", "second-step", "pin-reset", "delete", "strict-off", or "passkey-only-off". */

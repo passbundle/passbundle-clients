@@ -7,7 +7,11 @@ import { first } from "rxjs/operators";
 
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
-import { keykeeperRecoveryErrorText } from "@bitwarden/common/auth/keykeeper/recovery-request";
+import { keykeeperDeleteByEmailLink } from "@bitwarden/common/auth/keykeeper/email-links";
+import {
+  keykeeperRecoveryErrorText,
+  keykeeperRecoveryWhen,
+} from "@bitwarden/common/auth/keykeeper/recovery-request";
 import { VerifyDeleteRecoverRequest } from "@bitwarden/common/models/request/verify-delete-recover.request";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import {
@@ -65,17 +69,23 @@ export class VerifyRecoverDeleteComponent implements OnInit {
     const request = new VerifyDeleteRecoverRequest(this.userId, this.token);
     // Keykeeper: the link no longer deletes at once: it starts a 7-day wait
     // that any signed-in device and the email can cancel (DESIGN.md, "Deleting
-    // an account", "By the emailed link"). Its refusals are the server's words
-    // (an ended link, an account set to Strict).
+    // an account", "By the emailed link"), and the answer says when it ends,
+    // which the page says. Its refusals are the server's words (an ended link,
+    // an account set to Strict).
+    let endsAt: string | null;
     try {
-      await this.apiService.postAccountRecoverDeleteToken(request);
+      ({ endsAt } = await keykeeperDeleteByEmailLink(this.apiService, request));
     } catch (e) {
       this.toastService.showToast({ variant: "error", message: keykeeperRecoveryErrorText(e) });
       return;
     }
+    const when = keykeeperRecoveryWhen(endsAt, this.i18nService.translationLocale);
     this.toastService.showToast({
       variant: "success",
-      message: this.i18nService.t("keykeeperDeleteByEmailStarted"),
+      message:
+        when == null
+          ? this.i18nService.t("keykeeperDeleteByEmailStarted")
+          : this.i18nService.t("keykeeperDeleteByEmailStartedOn", when.date, when.time),
     });
     await this.router.navigate(["/"]);
   };

@@ -4226,6 +4226,19 @@
   "keykeeperDeleteByEmailStarted": {
     "message": "Your account will be deleted in 7 days. Every device you're signed in on, and your email, can keep it until then."
   },
+  "keykeeperDeleteByEmailStartedOn": {
+    "message": "Your account will be deleted on $DATE$ at $TIME$. Every device you're signed in on, and your email, can keep it until then.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 29"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:41"
+      }
+    }
+  },
   "keykeeperMustChangePasswordLine": {
     "message": "Someone used \"This wasn't me\" for this account, so set a new master password before you go on."
   },

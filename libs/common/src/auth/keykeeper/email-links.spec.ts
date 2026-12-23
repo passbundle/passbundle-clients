@@ -9,6 +9,7 @@ import { ApiService } from "../../abstractions/api.service";
 import {
   keykeeperCancelByEmail,
   keykeeperCancelLinkAbout,
+  keykeeperDeleteByEmailLink,
   keykeeperEmailLinkToken,
   keykeeperNotMe,
   keykeeperNotMeAbout,
@@ -149,6 +150,30 @@ describe("the email links", () => {
       false,
       true,
     );
+  });
+
+  it("follows the emailed delete link without a session, and reads when the account is deleted", async () => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({
+      endsAt: "2026-12-29T10:41:00.000000Z",
+      object: "keykeeperDeleteRequest",
+    });
+
+    expect(await keykeeperDeleteByEmailLink(api, { userId: "u-1", token: "a.jwt.token" })).toEqual({
+      endsAt: "2026-12-29T10:41:00.000000Z",
+    });
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/accounts/delete-recover-token",
+      { userId: "u-1", token: "a.jwt.token" },
+      false,
+      true,
+    );
+
+    api.send.mockResolvedValue(null);
+    expect(await keykeeperDeleteByEmailLink(api, { userId: "u-1", token: "t" })).toEqual({
+      endsAt: null,
+    });
   });
 
   it("asks what a cancel link would cancel, by the token in the body, without a session", async () => {

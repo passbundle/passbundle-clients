@@ -68,6 +68,14 @@ describe("AutofillInlineMenuList", () => {
   });
 
   afterEach(() => {
+    // Keykeeper: stops the one-time code countdowns of the menu this test drew.
+    // The next test draws a new menu, but the old one's countdowns would go on
+    // ticking every second. Once a later test sets the clock (as the tests of a
+    // code that runs out do), each of them reads the new time, finds its code
+    // run out, and asks for the items again, which that test then counts.
+    autofillInlineMenuList?.["keykeeperCountdowns"].forEach((countdown) =>
+      clearInterval(countdown),
+    );
     jest.clearAllMocks();
     events.forEach(({ eventName, callback }) => {
       globalThis.removeEventListener(eventName, callback);

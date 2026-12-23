@@ -301,7 +301,8 @@ export class KeykeeperMspRequests {
    * Adds a grant, or refreshes its copy. Adding an item, or changing which of
    * its fields the token gets (its sealed spec), needs the person's proof;
    * refreshing a copy with the same spec, as apps do in the background,
-   * doesn't.
+   * doesn't. The server describes the token only to someone who manages the
+   * organization's tokens, so nothing here reads its answer.
    */
   async setScriptGrant(
     orgId: string,
@@ -309,8 +310,8 @@ export class KeykeeperMspRequests {
     itemId: string,
     grant: { copy: string; revision: string; sealedSpec: string },
     verification?: ChangeVerification,
-  ): Promise<ScriptTokenView> {
-    return this.apiService.send(
+  ): Promise<void> {
+    await this.apiService.send(
       "PUT",
       `/keykeeper/organizations/${orgId}/script-tokens/${tokenId}/grants/${itemId}`,
       verification == null ? grant : { ...grant, ...verificationFields(verification) },

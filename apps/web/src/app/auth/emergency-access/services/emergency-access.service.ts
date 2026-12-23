@@ -15,6 +15,8 @@ import {
 } from "@bitwarden/common/key-management/master-password/types/master-password.types";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
+import { SdkClientFactory } from "@bitwarden/common/platform/abstractions/sdk/sdk-client-factory";
+import { SdkLoadService } from "@bitwarden/common/platform/abstractions/sdk/sdk-load.service";
 import { asUuid, SdkService } from "@bitwarden/common/platform/abstractions/sdk/sdk.service";
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { UserId } from "@bitwarden/common/types/guid";
@@ -22,17 +24,22 @@ import { UserKey } from "@bitwarden/common/types/key";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { Cipher } from "@bitwarden/common/vault/models/domain/cipher";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
-import { KeyService, UserKeyRotationKeyRecoveryProvider } from "@bitwarden/key-management";
+import {
+  KeyService,
+  legacyContactPublicKey,
+  openLegacyContactKey,
+  UserKeyRotationKeyRecoveryProvider,
+  wrapLegacyContactKey,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   Argon2KdfConfig,
-  EncryptedString,
   EncryptService,
-  EncString,
   KdfConfig,
   KdfType,
   LegacyCompatKeyService,
   PBKDF2KdfConfig,
+  SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
 import {
   EmergencyAccessClient,
@@ -58,6 +65,7 @@ import {
 import { EmergencyAccessGranteeDetailsResponse } from "../response/emergency-access.response";
 
 import { EmergencyAccessApiService } from "./emergency-access-api.service";
+import { decryptGrantorItems } from "./keykeeper-grantor-vault";
 
 @Injectable()
 export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvider<
@@ -76,6 +84,7 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
     private sdkService: SdkService,
     private accountService: AccountService,
     private configService: ConfigService,
+    private sdkClientFactory: SdkClientFactory,
   ) {}
 
   /**
@@ -231,13 +240,17 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
   }
 
   /**
-   * Encrypts user key with grantee's public key and sends to bitwarden.
+   * Wraps the user key to the grantee's quantum-safe key and sends it.
    * Step 3 of the 3 step setup flow.
    * Intended for grantor.
+   *
+   * Keykeeper: a quantum-safe wrap (purpose 3) bound to this entry, this
+   * grantor, and this grantee, never RSA and never the SDK's RSA path
+   * (DESIGN.md, "Legacy contacts", "On the hybrid wrap").
    * @param id emergency access id
    * @param granteeId id of the grantee
-   * @param publicKey public key of grantee
-   * @param activeUserId the active user's id
+   * @param publicKey the grantee's quantum-safe public key, whose fingerprint phrase the grantor read
+   * @param activeUserId the active user's id (the grantor's)
    */
   async confirm(
     id: string,
@@ -245,31 +258,17 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
     publicKey: Uint8Array,
     activeUserId: UserId,
   ): Promise<void> {
-    try {
-      this.logService.debug(
-        "User's fingerprint: " +
-          (await this.legacyCompatKeyService.getFingerprint(granteeId, publicKey)).join("-"),
-      );
-    } catch {
-      // Ignore errors since it's just a debug message
-    }
-
-    if (await this.useSdk()) {
-      // Pass the key the user verified by fingerprint; the SDK shares the user key with it.
-      await this.withSdk(
-        (client) => client.confirm(asUuid<EmergencyAccessId>(id), Utils.fromBufferToB64(publicKey)),
-        activeUserId,
-      );
-      return;
-    }
-
     const userKey = await firstValueFrom(this.keyService.userKey$(activeUserId));
     if (!userKey) {
       throw new Error("No user key found");
     }
 
     const request = new EmergencyAccessConfirmRequest();
-    request.key = await this.encryptKey(userKey, publicKey);
+    request.key = await wrapLegacyContactKey(userKey, publicKey, {
+      emergencyAccessId: id,
+      grantorId: activeUserId,
+      granteeId,
+    });
     await this.emergencyAccessApiService.postEmergencyAccessConfirm(id, request);
   }
 
@@ -332,19 +331,26 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
    * @param activeUserId the user id of the active user
    */
   async getViewOnlyCiphers(id: string, activeUserId: UserId): Promise<CipherView[]> {
-    const activeUserPrivateKey = await firstValueFrom(
-      this.keyService.userPrivateKey$(activeUserId),
-    );
-
-    if (activeUserPrivateKey == null) {
-      throw new Error("Active user does not have a private key, cannot get view only ciphers.");
-    }
-
-    // The SDK fetches the view and decrypts it with the grantor key, which never leaves the SDK.
-    const result = await this.withSdk(
-      (client) => client.view_vault_items(asUuid<EmergencyAccessId>(id)),
+    // Keykeeper: the view and its wrap, opened here with this account's own
+    // quantum-safe key, and the grantor's items decrypted in a short-lived SDK
+    // client of their own; upstream's SDK view opens only RSA (DESIGN.md,
+    // "Legacy contacts", "On the hybrid wrap").
+    const grantor = await this.grantorOf(id);
+    const view = await this.emergencyAccessApiService.postEmergencyAccessView(id);
+    const grantorKey = await this.openGrantorKey(
+      id,
+      grantor.grantorId,
+      view.keyEncrypted,
       activeUserId,
     );
+    const result = await SdkLoadService.Ready.then(() =>
+      decryptGrantorItems(
+        (...args) => this.sdkClientFactory.createSdkClient(...args),
+        { userId: grantor.grantorId, email: grantor.email },
+        grantorKey,
+        view.ciphers,
+      ),
+    ).finally(() => grantorKey.fill(0));
 
     const decrypted = result.successes.map((view) => CipherView.fromSdkCipherView(view)!);
 
@@ -371,34 +377,25 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
    * @param activeUserId the user id of the active user
    */
   async takeover(id: string, masterPassword: string, email: string, activeUserId: UserId) {
-    if (await this.useSdk()) {
-      // The SDK derives the new master password data with the grantor's KDF and salt.
-      await this.withSdk(
-        (client) => client.takeover(asUuid<EmergencyAccessId>(id), masterPassword, email),
-        activeUserId,
-      );
-      return;
-    }
-
+    // Keykeeper: the grantor's user key, opened here with this account's own
+    // quantum-safe key, never through the SDK's RSA path (DESIGN.md, "Legacy
+    // contacts", "On the hybrid wrap").
+    const grantor = await this.grantorOf(id);
     const takeoverResponse = await this.emergencyAccessApiService.postEmergencyAccessTakeover(id);
-
-    const activeUserPrivateKey = await firstValueFrom(
-      this.keyService.userPrivateKey$(activeUserId),
+    const opened = await this.openGrantorKey(
+      id,
+      grantor.grantorId,
+      takeoverResponse.keyEncrypted,
+      activeUserId,
     );
-
-    if (activeUserPrivateKey == null) {
-      throw new Error("Active user does not have a private key, cannot complete a takeover.");
+    let grantorUserKey: UserKey;
+    try {
+      grantorUserKey = new SymmetricCryptoKey(opened) as UserKey;
+    } finally {
+      // Keykeeper: the bytes it opened, zeroed once the key is made from them,
+      // as View zeroes its own; the key keeps copies, which JS can't zero.
+      opened.fill(0);
     }
-
-    const grantorKey = await this.encryptService.decapsulateKeyUnsigned(
-      new EncString(takeoverResponse.keyEncrypted),
-      activeUserPrivateKey,
-    );
-    if (grantorKey == null) {
-      throw new Error("Failed to decrypt grantor key");
-    }
-
-    const grantorUserKey = grantorKey as UserKey;
 
     let config: KdfConfig;
 
@@ -481,8 +478,10 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
         grantee.waitTimeDays = details.waitTimeDays;
         grantee.creationDate = details.creationDate;
         grantee.avatarColor = details.avatarColor;
-        grantee.publicKey = Utils.fromB64ToArray(
-          (await this.apiService.getUserPublicKey(details.granteeId)).publicKey,
+        // Keykeeper: the contact's quantum-safe key, which the trust dialog
+        // shows the phrase of and the new user key is wrapped to.
+        grantee.publicKey = legacyContactPublicKey(
+          (await this.apiService.getUserPublicKey(details.granteeId)).keykeeperKemPublicKey,
         );
         return grantee;
       }),
@@ -529,8 +528,13 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
         throw new Error("Public key for user is not trusted.");
       }
 
-      // Encrypt new user key with public key
-      const encryptedKey = await this.encryptKey(newUserKey, details.publicKey);
+      // Keykeeper: the new user key wrapped to the contact's quantum-safe key,
+      // bound to the entry, this grantor, and the contact.
+      const encryptedKey = await wrapLegacyContactKey(newUserKey, details.publicKey, {
+        emergencyAccessId: details.id,
+        grantorId: userId,
+        granteeId: details.granteeId,
+      });
 
       const updateRequest = new EmergencyAccessWithIdRequest();
       updateRequest.id = details.id;
@@ -542,9 +546,46 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
     return requests;
   }
 
-  /** Whether emergency access calls go through the SDK. The view does regardless. */
+  /**
+   * Whether emergency access calls go through the SDK. Keykeeper: never for
+   * confirm, View, Takeover, or a key change, which wrap and open keys.
+   */
   private useSdk(): Promise<boolean> {
     return this.configService.getFeatureFlag(FeatureFlag.PM44303_EmergencyAccessSdkApi);
+  }
+
+  /** Keykeeper: the entry in this contact's list of grantors, which names the grantor the wrap is bound to. */
+  private async grantorOf(id: string): Promise<{ grantorId: string; email: string }> {
+    const granted = await this.emergencyAccessApiService.getEmergencyAccessGranted();
+    const entry = granted?.data?.find((e) => e.id === id);
+    if (entry?.grantorId == null) {
+      throw new Error("That legacy contact entry isn't in your list. Reload, then try again.");
+    }
+    return { grantorId: entry.grantorId, email: entry.email };
+  }
+
+  /**
+   * Keykeeper: the grantor's user key, opened from the legacy contact's wrap
+   * with this account's own hybrid key, as purpose 3 for this entry, this
+   * grantor, and this account. Refused as made by a newer app or damaged.
+   */
+  private async openGrantorKey(
+    emergencyAccessId: string,
+    grantorId: string,
+    wrap: string,
+    activeUserId: UserId,
+  ): Promise<Uint8Array> {
+    const pair = await firstValueFrom(this.keyService.hybridKeyPair$(activeUserId));
+    if (pair == null) {
+      throw new Error(
+        "This account's quantum-safe key isn't available. Lock and unlock, then try again.",
+      );
+    }
+    return openLegacyContactKey(pair, wrap, {
+      emergencyAccessId,
+      grantorId,
+      granteeId: activeUserId,
+    });
   }
 
   /**
@@ -565,19 +606,6 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
         }),
       ),
     );
-  }
-
-  private async encryptKey(userKey: UserKey, publicKey: Uint8Array): Promise<EncryptedString> {
-    const publicKeyEncryptedUserKey = await this.encryptService.encapsulateKeyUnsigned(
-      userKey,
-      publicKey,
-    );
-
-    if (publicKeyEncryptedUserKey == null || !publicKeyEncryptedUserKey.encryptedString) {
-      throw new Error("publicKeyEncryptedUserKey not found");
-    }
-
-    return publicKeyEncryptedUserKey.encryptedString;
   }
 }
 

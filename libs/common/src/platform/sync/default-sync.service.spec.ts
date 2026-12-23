@@ -29,6 +29,7 @@ import { AuthService } from "../../auth/abstractions/auth.service";
 import { AvatarService } from "../../auth/abstractions/avatar.service";
 import { TokenService } from "../../auth/abstractions/token.service";
 import { AuthenticationStatus } from "../../auth/enums/authentication-status";
+import { KEYKEEPER_MUST_CHANGE_PASSWORD } from "../../auth/keykeeper/must-change-password";
 import {
   KEYKEEPER_EMAIL_STOPPED,
   KEYKEEPER_EMAIL_STOPPED_TEXT,
@@ -273,6 +274,39 @@ describe("DefaultSyncService", () => {
           user1,
         );
       });
+
+      // Keykeeper: "This wasn't me" marks the account for a new master password at
+      // the next unlock or sign-in with it (DESIGN.md, "Sign-in history and 'This
+      // wasn't me'").
+      it.each([
+        [true, true],
+        [false, false],
+        [undefined, false],
+      ])(
+        "keeps the profile's keykeeperMustChangePassword (%s) in state as %s, and asks nothing while the vault is open",
+        async (sent, kept) => {
+          apiService.getSync.mockResolvedValue(
+            new SyncResponse({
+              profile: { id: user1, keykeeperMustChangePassword: sent },
+              folders: [],
+              collections: [],
+              ciphers: [],
+              sends: [],
+              domains: [],
+              policies: [],
+            }),
+          );
+
+          await sut.fullSync(true);
+
+          expect(stateProvider.setUserState).toHaveBeenCalledWith(
+            KEYKEEPER_MUST_CHANGE_PASSWORD,
+            kept,
+            user1,
+          );
+          expect(masterPasswordAbstraction.setForceSetPasswordReason).not.toHaveBeenCalled();
+        },
+      );
     });
 
     describe("key management sync handler", () => {

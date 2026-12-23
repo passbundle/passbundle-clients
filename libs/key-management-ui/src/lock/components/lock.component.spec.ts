@@ -11,6 +11,7 @@ import { InternalPolicyService } from "@bitwarden/common/admin-console/abstracti
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { UserVerificationService } from "@bitwarden/common/auth/abstractions/user-verification/user-verification.service.abstraction";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { ClientType, DeviceType } from "@bitwarden/common/enums";
 import { DeviceTrustServiceAbstraction } from "@bitwarden/common/key-management/device-trust/abstractions/device-trust.service.abstraction";
@@ -93,6 +94,7 @@ describe("LockComponent", () => {
   const mockEncryptedMigrator = mock<EncryptedMigrator>();
   const mockKeykeeperRecheck = mock<KeykeeperMasterPasswordRecheck>();
   const mockKeykeeperSigningKeyCheck = mock<KeykeeperSigningKeyCheck>();
+  const mockKeykeeperMustChangePassword = mock<KeykeeperMustChangePassword>();
   // A plain object, not a mock: a mock is "thenable", so awaiting it from an
   // observable would never settle.
   const mockKeykeeperEnvironment = { getWebVaultUrl: jest.fn() };
@@ -166,6 +168,7 @@ describe("LockComponent", () => {
         { provide: EncryptedMigrator, useValue: mockEncryptedMigrator },
         { provide: KeykeeperMasterPasswordRecheck, useValue: mockKeykeeperRecheck },
         { provide: KeykeeperSigningKeyCheck, useValue: mockKeykeeperSigningKeyCheck },
+        { provide: KeykeeperMustChangePassword, useValue: mockKeykeeperMustChangePassword },
         {
           provide: EnvironmentService,
           useValue: { environment$: of(mockKeykeeperEnvironment) },
@@ -420,6 +423,32 @@ describe("LockComponent", () => {
       assertUnlocked();
       expect(mockMessagingService.send).toHaveBeenCalledWith("unlocked");
       expect(mockKeykeeperSigningKeyCheck.check).not.toHaveBeenCalled();
+    });
+
+    // Keykeeper: after "This wasn't me", an unlock with the master password asks
+    // for a new one before the vault opens (DESIGN.md, "Sign-in history and 'This
+    // wasn't me'").
+    it("asks the server whether a new master password is needed before going on to the vault", async () => {
+      mockPolicyService.masterPasswordPolicyOptions$.mockReturnValue(of(undefined));
+      component.clientType = ClientType.Web;
+      mockActivatedRoute.snapshot.paramMap.get.mockReturnValue(null);
+      mockKeykeeperMustChangePassword.askIfMarked.mockImplementation(async () => {
+        expect(mockRouter.navigate).not.toHaveBeenCalled();
+        return true;
+      });
+
+      await component.successfulMasterPasswordUnlock({ userKey: mockUserKey, masterPassword });
+
+      assertUnlocked();
+      expect(mockKeykeeperMustChangePassword.askIfMarked).toHaveBeenCalledWith(userId, true);
+      expect(mockRouter.navigate).toHaveBeenCalledWith(["vault"]);
+    });
+
+    it("does not ask for a new master password on an unlock without the master password", async () => {
+      await (component as any).continueAfterSettingUserKey();
+
+      assertUnlocked();
+      expect(mockKeykeeperMustChangePassword.askIfMarked).not.toHaveBeenCalled();
     });
 
     function assertUnlocked(): void {

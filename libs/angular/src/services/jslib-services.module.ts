@@ -131,6 +131,7 @@ import {
   DeepLinkRedirectService,
   NoopDeepLinkRedirectService,
 } from "@bitwarden/common/auth/deep-link-redirect";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import {
   NoopOrganizationInviteService,
   OrganizationInviteService,
@@ -2068,6 +2069,19 @@ const safeProviders: SafeProvider[] = [
       LogService,
     ],
   }),
+  // Keykeeper: after "This wasn't me", the next unlock or sign-in with the
+  // master password asks for a new one before the vault opens (DESIGN.md,
+  // "Sign-in history and 'This wasn't me'").
+  safeProvider({
+    provide: KeykeeperMustChangePassword,
+    useClass: KeykeeperMustChangePassword,
+    deps: [
+      ApiServiceAbstraction,
+      StateProvider,
+      InternalMasterPasswordServiceAbstraction,
+      LogService,
+    ],
+  }),
   safeProvider({
     provide: LoginSuccessHandlerService,
     useClass: DefaultLoginSuccessHandlerService,
@@ -2079,6 +2093,7 @@ const safeProviders: SafeProvider[] = [
       EncryptedMigrator,
       KeykeeperMasterPasswordRecheck,
       KeykeeperSigningKeyCheck,
+      KeykeeperMustChangePassword,
     ],
   }),
   safeProvider({

@@ -7,6 +7,7 @@ import { first } from "rxjs/operators";
 
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { keykeeperRecoveryErrorText } from "@bitwarden/common/auth/keykeeper/recovery-request";
 import { VerifyDeleteRecoverRequest } from "@bitwarden/common/models/request/verify-delete-recover.request";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import {
@@ -62,11 +63,19 @@ export class VerifyRecoverDeleteComponent implements OnInit {
 
   submit = async () => {
     const request = new VerifyDeleteRecoverRequest(this.userId, this.token);
-    await this.apiService.postAccountRecoverDeleteToken(request);
+    // Keykeeper: the link no longer deletes at once: it starts a 7-day wait
+    // that any signed-in device and the email can cancel (DESIGN.md, "Deleting
+    // an account", "By the emailed link"). Its refusals are the server's words
+    // (an ended link, an account set to Strict).
+    try {
+      await this.apiService.postAccountRecoverDeleteToken(request);
+    } catch (e) {
+      this.toastService.showToast({ variant: "error", message: keykeeperRecoveryErrorText(e) });
+      return;
+    }
     this.toastService.showToast({
       variant: "success",
-      title: this.i18nService.t("accountDeleted"),
-      message: this.i18nService.t("accountDeletedDesc"),
+      message: this.i18nService.t("keykeeperDeleteByEmailStarted"),
     });
     await this.router.navigate(["/"]);
   };

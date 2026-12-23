@@ -46,6 +46,11 @@ export class ProfileResponse extends BaseResponse {
   /** Keykeeper: the server's notice when it stopped sending email, or null. */
   keykeeperEmailStopped: string | null = null;
   /**
+   * Keykeeper: "This wasn't me" was used: the next unlock or sign-in with the
+   * master password asks for a new one (KeykeeperMustChangePassword).
+   */
+  keykeeperMustChangePassword = false;
+  /**
    * Sync data for confirmed organizations only
    */
   organizations: ProfileOrganizationResponse[] = [];
@@ -95,6 +100,8 @@ export class ProfileResponse extends BaseResponse {
     this.keykeeperEmailStopped = keykeeperEmailStoppedFrom(
       this.getResponseProperty("KeykeeperEmailStopped"),
     );
+    this.keykeeperMustChangePassword =
+      this.getResponseProperty("KeykeeperMustChangePassword") === true;
 
     const organizations = this.getResponseProperty("Organizations");
     if (organizations != null) {

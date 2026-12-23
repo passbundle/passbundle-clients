@@ -1,4 +1,5 @@
 import { SsoLoginServiceAbstraction } from "@bitwarden/common/auth/abstractions/sso-login.service.abstraction";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-migrator/encrypted-migrator.abstraction";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { SyncService } from "@bitwarden/common/platform/sync";
@@ -24,10 +25,24 @@ export class DefaultLoginSuccessHandlerService implements LoginSuccessHandlerSer
     // Keykeeper: registers or compares the user key's signing key at every
     // sign-in with the master password (DESIGN.md, "The user key's signing key").
     private keykeeperSigningKeyCheck?: KeykeeperSigningKeyCheck,
+    // Keykeeper: after "This wasn't me", a sign-in with the master password asks
+    // for a new one before the vault opens (DESIGN.md, "Sign-in history and
+    // 'This wasn't me'").
+    private keykeeperMustChangePassword?: KeykeeperMustChangePassword,
   ) {}
 
   async run(userId: UserId, masterPassword: string | null): Promise<void> {
     await this.syncService.fullSync(true, { skipTokenRefresh: true });
+    // Keykeeper: by the sync just made, a sign-in with the master password to
+    // an account "This wasn't me" marked goes to the change password page
+    // before the vault opens (KeykeeperMustChangePassword).
+    if (
+      this.keykeeperMustChangePassword != null &&
+      masterPassword != null &&
+      masterPassword !== ""
+    ) {
+      await this.keykeeperMustChangePassword.askIfMarked(userId, false);
+    }
     await this.userAsymmetricKeysRegenerationService.regenerateIfNeeded(userId);
     await this.loginEmailService.clearLoginEmail();
     try {

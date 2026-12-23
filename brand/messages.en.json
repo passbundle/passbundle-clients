@@ -4053,5 +4053,162 @@
   },
   "keykeeperGettingBackInRecentEmpty": {
     "message": "Nothing ended in the last 7 days."
+  },
+  "keykeeperSignInHistory": {
+    "message": "Sign-in history"
+  },
+  "keykeeperSignInHistorySignedInNow": {
+    "message": "Signed in now"
+  },
+  "keykeeperSignInHistorySignIns": {
+    "message": "Sign-ins"
+  },
+  "keykeeperSignInHistoryThisDevice": {
+    "message": "This device"
+  },
+  "keykeeperSignInHistorySignedInAt": {
+    "message": "Signed in $WHEN$",
+    "placeholders": {
+      "when": {
+        "content": "$1",
+        "example": "December 1 at 8:00 AM"
+      }
+    }
+  },
+  "keykeeperSignInHistoryLastUsed": {
+    "message": "Last used $WHEN$",
+    "placeholders": {
+      "when": {
+        "content": "$1",
+        "example": "December 22 at 10:00 AM"
+      }
+    }
+  },
+  "keykeeperSignInHistorySignOutThisDevice": {
+    "message": "Sign out this device"
+  },
+  "keykeeperSignInHistoryWhen": {
+    "message": "$DATE$ at $TIME$",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 15"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:41 AM"
+      }
+    }
+  },
+  "keykeeperSignInHistoryKept": {
+    "message": "Sign-ins are kept $DAYS$ days.",
+    "placeholders": {
+      "days": {
+        "content": "$1",
+        "example": "90"
+      }
+    }
+  },
+  "keykeeperSignInHistoryNoneSignedIn": {
+    "message": "No device is signed in right now."
+  },
+  "keykeeperSignInHistoryNone": {
+    "message": "No sign-ins to show."
+  },
+  "keykeeperSignInHowPassword": {
+    "message": "with your master password"
+  },
+  "keykeeperSignInHowSso": {
+    "message": "with single sign-on"
+  },
+  "keykeeperSignInHowDevice": {
+    "message": "approved from another device"
+  },
+  "keykeeperSignInHowApiKey": {
+    "message": "with an API key"
+  },
+  "keykeeperSignInHowRecovery": {
+    "message": "by getting back in"
+  },
+  "keykeeperEmailLinkIncomplete": {
+    "message": "This link isn't complete. Open it again from your email."
+  },
+  "keykeeperEmailLinkCancelQuestion": {
+    "message": "Cancel this request?"
+  },
+  "keykeeperEmailLinkCancelWhat": {
+    "message": "A request to get into your account stops. A request to delete your account by email link is canceled, and your account is kept."
+  },
+  "keykeeperEmailLinkCanceled": {
+    "message": "It's canceled."
+  },
+  "keykeeperEmailLinkCanceledDelete": {
+    "message": "Your account won't be deleted."
+  },
+  "keykeeperEmailLinkSignInToFix": {
+    "message": "Sign in to fix it"
+  },
+  "keykeeperThatWasntMe": {
+    "message": "That wasn't me"
+  },
+  "keykeeperEmailLinkSignOutQuestion": {
+    "message": "Sign out the device that canceled your request?"
+  },
+  "keykeeperEmailLinkSignOutWhat": {
+    "message": "It's signed out of your account, and anything it started to get back in is canceled."
+  },
+  "keykeeperEmailLinkSignItOut": {
+    "message": "Sign it out"
+  },
+  "keykeeperEmailLinkSignedOut": {
+    "message": "$DEVICE$ was signed out. Start getting back in again.",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "Web vault in Firefox"
+      }
+    }
+  },
+  "keykeeperNotMeQuestion": {
+    "message": "Sign out $DEVICE$ and change your master password?",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "Web vault in Firefox"
+      }
+    }
+  },
+  "keykeeperNotMeHow": {
+    "message": "How"
+  },
+  "keykeeperNotMeHowReset": {
+    "message": "by setting a new master password on a device that was already unlocked"
+  },
+  "keykeeperNotMeSignedOut": {
+    "message": "$DEVICE$ was signed out. Every device will ask for a new master password at its next unlock.",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "Web vault in Firefox"
+      }
+    }
+  },
+  "keykeeperNotMeSignedOutNewPassword": {
+    "message": "$DEVICE$ was signed out. Your master password was changed there, so get back in your own way: from a device that still unlocks, or with your recovery code if you made a new one since.",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "Web vault in Firefox"
+      }
+    }
+  },
+  "keykeeperNotMeChangeKeyOnceBack": {
+    "message": "Once you're back in, change your encryption key in Settings, Security, Keys."
+  },
+  "keykeeperDeleteByEmailStarted": {
+    "message": "Your account will be deleted in 7 days. Every device you're signed in on, and your email, can keep it until then."
+  },
+  "keykeeperMustChangePasswordLine": {
+    "message": "Someone used \"This wasn't me\" for this account, so set a new master password before you go on."
   }
 }

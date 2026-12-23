@@ -13,6 +13,9 @@ import {
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 
+import { KeykeeperNotMeLinkComponent } from "./keykeeper/email-links/not-me-link.component";
+import { KeykeeperRecoveryCancelLinkComponent } from "./keykeeper/email-links/recovery-cancel-link.component";
+import { KeykeeperRecoverySignOutLinkComponent } from "./keykeeper/email-links/recovery-sign-out-link.component";
 import { OssRoutingModule } from "./oss-routing.module";
 
 function findRoute(candidates: Route[], path: string): Route[] {
@@ -114,5 +117,30 @@ describe("web account recovery routes", () => {
     expect(found).toHaveLength(1);
     expect(found[0].canActivate).toBeUndefined();
     expect(found[0].children?.[0].component).toBe(KeykeeperForgotMasterPasswordComponent);
+  });
+});
+
+// Keykeeper: the pages an email's links open (DESIGN.md, "Notices and Cancel",
+// "Cancel", and "Sign-in history and 'This wasn't me'"): no session needed.
+describe("web email link routes", () => {
+  let routes: Route[];
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [OssRoutingModule],
+      providers: [{ provide: ConfigService, useValue: { getFeatureFlag$: jest.fn() } }],
+    });
+    routes = TestBed.inject(Router).config;
+  });
+
+  it.each([
+    ["recovery-cancel", KeykeeperRecoveryCancelLinkComponent],
+    ["recovery-sign-out", KeykeeperRecoverySignOutLinkComponent],
+    ["not-me", KeykeeperNotMeLinkComponent],
+  ])("opens %s without a guard, signed in or not", async (path, component) => {
+    const found = findRoute(routes, path);
+    expect(found).toHaveLength(1);
+    expect(found[0].canActivate).toBeUndefined();
+    expect(await found[0].children?.[0].loadComponent?.()).toBe(component);
   });
 });

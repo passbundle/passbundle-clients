@@ -659,6 +659,61 @@ const routes: Routes = [
         } satisfies RouteDataProperties & AnonLayoutWrapperData,
         children: [{ path: "", component: KeykeeperForgotMasterPasswordComponent }],
       },
+      // Keykeeper: the pages an email's links open (DESIGN.md, "Notices and
+      // Cancel", "Cancel", and "Sign-in history and 'This wasn't me'"). No
+      // guard: they need no session, and work signed in or not. The token is
+      // after the "#", and goes to the server only in a request's body.
+      {
+        path: "recovery-cancel",
+        data: {
+          pageTitle: { key: "keykeeperRecoveryThisWasntMe" },
+          titleId: "keykeeperRecoveryThisWasntMe",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [
+          {
+            path: "",
+            loadComponent: () =>
+              import("./keykeeper/email-links/recovery-cancel-link.component").then(
+                (mod) => mod.KeykeeperRecoveryCancelLinkComponent,
+              ),
+          },
+        ],
+      },
+      {
+        path: "recovery-sign-out",
+        data: {
+          pageTitle: { key: "keykeeperThatWasntMe" },
+          titleId: "keykeeperThatWasntMe",
+          pageIcon: DevicesIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [
+          {
+            path: "",
+            loadComponent: () =>
+              import("./keykeeper/email-links/recovery-sign-out-link.component").then(
+                (mod) => mod.KeykeeperRecoverySignOutLinkComponent,
+              ),
+          },
+        ],
+      },
+      {
+        path: "not-me",
+        data: {
+          pageTitle: { key: "keykeeperRecoveryThisWasntMe" },
+          titleId: "keykeeperRecoveryThisWasntMe",
+          pageIcon: DevicesIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [
+          {
+            path: "",
+            loadComponent: () =>
+              import("./keykeeper/email-links/not-me-link.component").then(
+                (mod) => mod.KeykeeperNotMeLinkComponent,
+              ),
+          },
+        ],
+      },
       {
         path: AuthWebRoute.AcceptEmergencyAccessInvite,
         canActivate: [deepLinkGuard()],

@@ -1,6 +1,7 @@
 import { MockProxy, mock } from "jest-mock-extended";
 
 import { SsoLoginServiceAbstraction } from "@bitwarden/common/auth/abstractions/sso-login.service.abstraction";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-migrator/encrypted-migrator.abstraction";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { SyncService } from "@bitwarden/common/platform/sync";
@@ -164,6 +165,47 @@ describe("DefaultLoginSuccessHandlerService", () => {
 
       expect(signingKeyCheck.check).toHaveBeenCalledWith(userId, "seven owls hum softly at dawn");
       expect(syncService.fullSync).toHaveBeenCalledWith(true, { skipTokenRefresh: true });
+    });
+  });
+
+  // Keykeeper: after "This wasn't me", a sign-in with the master password asks
+  // for a new one before the vault opens (DESIGN.md, "Sign-in history and 'This
+  // wasn't me'").
+  describe("a new master password after This wasn't me", () => {
+    let mustChange: MockProxy<KeykeeperMustChangePassword>;
+
+    beforeEach(() => {
+      mustChange = mock<KeykeeperMustChangePassword>();
+      mustChange.askIfMarked.mockResolvedValue(true);
+      service = new DefaultLoginSuccessHandlerService(
+        loginEmailService,
+        ssoLoginService,
+        syncService,
+        userAsymmetricKeysRegenerationService,
+        encryptedMigrator,
+        undefined,
+        undefined,
+        mustChange,
+      );
+    });
+
+    it("asks by the sync just made, after a sign-in with the master password", async () => {
+      syncService.fullSync.mockImplementation(async () => {
+        expect(mustChange.askIfMarked).not.toHaveBeenCalled();
+        return true;
+      });
+
+      await service.run(userId, "seven owls hum softly at dawn");
+
+      expect(syncService.fullSync).toHaveBeenCalledWith(true, { skipTokenRefresh: true });
+      expect(mustChange.askIfMarked).toHaveBeenCalledWith(userId, false);
+    });
+
+    it("does not ask after a sign-in without the master password", async () => {
+      await service.run(userId, null);
+      await service.run(userId, "");
+
+      expect(mustChange.askIfMarked).not.toHaveBeenCalled();
     });
   });
 });

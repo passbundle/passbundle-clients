@@ -33,6 +33,7 @@ import { AuthService } from "../../auth/abstractions/auth.service";
 import { AvatarService } from "../../auth/abstractions/avatar.service";
 import { TokenService } from "../../auth/abstractions/token.service";
 import { AuthenticationStatus } from "../../auth/enums/authentication-status";
+import { KEYKEEPER_MUST_CHANGE_PASSWORD } from "../../auth/keykeeper/must-change-password";
 import { KEYKEEPER_EMAIL_STOPPED } from "../../auth/keykeeper/recovery-waiting";
 import { ForceSetPasswordReason } from "../../auth/models/domain/force-set-password-reason";
 import { DomainSettingsService } from "../../autofill/services/domain-settings.service";
@@ -335,6 +336,14 @@ export class DefaultSyncService extends CoreSyncService {
     await this.stateProvider.setUserState(
       KEYKEEPER_EMAIL_STOPPED,
       response.keykeeperEmailStopped,
+      response.id,
+    );
+    // Keykeeper: whether "This wasn't me" marked the account for a new master
+    // password, asked at the next unlock or sign-in with it (DESIGN.md,
+    // "Sign-in history and 'This wasn't me'"; KeykeeperMustChangePassword).
+    await this.stateProvider.setUserState(
+      KEYKEEPER_MUST_CHANGE_PASSWORD,
+      response.keykeeperMustChangePassword,
       response.id,
     );
     await this.keyConnectorService.setUsesKeyConnector(response.usesKeyConnector, response.id);

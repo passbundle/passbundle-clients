@@ -71,4 +71,14 @@ describe("SecurityComponent", () => {
     expect(gettingBackInTab).toBeDefined();
     expect(gettingBackInTab?.textContent?.trim()).toBe("Getting back in");
   });
+
+  // Keykeeper: the "Sign-in history" tab in Settings, Security, which the recovery
+  // notices link to.
+  it("renders the 'Sign-in history' tab link pointing to sign-in-history", () => {
+    const el = fixture.nativeElement as HTMLElement;
+    const links = Array.from(el.querySelectorAll("bit-tab-link"));
+    const tab = links.find((link) => link.getAttribute("route") === "sign-in-history");
+    expect(tab).toBeDefined();
+    expect(tab?.textContent?.trim()).toBe("Sign-in history");
+  });
 });

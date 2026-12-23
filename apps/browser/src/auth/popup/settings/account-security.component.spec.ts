@@ -656,4 +656,33 @@ describe("AccountSecurityComponent", () => {
       );
     });
   });
+
+  // Keykeeper: "Sign-in history" opens the web vault's Settings page in a new tab.
+  describe("signInHistory", () => {
+    it("opens the web vault's Sign-in history Settings page in a new tab", async () => {
+      const envService = TestBed.inject(EnvironmentService) as MockProxy<EnvironmentService>;
+      (envService as unknown as { environment$: unknown }).environment$ = of({
+        getWebVaultUrl: () => "https://vault.example.test/",
+      });
+      const createNewTabSpy = jest
+        .spyOn(BrowserApi, "createNewTab")
+        .mockResolvedValue(undefined as never);
+
+      await component.ngOnInit();
+      fixture.detectChanges();
+
+      const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        '[data-testid="keykeeper-sign-in-history"]',
+      );
+      expect(button).not.toBeNull();
+      expect(button?.textContent).toContain("keykeeperSignInHistory-used-i18n");
+
+      button!.click();
+      await fixture.whenStable();
+
+      expect(createNewTabSpy).toHaveBeenCalledWith(
+        "https://vault.example.test/#/settings/security/sign-in-history",
+      );
+    });
+  });
 });

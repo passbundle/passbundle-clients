@@ -21,6 +21,7 @@ import { LogoutService } from "@bitwarden/auth/common";
 import { InternalPolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { ClientType, DeviceType } from "@bitwarden/common/enums";
@@ -173,6 +174,13 @@ export class LockComponent implements OnInit, OnDestroy {
 
   // Keykeeper: for "Forgot your master password?", which opens the web vault's page.
   private readonly keykeeperEnvironmentService = inject(EnvironmentService, { optional: true });
+
+  // Keykeeper: after "This wasn't me", an unlock with the master password asks
+  // for a new one before the vault opens (DESIGN.md, "Sign-in history and
+  // 'This wasn't me'").
+  private readonly keykeeperMustChangePassword = inject(KeykeeperMustChangePassword, {
+    optional: true,
+  });
 
   constructor(
     private accountService: AccountService,
@@ -662,6 +670,11 @@ export class LockComponent implements OnInit, OnDestroy {
         // Do not prevent unlock if there is an error evaluating policies
         this.logService.error(e);
       }
+
+      // Keykeeper: an account "This wasn't me" marked goes to the change
+      // password page before the vault opens. It asks the server, since the
+      // last sync may be from before (KeykeeperMustChangePassword).
+      await this.keykeeperMustChangePassword?.askIfMarked(userId, true);
     }
 
     if (this.platformUtilsService.getClientType() == ClientType.Web) {

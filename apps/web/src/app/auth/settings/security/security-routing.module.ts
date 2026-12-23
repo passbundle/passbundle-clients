@@ -6,6 +6,7 @@ import { DeviceManagementComponent } from "@bitwarden/angular/auth/device-manage
 import { SessionTimeoutComponent } from "../../../key-management/session-timeout/session-timeout.component";
 import { KeykeeperGettingBackInComponent } from "../../../keykeeper/getting-back-in/getting-back-in.component";
 import { KeykeeperOwnPasskeyAskAgainComponent } from "../../../keykeeper/passkeys/own-passkey-ask-again.component";
+import { KeykeeperSignInHistoryComponent } from "../../../keykeeper/sign-in-history/sign-in-history.component";
 import { TwoFactorSetupComponent } from "../two-factor/two-factor-setup.component";
 
 import { PasswordSettingsComponent } from "./password-settings/password-settings.component";
@@ -57,6 +58,14 @@ const routes: Routes = [
         path: "getting-back-in",
         component: KeykeeperGettingBackInComponent,
         data: { titleId: "keykeeperGettingBackIn" },
+      },
+      // Keykeeper: the devices signed in now and the sign-ins of the last 90 days,
+      // with "Sign out this device" (DESIGN.md, "Sign-in history and 'This wasn't
+      // me'"). The recovery notices link here.
+      {
+        path: "sign-in-history",
+        component: KeykeeperSignInHistoryComponent,
+        data: { titleId: "keykeeperSignInHistory" },
       },
     ],
   },

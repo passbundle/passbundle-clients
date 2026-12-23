@@ -66,6 +66,7 @@ describe("the Plan page in words", () => {
         note: FREE_NOTE,
         noteIsPremium: true,
         action: null,
+        stayOn: null,
       });
     });
 
@@ -150,6 +151,7 @@ describe("the Plan page in words", () => {
         note: null,
         noteIsPremium: false,
         action: null,
+        stayOn: null,
       });
     });
 
@@ -401,6 +403,11 @@ describe("the Plan page while a payment for Families is under way", () => {
     expect(w.gives).not.toContain("Any number of people");
     expect(w.action).toEqual({ action: "pay", label: "Open the payment page" });
     expect(planToPayFor(pending)).toBe("families");
+    // And a way to stay on Business instead: a card, for Business billed by the day.
+    expect(w.stayOn).toEqual({
+      plan: "business",
+      label: "Stay on Business and add a card instead",
+    });
   });
 
   it("a family on Families' trial: says so, and its button opens the same page", () => {
@@ -417,6 +424,8 @@ describe("the Plan page while a payment for Families is under way", () => {
     expect(w.status).toEqual(["Trial until December 15, 2026", PENDING]);
     expect(w.gives).toContain(HELD);
     expect(w.action?.label).toBe("Open the payment page");
+    // A family is sold Families only: no second button.
+    expect(w.stayOn).toBeNull();
   });
 
   it("once it's settled: as before, with no line about it", () => {
@@ -441,6 +450,7 @@ describe("the Plan page while a payment for Families is under way", () => {
     );
     expect(w.status).toContain(PENDING);
     expect(w.action).toBeNull();
+    expect(w.stayOn).toBeNull();
   });
 
   it("is only an organization's", () => {

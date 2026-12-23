@@ -10,7 +10,10 @@ import {
 
 import { KeykeeperPricingLinkComponent } from "@bitwarden/angular/billing/keykeeper";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
-import { KeykeeperPlanEnforced } from "@bitwarden/common/billing/keykeeper/keykeeper-plan";
+import {
+  KeykeeperPlanEnforced,
+  KeykeeperPlanName,
+} from "@bitwarden/common/billing/keykeeper/keykeeper-plan";
 import {
   InvoiceRow,
   invoiceRows,
@@ -18,6 +21,7 @@ import {
 } from "@bitwarden/common/billing/keykeeper/plan-invoices";
 import {
   dateInWords,
+  PlanAction,
   planPageWords,
   PlanWhose,
   translateWith,
@@ -91,6 +95,18 @@ import { planInvoices, providerPageAddress } from "./plan-api";
           [bitAction]="openProviderPage"
         >
           {{ action.label }}
+        </button>
+      }
+      @if (w.stayOn; as stayOn) {
+        <button
+          bitButton
+          buttonType="secondary"
+          type="button"
+          class="tw-mt-6 tw-ms-2"
+          data-testid="keykeeper-plan-stay-on"
+          [bitAction]="stayOnInstead"
+        >
+          {{ stayOn.label }}
         </button>
       }
       @if (invoices(); as rows) {
@@ -219,8 +235,28 @@ export class KeykeeperPlanViewComponent {
     if (action == null) {
       return;
     }
+    await this.open(action);
+  };
+
+  /** The second button: paying for the plan it names instead (Business, while Families is under way). */
+  protected readonly stayOnInstead = async () => {
+    const stayOn = this.words().stayOn;
+    if (stayOn == null) {
+      return;
+    }
+    await this.open("pay", stayOn.plan);
+  };
+
+  /** Opens the provider's page for `action`, paying for `payFor` where it's a page to pay. */
+  private async open(action: PlanAction, payFor?: KeykeeperPlanName) {
     try {
-      const address = await providerPageAddress(this.apiService, action, this.whose(), this.plan());
+      const address = await providerPageAddress(
+        this.apiService,
+        action,
+        this.whose(),
+        this.plan(),
+        payFor,
+      );
       this.platformUtils.launchUri(address);
     } catch (e) {
       this.toastService.showToast({ variant: "error", message: plainErrorMessage(e) });
@@ -234,5 +270,5 @@ export class KeykeeperPlanViewComponent {
         // The page refreshes at the next sync.
       });
     }
-  };
+  }
 }

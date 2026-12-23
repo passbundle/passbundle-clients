@@ -159,6 +159,48 @@ describe("KeykeeperPlanViewComponent", () => {
     expect(syncService.fullSync).toHaveBeenCalledWith(true);
   });
 
+  it("while a payment for Families is under way on a Business trial, offers staying on Business, which pays for Business", async () => {
+    await render(
+      plan({
+        state: "trial",
+        freeUntil: DEC_15,
+        freeWhy: "trial",
+        canPay: true,
+        familiesPending: true,
+      }),
+    );
+    api.send.mockResolvedValue({ url: "https://pay.example.test/session/2" });
+    const stayOn = fixture.debugElement.query(By.css('[data-testid="keykeeper-plan-stay-on"]'));
+    expect(stayOn.nativeElement.textContent.trim()).toBe("Stay on Business and add a card instead");
+    stayOn.nativeElement.click();
+    await fixture.whenStable();
+
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/plan/pay",
+      { organization: "org-1", plan: "business" },
+      true,
+      true,
+    );
+    expect(platformUtils.launchUri).toHaveBeenCalledWith("https://pay.example.test/session/2");
+    expect(syncService.fullSync).toHaveBeenCalledWith(true);
+  });
+
+  it("has no second button otherwise", async () => {
+    await render(
+      plan({
+        plan: "families",
+        state: "trial",
+        freeUntil: DEC_15,
+        freeWhy: "trial",
+        people: 6,
+        canPay: true,
+        familiesPending: true,
+      }),
+    );
+    expect(fixture.debugElement.query(By.css('[data-testid="keykeeper-plan-stay-on"]'))).toBeNull();
+  });
+
   it("syncs after opening a page to pay, never after one that couldn't be opened", async () => {
     await render(plan({ plan: "families", state: "ended", people: 6, canPay: true }));
     api.send.mockRejectedValue(

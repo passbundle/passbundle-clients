@@ -200,7 +200,7 @@ export function billedByTheDay(plan: KeykeeperPlanEnforced, whose: PlanWhose): b
 /**
  * The plan a "pay" button pays for: a person on Free pays for Premium, and an
  * organization with a payment for Families under way pays for Families, which
- * opens that same page again (the server never makes a second one).
+ * opens that same page again while it's open (once it has expired, a new one).
  */
 export function planToPayFor(plan: KeykeeperPlanEnforced): KeykeeperPlanName | null {
   if (plan.familiesPending === true) {
@@ -224,6 +224,12 @@ export type PlanPageWords = {
   noteIsPremium: boolean;
   /** The button's label, or null for no button. */
   action: { action: PlanAction; label: string } | null;
+  /**
+   * A second button, while a payment for Families is under way on a Business
+   * trial: paying for Business instead, which closes the page for Families
+   * and ends its hold. Null otherwise.
+   */
+  stayOn: { plan: KeykeeperPlanName; label: string } | null;
 };
 
 /**
@@ -300,6 +306,8 @@ export function planPageWords(
   }
 
   const action = planAction(plan);
+  const stayOnBusiness =
+    action === "pay" && familiesPending(plan, whose) && plan.plan === "business";
   return {
     name: t(planNameKey(plan)),
     status: statusLines(plan, whose, t, date),
@@ -322,5 +330,13 @@ export function planPageWords(
                     : "keykeeperPlanPay",
             ),
           },
+    stayOn: stayOnBusiness
+      ? {
+          plan: "business",
+          label: t(
+            billedByTheDay(plan, whose) ? "keykeeperPlanAddCardInstead" : "keykeeperPlanPayInstead",
+          ),
+        }
+      : null,
   };
 }

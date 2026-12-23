@@ -55,10 +55,8 @@ describe("KeykeeperOrganizationPlanComponent", () => {
   let syncService: MockProxy<SyncService>;
   let organizations: BehaviorSubject<Organization[]>;
 
+  /** Renders the page for a plan, with the server answering as `api` says by then. */
   async function render(p: KeykeeperPlanEnforced) {
-    api = mock<ApiService>();
-    syncService = mock<SyncService>();
-    syncService.fullSync.mockResolvedValue(true);
     organizations = new BehaviorSubject<Organization[]>([family(p)]);
     const organizationService = mock<OrganizationService>();
     organizationService.organizations$.mockReturnValue(organizations);
@@ -81,13 +79,18 @@ describe("KeykeeperOrganizationPlanComponent", () => {
     fixture.detectChanges();
   }
 
-  const asked = () =>
-    api.send.mock.calls.filter(
-      ([method, path]) => method === "GET" && path === "/keykeeper/plan?organization=org-1",
+  const asked = (how: "look" | "read" = "look") =>
+    api.send.mock.calls.filter(([method, path]) =>
+      how === "look"
+        ? method === "POST" && path === "/keykeeper/plan/look"
+        : method === "GET" && path === "/keykeeper/plan?organization=org-1",
     ).length;
 
   beforeEach(() => {
     jest.useFakeTimers();
+    api = mock<ApiService>();
+    syncService = mock<SyncService>();
+    syncService.fullSync.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -95,44 +98,77 @@ describe("KeykeeperOrganizationPlanComponent", () => {
     jest.useRealTimers();
   });
 
-  it("asks every few seconds while the payment is under way, and syncs once it has settled", async () => {
-    await render(plan({ familiesPending: true }));
+  it("asks at once and every few seconds while the payment is under way, has the server ask the provider, and syncs once and stops when it has settled", async () => {
     api.send.mockResolvedValue({ ...plan({}), familiesPending: true });
+    await render(plan({ familiesPending: true }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(asked()).toBe(1);
+    expect(api.send).toHaveBeenCalledWith(
+      "POST",
+      "/keykeeper/plan/look",
+      { organization: "org-1" },
+      true,
+      true,
+    );
 
     await jest.advanceTimersByTimeAsync(FAMILIES_PENDING_CHECK_MS);
-    expect(asked()).toBe(1);
+    expect(asked()).toBe(2);
     expect(syncService.fullSync).not.toHaveBeenCalled();
 
     // Settled: the plan is Families, paid for, with nothing under way.
     api.send.mockResolvedValue({ ...plan({ state: "active" }) });
     await jest.advanceTimersByTimeAsync(FAMILIES_PENDING_CHECK_MS);
-    expect(asked()).toBe(2);
+    expect(asked()).toBe(3);
     expect(syncService.fullSync).toHaveBeenCalledWith(true);
 
-    // The sync brings the plan as it is: the page stops asking.
+    // It stops asking, even before the sync brings the plan as it is.
+    await jest.advanceTimersByTimeAsync(3 * FAMILIES_PENDING_CHECK_MS);
+    expect(asked()).toBe(3);
     organizations.next([family(plan({ state: "active" }))]);
     fixture.detectChanges();
     await jest.advanceTimersByTimeAsync(3 * FAMILIES_PENDING_CHECK_MS);
-    expect(asked()).toBe(2);
+    expect(asked()).toBe(3);
   });
 
   it("asks when its window comes back into focus", async () => {
+    api.send.mockResolvedValue({ ...plan({}), familiesPending: true });
     await render(plan({ familiesPending: true }));
-    api.send.mockResolvedValue({ ...plan({ state: "active" }) });
-
-    window.dispatchEvent(new Event("focus"));
     await jest.advanceTimersByTimeAsync(0);
     expect(asked()).toBe(1);
+
+    api.send.mockResolvedValue({ ...plan({ state: "active" }) });
+    window.dispatchEvent(new Event("focus"));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(asked()).toBe(2);
     expect(syncService.fullSync).toHaveBeenCalledWith(true);
   });
 
+  it("reads what the server has, for someone who can't pay", async () => {
+    api.send.mockResolvedValue({ ...plan({}), familiesPending: true });
+    await render(plan({ familiesPending: true, canPay: false }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(asked("read")).toBe(1);
+    expect(asked("look")).toBe(0);
+  });
+
   it("keeps asking when the server can't be asked", async () => {
-    await render(plan({ familiesPending: true }));
     api.send.mockRejectedValue(new Error("offline"));
+    await render(plan({ familiesPending: true }));
 
     await jest.advanceTimersByTimeAsync(2 * FAMILIES_PENDING_CHECK_MS);
-    expect(asked()).toBe(2);
+    expect(asked()).toBe(3);
     expect(syncService.fullSync).not.toHaveBeenCalled();
+  });
+
+  it("syncs once and stops when the plan is no longer theirs to see", async () => {
+    api.send.mockRejectedValue(Object.assign(new Error("Plan not found"), { statusCode: 404 }));
+    await render(plan({ familiesPending: true }));
+
+    await jest.advanceTimersByTimeAsync(0);
+    expect(syncService.fullSync).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(3 * FAMILIES_PENDING_CHECK_MS);
+    expect(asked()).toBe(1);
+    expect(syncService.fullSync).toHaveBeenCalledTimes(1);
   });
 
   it("asks nothing when no payment is under way", async () => {
@@ -142,5 +178,6 @@ describe("KeykeeperOrganizationPlanComponent", () => {
     window.dispatchEvent(new Event("focus"));
     await jest.advanceTimersByTimeAsync(0);
     expect(asked()).toBe(0);
+    expect(asked("read")).toBe(0);
   });
 });

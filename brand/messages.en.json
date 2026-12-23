@@ -1978,6 +1978,12 @@
   "keykeeperPlanPayUnderWay": {
     "message": "Open the payment page"
   },
+  "keykeeperPlanAddCardInstead": {
+    "message": "Stay on Business and add a card instead"
+  },
+  "keykeeperPlanPayInstead": {
+    "message": "Stay on Business and set up payment instead"
+  },
   "keykeeperPlanManage": {
     "message": "Manage payment"
   },

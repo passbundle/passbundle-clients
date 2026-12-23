@@ -12,6 +12,7 @@ import {
   KeykeeperPlan,
   KeykeeperPlanEnforced,
   keykeeperPlanFrom,
+  KeykeeperPlanName,
 } from "@bitwarden/common/billing/keykeeper/keykeeper-plan";
 import {
   KeykeeperPlanInvoice,
@@ -47,6 +48,25 @@ export async function poolPlan(apiService: ApiService, mspId: string): Promise<K
   return keykeeperPlanFrom(answer);
 }
 
+/**
+ * An organization's plan after the server asks the provider about it now (at
+ * most once a minute; otherwise as the server has it), for whoever may pay
+ * for it.
+ */
+export async function lookAtOrganizationPlan(
+  apiService: ApiService,
+  orgId: string,
+): Promise<KeykeeperPlan> {
+  const answer = await apiService.send(
+    "POST",
+    "/keykeeper/plan/look",
+    { organization: orgId },
+    true,
+    true,
+  );
+  return keykeeperPlanFrom(answer);
+}
+
 /** An organization's plan as the server has it now, for whoever manages it. */
 export async function organizationPlan(
   apiService: ApiService,
@@ -71,11 +91,10 @@ export async function providerPageAddress(
   action: PlanAction,
   whose: PlanWhose,
   plan: KeykeeperPlanEnforced,
+  payFor: KeykeeperPlanName | null = planToPayFor(plan),
 ): Promise<string> {
   const body =
-    action === "pay"
-      ? { ...whoseFields(whose), plan: planToPayFor(plan) }
-      : { ...whoseFields(whose) };
+    action === "pay" ? { ...whoseFields(whose), plan: payFor } : { ...whoseFields(whose) };
   const answer = await apiService.send("POST", `/keykeeper/plan/${action}`, body, true, true);
   const address = (answer as { url?: unknown } | null)?.url;
   if (typeof address !== "string" || !address.startsWith("https://")) {

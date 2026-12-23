@@ -10,4 +10,11 @@ export class DefaultDeviceManagementComponentService implements DeviceManagement
   showHeaderInformation(): boolean {
     return true;
   }
+
+  /**
+   * Keykeeper: "Sign out" for each device signed in now, in the web client
+   */
+  showSignOut(): boolean {
+    return true;
+  }
 }

@@ -21,6 +21,7 @@ function makeDevice(overrides: Partial<DeviceDisplayData> = {}): DeviceDisplayDa
     loginStatus: "",
     pendingAuthRequest: null,
     recentlyActiveText: "",
+    canSignOut: false,
     ...overrides,
   };
 }

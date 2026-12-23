@@ -10,4 +10,11 @@ export class ExtensionDeviceManagementComponentService implements DeviceManageme
   showHeaderInformation(): boolean {
     return false;
   }
+
+  /**
+   * Keykeeper: no "Sign out" here; the web vault's Devices page has it
+   */
+  showSignOut(): boolean {
+    return false;
+  }
 }

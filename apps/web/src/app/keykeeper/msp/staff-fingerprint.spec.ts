@@ -13,8 +13,11 @@ describe("Staff fingerprint phrases", () => {
       userId: "user-dana",
       keykeeperKemPublicKey: key.publicKeyBase64(),
     });
-    expect(phrase).toBe((await hybridFingerprintPhrase("user-dana", key.publicKey)).join("-"));
-    expect(phrase!.split("-")).toHaveLength(8);
+    // Count the words from the word list, not by splitting the joined phrase: some words
+    // (like "drop-down") have a hyphen of their own.
+    const words = await hybridFingerprintPhrase("user-dana", key.publicKey);
+    expect(words).toHaveLength(8);
+    expect(phrase).toBe(words.join("-"));
     // Another account id, the same key: another phrase.
     expect(
       await staffPhrase({ userId: "user-lee", keykeeperKemPublicKey: key.publicKeyBase64() }),
@@ -36,7 +39,9 @@ describe("Staff fingerprint phrases", () => {
       { userId: "user-new", keykeeperKemPublicKey: null },
     ]);
     expect([...phrases.keys()]).toEqual(["user-dana"]);
-    expect(phrases.get("user-dana")!.split("-")).toHaveLength(8);
+    const words = await hybridFingerprintPhrase("user-dana", key.publicKey);
+    expect(words).toHaveLength(8);
+    expect(phrases.get("user-dana")).toBe(words.join("-"));
   });
 
   it("say what to compare and how, in one line", () => {

@@ -2197,4 +2197,94 @@ describe("AutofillInlineMenuList", () => {
       );
     });
   });
+
+  // Keykeeper: a one-time code that runs out while the menu is open
+  // (keykeeper/inline-menu-codes.ts). The list keeps its rows and changes the
+  // code, so a pick made as the code changes isn't lost, and a list that is
+  // drawn again stops the old rows' countdowns.
+  describe("Keykeeper: a one-time code that runs out while the menu is open", () => {
+    const codeLogin = (totp: string, custom = {}) =>
+      createAutofillOverlayCipherDataMock(1, {
+        type: CipherType.Login,
+        login: { totp, totpField: true },
+        ...custom,
+      });
+    const list = () => autofillInlineMenuList!["inlineMenuListContainer"] as HTMLDivElement;
+    const fillButton = () => list().querySelector<HTMLButtonElement>(".fill-cipher-button")!;
+    const shownCode = () => list().querySelector('[data-testid="totp-code"]')?.textContent;
+    const refreshes = () =>
+      (globalThis.parent.postMessage as jest.Mock).mock.calls.filter(
+        ([message]) => message?.command === "refreshOverlayCiphers",
+      ).length;
+    const send = async (ciphers: InlineMenuCipherData[]) => {
+      postWindowMessage({
+        command: "updateAutofillInlineMenuListCiphers",
+        ciphers,
+        token: "test-token",
+      });
+      await flushPromises();
+    };
+    const open = async (ciphers: InlineMenuCipherData[]) => {
+      postWindowMessage(
+        createInitAutofillInlineMenuListMessageMock({
+          inlineMenuFillType: CipherType.Login,
+          ciphers,
+          portKey,
+        }),
+      );
+      await flushPromises();
+    };
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("shows the new code in the same row, and the keyboard stays on its button", async () => {
+      await open([codeLogin("123456")]);
+      const button = fillButton();
+      button.focus();
+      expect(autofillInlineMenuList!["shadowDom"].activeElement).toBe(button);
+
+      await send([codeLogin("654321")]);
+
+      expect(fillButton()).toBe(button);
+      expect(autofillInlineMenuList!["shadowDom"].activeElement).toBe(button);
+      expect(shownCode()).toBe("654 321");
+    });
+
+    it("draws the list again when more than the codes changed", async () => {
+      await open([codeLogin("123456")]);
+      const button = fillButton();
+
+      await send([codeLogin("654321", { name: "Renamed login" })]);
+
+      expect(fillButton()).not.toBe(button);
+      expect(fillButton().getAttribute("aria-label")).toContain("Renamed login");
+      expect(shownCode()).toBe("654 321");
+    });
+
+    it("asks for the next code only once its 30 seconds have begun", async () => {
+      // Under half a second before the code runs out, where a second rounded
+      // to the nearest one already reads as the next period.
+      jest.useFakeTimers({ now: 1_800_000_000_000 - 400 });
+      await open([codeLogin("123456")]);
+      expect(refreshes()).toBe(0);
+
+      jest.advanceTimersByTime(1_000);
+      expect(refreshes()).toBe(1);
+    });
+
+    it("asks for the items again once when a code runs out, not once more for every time the list was drawn", async () => {
+      // Four seconds before a code runs out.
+      jest.useFakeTimers({ now: 1_800_000_000_000 - 4_000 });
+      await open([codeLogin("123456")]);
+
+      jest.advanceTimersByTime(5_000);
+      expect(refreshes()).toBe(1);
+
+      await send([codeLogin("654321", { name: "Renamed login" })]);
+      jest.advanceTimersByTime(30_000);
+      expect(refreshes()).toBe(2);
+    });
+  });
 });

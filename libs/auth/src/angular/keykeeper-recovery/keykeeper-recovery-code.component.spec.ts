@@ -70,6 +70,15 @@ describe("KeykeeperRecoveryCodeComponent", () => {
     fixture.detectChanges();
   }
 
+  it("sweeps what a recovery's release gave out of storage once past its end, when it opens", async () => {
+    const sweep = jest.spyOn(KeykeeperRecoveryService.prototype, "sweep");
+
+    await render();
+
+    expect(sweep).toHaveBeenCalled();
+    sweep.mockRestore();
+  });
+
   it("fills in the email, which stays editable", async () => {
     await render(EMAIL);
 

@@ -50,6 +50,11 @@ export class KeykeeperRecoveryBannerComponent {
   /** The email on the sign-in page. */
   readonly email = input<string | null | undefined>("");
 
+  constructor() {
+    // What a request's release gave goes once the request has ended.
+    void this.recovery.sweep();
+  }
+
   private readonly kept = toSignal(
     toObservable(this.email).pipe(switchMap((email) => this.recovery.kept$(email))),
     { initialValue: null },

@@ -36,6 +36,15 @@ describe("KeykeeperForgotMasterPasswordComponent", () => {
     fixture.detectChanges();
   }
 
+  it("sweeps what a recovery's release gave out of storage once past its end, when it opens", async () => {
+    const sweep = jest.spyOn(KeykeeperRecoveryService.prototype, "sweep");
+
+    await render({});
+
+    expect(sweep).toHaveBeenCalled();
+    sweep.mockRestore();
+  });
+
   it("shows the email and one choice, Use my recovery code", async () => {
     await render({ email: "ana@example.test" });
 

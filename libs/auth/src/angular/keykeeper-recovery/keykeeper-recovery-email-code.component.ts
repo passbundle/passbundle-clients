@@ -171,6 +171,8 @@ export class KeykeeperRecoveryEmailCodeComponent implements OnInit, OnDestroy {
   };
 
   async ngOnInit(): Promise<void> {
+    // What a request's release gave goes once the request has ended.
+    void this.recovery.sweep();
     let current = this.recovery.inProgress();
     if (current?.id == null) {
       // The extension's popup closes while someone reads their email; opened

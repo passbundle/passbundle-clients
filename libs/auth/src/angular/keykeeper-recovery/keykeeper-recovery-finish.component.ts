@@ -258,6 +258,8 @@ export class KeykeeperRecoveryFinishComponent implements OnInit {
   private readonly password = signal<PasswordInputResult | null>(null);
 
   async ngOnInit(): Promise<void> {
+    // What a request's release gave goes once the request has ended.
+    void this.recovery.sweep();
     const current = this.recovery.inProgress();
     if (current?.id == null || current.token == null || current.kind !== "code") {
       // A reload: the sign-in page offers the request again ("Go to it").

@@ -1,6 +1,7 @@
 import { MockProxy, mock } from "jest-mock-extended";
 
 import { SsoLoginServiceAbstraction } from "@bitwarden/common/auth/abstractions/sso-login.service.abstraction";
+import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
 import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-migrator/encrypted-migrator.abstraction";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
@@ -211,6 +212,41 @@ describe("DefaultLoginSuccessHandlerService", () => {
       expect(mustChange.askIfMarked).toHaveBeenCalledTimes(2);
       expect(mustChange.askIfMarked).toHaveBeenNthCalledWith(1, userId, false);
       expect(mustChange.askIfMarked).toHaveBeenNthCalledWith(2, userId, false);
+    });
+  });
+  // Keykeeper: a sign-in to an account forgets a recovery this device kept for
+  // its email on this server, with what its release gave (DESIGN.md, "The
+  // recovery code (D47.1)", "Using it", step 5).
+  describe("a recovery kept for the account", () => {
+    let keptRecoveries: MockProxy<KeykeeperKeptRecoveries>;
+
+    beforeEach(() => {
+      keptRecoveries = mock<KeykeeperKeptRecoveries>();
+      keptRecoveries.forgetAccount.mockResolvedValue(undefined);
+      service = new DefaultLoginSuccessHandlerService(
+        loginEmailService,
+        ssoLoginService,
+        syncService,
+        userAsymmetricKeysRegenerationService,
+        encryptedMigrator,
+        undefined,
+        undefined,
+        undefined,
+        keptRecoveries,
+      );
+    });
+
+    it("is forgotten at any sign-in to it", async () => {
+      await service.run(userId, null);
+
+      expect(keptRecoveries.forgetAccount).toHaveBeenCalledWith(userId);
+    });
+
+    it("doesn't hold the sign-in up when it can't be forgotten now", async () => {
+      keptRecoveries.forgetAccount.mockRejectedValue(new Error("storage"));
+
+      await expect(service.run(userId, "seven owls hum softly at dawn")).resolves.toBeUndefined();
+      expect(syncService.fullSync).toHaveBeenCalled();
     });
   });
 });

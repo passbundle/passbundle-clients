@@ -131,6 +131,7 @@ import {
   DeepLinkRedirectService,
   NoopDeepLinkRedirectService,
 } from "@bitwarden/common/auth/deep-link-redirect";
+import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
 import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import {
   NoopOrganizationInviteService,
@@ -2082,6 +2083,15 @@ const safeProviders: SafeProvider[] = [
       LogService,
     ],
   }),
+  // Keykeeper: what this device keeps of an account recovery it's following,
+  // swept and forgotten outside the recovery pages: at a sign-in to that
+  // account, its sign-out, and app start (DESIGN.md, "The recovery code
+  // (D47.1)", "Using it", step 5).
+  safeProvider({
+    provide: KeykeeperKeptRecoveries,
+    useClass: KeykeeperKeptRecoveries,
+    deps: [GlobalStateProvider, EnvironmentService, AccountServiceAbstraction],
+  }),
   safeProvider({
     provide: LoginSuccessHandlerService,
     useClass: DefaultLoginSuccessHandlerService,
@@ -2094,6 +2104,7 @@ const safeProviders: SafeProvider[] = [
       KeykeeperMasterPasswordRecheck,
       KeykeeperSigningKeyCheck,
       KeykeeperMustChangePassword,
+      KeykeeperKeptRecoveries,
     ],
   }),
   safeProvider({

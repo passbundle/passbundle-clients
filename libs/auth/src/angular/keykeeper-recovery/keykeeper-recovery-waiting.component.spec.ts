@@ -137,6 +137,15 @@ describe("KeykeeperRecoveryWaitingComponent", () => {
     jest.useRealTimers();
   });
 
+  it("sweeps what a recovery's release gave out of storage once past its end, when it opens", async () => {
+    const sweep = jest.spyOn(KeykeeperRecoveryService.prototype, "sweep");
+
+    await render();
+
+    expect(sweep).toHaveBeenCalled();
+    sweep.mockRestore();
+  });
+
   it("says when the vault opens on this device, in the person's locale and time zone", async () => {
     await render();
 

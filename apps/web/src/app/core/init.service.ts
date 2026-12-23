@@ -12,6 +12,7 @@ import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
+import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { TwoFactorService } from "@bitwarden/common/auth/two-factor";
 import { EventUploadService as EventUploadServiceAbstraction } from "@bitwarden/common/dirt/event-logs";
@@ -52,6 +53,7 @@ export class InitService {
   private readonly keykeeperRecoveryAtUnlock = inject(KeykeeperRecoveryAtUnlockService);
   // Keykeeper: a tab stays unlocked across a reload, within its timeout.
   private readonly keykeeperReloadKey = inject(KeykeeperReloadKeyService);
+  private readonly keykeeperKeptRecoveries = inject(KeykeeperKeptRecoveries);
   // Keykeeper: prompts for the account's sign-ins on new devices.
   private readonly keykeeperNewDeviceApprovals = inject(KeykeeperNewDeviceApprovalsService);
   // Keykeeper: prompts and notices for requests waiting to get into the account.
@@ -125,6 +127,13 @@ export class InitService {
         await this.keykeeperReloadKey.restore(activeAccount.id);
       }
       this.keykeeperReloadKey.start();
+      // Keykeeper: what a recovery's release gave never stays past its
+      // request's end (KeykeeperKeptRecoveries).
+      try {
+        await this.keykeeperKeptRecoveries.sweep();
+      } catch {
+        // The next recovery page or start sweeps it.
+      }
 
       this.serverNotificationsService.startListening();
       await this.vaultTimeoutService.init(true);

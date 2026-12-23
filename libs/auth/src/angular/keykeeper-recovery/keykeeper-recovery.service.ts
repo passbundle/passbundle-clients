@@ -6,14 +6,25 @@
 // the browser's own storage (the web vault's local storage, the extension's
 // disk storage), by server address and email, so someone can close the
 // browser and come back to it from the sign-in page. Never the proof or the
-// words: those stay in memory.
+// words: those stay in memory. What a release gave is kept with it only until
+// the request's end (kept-recovery.ts), and every recovery page sweeps what's
+// past its end out of storage when it opens (`sweep`).
 
 import { inject, Injectable } from "@angular/core";
 import { combineLatest, firstValueFrom, map, Observable, of } from "rxjs";
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import {
-  keykeeperParseServerDate,
+  KEYKEEPER_RECOVERY_REQUESTS,
+  KeykeeperKeptRecoveries,
+  KeykeeperKeptRecoveryRequest,
+  KeykeeperKeptRelease,
+  keykeeperLiveKeptRecoveries,
+  keykeeperRecoveryKey,
+  KeykeeperReleaseToKeep,
+  keykeeperStampRelease,
+} from "@bitwarden/common/auth/keykeeper/kept-recovery";
+import {
   keykeeperRecoveryRequestStatus,
   KeykeeperRecoveryStage,
   KeykeeperRecoveryStatus,
@@ -21,11 +32,7 @@ import {
 } from "@bitwarden/common/auth/keykeeper/recovery-request";
 import { fetchKeykeeperSecondStepConfig } from "@bitwarden/common/auth/keykeeper/second-step-config";
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
-import {
-  GlobalStateProvider,
-  KeyDefinition,
-  KEYKEEPER_DISK,
-} from "@bitwarden/common/platform/state";
+import { GlobalStateProvider } from "@bitwarden/common/platform/state";
 
 /** Our pages, the same in the web vault and the extension. */
 export const KEYKEEPER_RECOVERY_ROUTES = {
@@ -37,108 +44,12 @@ export const KEYKEEPER_RECOVERY_ROUTES = {
   lostSecondStep: "/keykeeper-recovery/lost-second-step",
 } as const;
 
-/** A request kept on this device so someone can come back to it. */
-export type KeykeeperKeptRecoveryRequest = {
-  id: string;
-  /** This device's token for the request. */
-  token: string;
-  /** "code" or "second-step". */
-  kind: string;
-  /** When it opens; null until the wait starts. */
-  endsAt: string | null;
-  /** Two-step login is turned off when it finishes. */
-  endsTwoStep: boolean;
-  /**
-   * Once the server opened it after the wait: what only that answer carries,
-   * all of it what the server keeps too and opens only with the words (the
-   * wrap, and the private keys under the user key), so a page closed while
-   * the new master password and code are written can still finish with a
-   * fresh session, which carries none of it (DESIGN.md, "The recovery
-   * session", "Finishing in time").
-   */
-  released?: KeykeeperKeptRelease;
+export {
+  KEYKEEPER_RECOVERY_REQUESTS,
+  keykeeperRecoveryKey,
+  type KeykeeperKeptRecoveryRequest,
+  type KeykeeperKeptRelease,
 };
-
-/** What a request's release gave, kept with the request until it finishes. */
-export type KeykeeperKeptRelease = {
-  wrap: string;
-  userId: string;
-  privateKey: string;
-  kemPrivateKey: string | null;
-  kdf: { kdfType: number; iterations: number; memory?: number; parallelism?: number };
-};
-
-const whole = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-
-/** A kept release as storage gives it back, or undefined when it isn't whole. */
-function readKeptRelease(value: unknown): KeykeeperKeptRelease | undefined {
-  if (value == null || typeof value !== "object") {
-    return undefined;
-  }
-  const r = value as Record<string, unknown>;
-  const k = (r.kdf ?? {}) as Record<string, unknown>;
-  const wrap = text(r.wrap);
-  const userId = text(r.userId);
-  const privateKey = text(r.privateKey);
-  const kdfType = whole(k.kdfType);
-  const iterations = whole(k.iterations);
-  if (
-    wrap == null ||
-    userId == null ||
-    privateKey == null ||
-    kdfType == null ||
-    iterations == null
-  ) {
-    return undefined;
-  }
-  return {
-    wrap,
-    userId,
-    privateKey,
-    kemPrivateKey: text(r.kemPrivateKey),
-    kdf: { kdfType, iterations, memory: whole(k.memory), parallelism: whole(k.parallelism) },
-  };
-}
-
-const text = (value: unknown): string | null =>
-  typeof value === "string" && value !== "" ? value : null;
-
-/** Kept requests as storage gives them back, dropping any that aren't whole. */
-function readKeptRequests(value: unknown): Record<string, KeykeeperKeptRecoveryRequest> {
-  const kept: Record<string, KeykeeperKeptRecoveryRequest> = {};
-  if (value == null || typeof value !== "object") {
-    return kept;
-  }
-  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
-    const r = (raw ?? {}) as Record<string, unknown>;
-    const id = text(r.id);
-    const token = text(r.token);
-    const kind = text(r.kind);
-    if (id == null || token == null || kind == null) {
-      continue;
-    }
-    kept[key] = {
-      id,
-      token,
-      kind,
-      endsAt: keykeeperParseServerDate(r.endsAt) == null ? null : (r.endsAt as string),
-      endsTwoStep: r.endsTwoStep === true,
-      released: readKeptRelease(r.released),
-    };
-  }
-  return kept;
-}
-
-/** Requests this device is following, by server address and email. */
-export const KEYKEEPER_RECOVERY_REQUESTS = new KeyDefinition<
-  Record<string, KeykeeperKeptRecoveryRequest>
->(KEYKEEPER_DISK, "recoveryRequests", { deserializer: readKeptRequests });
-
-/** Where a request is kept: the server's address and the email, lowercased. */
-export function keykeeperRecoveryKey(serverAddress: string, email: string): string {
-  return `${serverAddress} ${email.trim().toLowerCase()}`;
-}
 
 /** The request in progress on this page, in memory. */
 export type KeykeeperRecoveryInProgress = {
@@ -242,7 +153,14 @@ export class KeykeeperRecoveryService {
     return combineLatest([
       this.environmentService.environment$,
       this.stateProvider.get(KEYKEEPER_RECOVERY_REQUESTS).state$,
-    ]).pipe(map(([env, kept]) => kept?.[keykeeperRecoveryKey(env.getApiUrl(), address)] ?? null));
+    ]).pipe(
+      // Read as it may still be used now: storage that skips the
+      // deserializer gives it back as it was stored.
+      map(
+        ([env, kept]) =>
+          keykeeperLiveKeptRecoveries(kept)[keykeeperRecoveryKey(env.getApiUrl(), address)] ?? null,
+      ),
+    );
   }
 
   /** Follows the request kept for `email` again ("Go to it"); false when there's none. */
@@ -267,18 +185,35 @@ export class KeykeeperRecoveryService {
 
   /**
    * Keeps what the request's release gave beside the kept request for
-   * `email`, so the page can finish after a close or a reload.
+   * `email`, so the page can finish after a close or a reload, stamped with
+   * when, until the request's end: 7 days after the release.
    */
-  async keepRelease(email: string, released: KeykeeperKeptRelease): Promise<void> {
+  async keepRelease(email: string, released: KeykeeperReleaseToKeep): Promise<void> {
     const key = await this.storageKey(email);
     if (key == null || this.stateProvider == null) {
       return;
     }
+    const stamped = keykeeperStampRelease(released);
     await this.stateProvider
       .get(KEYKEEPER_RECOVERY_REQUESTS)
-      .update((kept) => ({ ...(kept ?? {}), [key]: { ...kept![key], released } }), {
+      .update((kept) => ({ ...(kept ?? {}), [key]: { ...kept![key], released: stamped } }), {
         shouldUpdate: (kept) => kept?.[key] != null,
       });
+  }
+
+  /**
+   * Sweeps every kept request past its end out of storage. Every recovery
+   * page does this when it opens, and each app when it starts.
+   */
+  async sweep(): Promise<void> {
+    if (this.stateProvider == null) {
+      return;
+    }
+    try {
+      await new KeykeeperKeptRecoveries(this.stateProvider).sweep();
+    } catch {
+      // Storage that can't be written now is swept at the next page or start.
+    }
   }
 
   /** Forgets the request in progress: finished, canceled, or ended. */

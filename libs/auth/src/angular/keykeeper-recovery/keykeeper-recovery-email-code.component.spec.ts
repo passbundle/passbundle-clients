@@ -142,6 +142,15 @@ describe("KeykeeperRecoveryEmailCodeComponent", () => {
     jest.useRealTimers();
   });
 
+  it("sweeps what a recovery's release gave out of storage once past its end, when it opens", async () => {
+    const sweep = jest.spyOn(KeykeeperRecoveryService.prototype, "sweep");
+
+    await render();
+
+    expect(sweep).toHaveBeenCalled();
+    sweep.mockRestore();
+  });
+
   it("asks for the code with the masked address it went to", async () => {
     await render();
 

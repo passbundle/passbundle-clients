@@ -12,7 +12,11 @@
 // finishing pages are open: the user key, the wrap (which the server never
 // sends again), the request's id and token, the proof (to ask for a fresh
 // session), the latest session and its challenge, the account's id, and its
-// KDF settings. `clear` drops it once finishing is over.
+// KDF settings. `clear` drops it once finishing is over, and the page drops
+// it when it's left. The release's wrap, the account's id, its private keys
+// under the user key, and its KDF settings are also kept with the request in
+// storage, which only the words open, until the request's end
+// (KeykeeperRecoveryService.keepRelease), so a closed page can still finish.
 
 import { inject, Injectable } from "@angular/core";
 import { firstValueFrom } from "rxjs";
@@ -196,8 +200,9 @@ export class KeykeeperRecoveryFinishService {
         kdf: release.kdf,
         session: release.session,
       };
-      // The wrap is never sent again: kept with the request, so a page closed
-      // before finishing can still finish with a fresh session.
+      // The wrap is never sent again: kept with the request until its end, 7
+      // days after this release, so a page closed before finishing can still
+      // finish with a fresh session.
       await this.recovery.keepRelease(request.email, {
         wrap: release.wrap,
         userId: release.userId,

@@ -80,6 +80,7 @@ import { UserVerificationApiServiceAbstraction } from "@bitwarden/common/auth/ab
 import { UserVerificationService as UserVerificationServiceAbstraction } from "@bitwarden/common/auth/abstractions/user-verification/user-verification.service.abstraction";
 import { AuthServerNotificationTags } from "@bitwarden/common/auth/enums/auth-server-notification-tags";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
+import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
 import { AccountServiceImplementation } from "@bitwarden/common/auth/services/account.service";
 import { PendingAuthRequestsStateService } from "@bitwarden/common/auth/services/auth-request-answering/pending-auth-requests.state";
 import { AuthService } from "@bitwarden/common/auth/services/auth.service";
@@ -652,6 +653,7 @@ export default class MainBackground {
   // Keykeeper
   keykeeperExpirationReminders: KeykeeperExpirationReminders;
   keykeeperRecoveryNotices: KeykeeperRecoveryNoticesBackground;
+  keykeeperKeptRecoveries: KeykeeperKeptRecoveries;
   keykeeperSiteFixes: KeykeeperSiteFixes;
   keykeeperSiteRules: KeykeeperSiteRules;
   keykeeperSiteNeverFill: KeykeeperSiteNeverFill;
@@ -2009,6 +2011,14 @@ export default class MainBackground {
     );
     this.keykeeperExpirationReminders.init();
     this.keykeeperRecoveryNotices.init();
+    // Keykeeper: what a recovery's release gave never stays past its request's
+    // end, and a sign-out forgets a recovery kept for the account's email.
+    this.keykeeperKeptRecoveries = new KeykeeperKeptRecoveries(
+      this.globalStateProvider,
+      this.environmentService,
+      this.accountService,
+    );
+    void this.keykeeperKeptRecoveries.sweep().catch(() => {});
     // Keykeeper: an unpacked test build reloads itself when a newer one replaces its files.
     void new KeykeeperDevReload().init();
     // Keykeeper: site fixes for autofill, and sharing the ones people make.
@@ -2466,6 +2476,9 @@ export default class MainBackground {
 
     //Needs to be checked before state is cleaned
     const needStorageReseed = await this.needsStorageReseed(userBeingLoggedOut);
+
+    // Keykeeper: while the account's email is still known.
+    await this.keykeeperKeptRecoveries?.forgetAccount(userBeingLoggedOut).catch(() => {});
 
     await this.stateService.clean({ userId: userBeingLoggedOut });
     await this.tokenService.clearTokens(userBeingLoggedOut);

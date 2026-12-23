@@ -6,7 +6,7 @@ import { ChangeDetectionStrategy, Component, signal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { Router } from "@angular/router";
 import { mock, MockProxy } from "jest-mock-extended";
-import { BehaviorSubject } from "rxjs";
+import { BehaviorSubject, firstValueFrom } from "rxjs";
 
 import {
   Environment,
@@ -85,6 +85,39 @@ describe("KeykeeperRecoveryBannerComponent", () => {
       },
     }));
     fixture = TestBed.createComponent(SignInPageComponent);
+  });
+
+  it("sweeps a request whose release has ended out of storage when the sign-in page opens", async () => {
+    const released = Date.parse("2026-11-01T10:00:00.000Z");
+    await state.get(KEYKEEPER_RECOVERY_REQUESTS).update((kept) => ({
+      ...(kept ?? {}),
+      [keykeeperRecoveryKey(SERVER, "cy@example.test")]: {
+        id: "ended",
+        token: RECOVERY_TOKEN,
+        kind: "code",
+        endsAt: "2026-10-29T10:00:00.000000Z",
+        endsTwoStep: false,
+        released: {
+          wrap: "2.AAAAAAAAAAAAAAAAAAAAAA==|" + "A".repeat(108) + "|" + "A".repeat(43) + "=",
+          userId: "00000000-0000-0000-0000-000000000001",
+          privateKey: "2.iv==|data==|mac==",
+          kemPrivateKey: null,
+          kdf: { kdfType: 0, iterations: 600000 },
+          releasedAt: new Date(released).toISOString(),
+          endsAt: new Date(released + 7 * 24 * 60 * 60 * 1000).toISOString(),
+        },
+      },
+    }));
+
+    fixture = TestBed.createComponent(SignInPageComponent);
+    await show("cy@example.test");
+
+    const kept = await firstValueFrom(state.get(KEYKEEPER_RECOVERY_REQUESTS).state$);
+    expect(Object.keys(kept ?? {})).toEqual([
+      keykeeperRecoveryKey(SERVER, "ana@example.test"),
+      keykeeperRecoveryKey(SERVER, "bo@example.test"),
+    ]);
+    expect(banner()).toBeNull();
   });
 
   it("says when the vault opens, for an email with a request waiting here", async () => {

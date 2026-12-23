@@ -1,7 +1,8 @@
 // Keykeeper: the recovery this device is following, kept by server address
 // and email once the server gives its id and token, and forgotten when it's
 // finished, canceled, or ended (DESIGN.md, "The recovery code (D47.1)",
-// "Using it", step 5).
+// "Using it", step 5). What its release gave is kept only until 7 days after
+// the release, and swept out of storage when a recovery page opens.
 
 import { TestBed } from "@angular/core/testing";
 import { mock } from "jest-mock-extended";
@@ -12,8 +13,12 @@ import {
   Environment,
   EnvironmentService,
 } from "@bitwarden/common/platform/abstractions/environment.service";
+import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { GlobalStateProvider } from "@bitwarden/common/platform/state";
 import { FakeGlobalStateProvider } from "@bitwarden/common/spec";
+import { DefaultGlobalStateProvider } from "@bitwarden/state-internal";
+import { StorageServiceProvider } from "@bitwarden/storage-core";
+import { FakeStorageService } from "@bitwarden/storage-test-utils";
 
 import {
   KEYKEEPER_RECOVERY_REQUESTS,
@@ -171,6 +176,101 @@ describe("KeykeeperRecoveryService", () => {
     expect(service.inProgress()).toBeNull();
     expect(await kept()).toEqual({});
     expect(await service.resume("ana@example.test")).toBe(false);
+  });
+
+  describe("what a release gave", () => {
+    const RELEASE = {
+      wrap: "2.AAAAAAAAAAAAAAAAAAAAAA==|" + "A".repeat(108) + "|" + "A".repeat(43) + "=",
+      userId: "00000000-0000-0000-0000-000000000001",
+      privateKey: "2.iv==|data==|mac==",
+      kemPrivateKey: null,
+      kdf: { kdfType: 0, iterations: 600000 },
+    };
+
+    async function keptWithRelease() {
+      service.begin(EMAIL, "code");
+      await service.record({
+        stage: "waiting",
+        id: RECOVERY_ID,
+        token: RECOVERY_TOKEN,
+        kind: "code",
+        startedAt: null,
+        endsAt: "2026-12-25T10:42:00.000000Z",
+        endsTwoStep: false,
+      });
+      await service.keepRelease(EMAIL, RELEASE);
+    }
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("is kept with the request until 7 days after the release, and not after", async () => {
+      jest.useFakeTimers({ now: Date.parse("2026-12-25T11:00:00.000Z") });
+      await keptWithRelease();
+
+      const released = (await firstValueFrom(service.kept$(EMAIL)))?.released;
+      expect(released).toMatchObject({
+        ...RELEASE,
+        releasedAt: "2026-12-25T11:00:00.000Z",
+        endsAt: "2027-01-01T11:00:00.000Z",
+      });
+
+      jest.setSystemTime(Date.parse("2027-01-01T10:59:00.000Z"));
+      expect((await firstValueFrom(service.kept$(EMAIL)))?.released?.wrap).toBe(RELEASE.wrap);
+
+      // Its end: the request can't finish any more, so nothing of it is given back.
+      jest.setSystemTime(Date.parse("2027-01-01T11:00:00.000Z"));
+      expect(await firstValueFrom(service.kept$(EMAIL))).toBeNull();
+    });
+
+    it("goes with the request when it's forgotten: canceled, ended, or finished", async () => {
+      await keptWithRelease();
+
+      await service.forget();
+
+      expect(await kept()).toEqual({});
+    });
+
+    it("is swept out of storage when a recovery page opens, once its end has passed", async () => {
+      jest.useFakeTimers({ now: Date.parse("2026-12-25T11:00:00.000Z") });
+      await keptWithRelease();
+      jest.setSystemTime(Date.parse("2027-01-02T00:00:00.000Z"));
+
+      await service.sweep();
+
+      expect(await kept()).toEqual({});
+    });
+
+    it("is swept out of storage that reads through the deserializer, as the web vault's does", async () => {
+      // Local storage gives back what was saved, through the key's
+      // deserializer: a read already leaves an ended release out, so the
+      // sweep must write even then.
+      const storage = new FakeStorageService();
+      storage.internalUpdateValuesRequireDeserialization(true);
+      const realState = new DefaultGlobalStateProvider(
+        new StorageServiceProvider(storage, new FakeStorageService()),
+        mock<LogService>(),
+      );
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: GlobalStateProvider, useValue: realState },
+          { provide: EnvironmentService, useValue: { environment$ } },
+          { provide: ApiService, useValue: api },
+        ],
+      });
+      service = TestBed.inject(KeykeeperRecoveryService);
+      jest.useFakeTimers({ now: Date.parse("2026-12-25T11:00:00.000Z") });
+      await keptWithRelease();
+      expect(JSON.stringify(storage.internalStore)).toContain(RELEASE.wrap);
+
+      jest.setSystemTime(Date.parse("2027-01-02T00:00:00.000Z"));
+      await service.sweep();
+
+      expect(JSON.stringify(storage.internalStore)).not.toContain(RELEASE.wrap);
+      expect(JSON.stringify(storage.internalStore)).not.toContain(RECOVERY_TOKEN);
+    });
   });
 
   it("asks how the request stands with its id and token", async () => {

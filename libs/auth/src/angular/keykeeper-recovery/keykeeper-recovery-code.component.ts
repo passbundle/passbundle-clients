@@ -147,6 +147,8 @@ export class KeykeeperRecoveryCodeComponent implements OnInit {
   protected readonly error = signal<string | null>(null);
 
   async ngOnInit(): Promise<void> {
+    // What a request's release gave goes once the request has ended.
+    void this.recovery.sweep();
     const params = await firstValueFrom(this.route.queryParams);
     const fromLink = typeof params?.email === "string" ? params.email.trim() : "";
     const email = this.recovery.inProgress()?.email || fromLink;

@@ -1,4 +1,5 @@
 import { SsoLoginServiceAbstraction } from "@bitwarden/common/auth/abstractions/sso-login.service.abstraction";
+import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
 import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-migrator/encrypted-migrator.abstraction";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
@@ -29,9 +30,20 @@ export class DefaultLoginSuccessHandlerService implements LoginSuccessHandlerSer
     // password before the vault opens (DESIGN.md, "Sign-in history and 'This
     // wasn't me'").
     private keykeeperMustChangePassword?: KeykeeperMustChangePassword,
+    // Keykeeper: a sign-in to an account forgets any recovery this device kept
+    // for its email on this server, and what its release gave (DESIGN.md,
+    // "The recovery code (D47.1)", "Using it", step 5).
+    private keykeeperKeptRecoveries?: KeykeeperKeptRecoveries,
   ) {}
 
   async run(userId: UserId, masterPassword: string | null): Promise<void> {
+    // Keykeeper: got in, so a recovery kept here for this account isn't
+    // needed, and nothing its release gave stays.
+    try {
+      await this.keykeeperKeptRecoveries?.forgetAccount(userId);
+    } catch {
+      // The next recovery page or app start sweeps it by its end.
+    }
     await this.syncService.fullSync(true, { skipTokenRefresh: true });
     // Keykeeper: by the sync just made, any sign-in to an account "This
     // wasn't me" marked (the master password, single sign-on, another

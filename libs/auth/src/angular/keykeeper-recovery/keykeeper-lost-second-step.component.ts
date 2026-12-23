@@ -98,6 +98,8 @@ export class KeykeeperLostSecondStepComponent implements OnInit {
   protected readonly error = signal<string | null>(null);
 
   async ngOnInit(): Promise<void> {
+    // What a request's release gave goes once the request has ended.
+    void this.recovery.sweep();
     const email = await this.loginStrategyService.getEmail();
     if (!email) {
       // No password sign-in in progress (a reload, or it timed out).

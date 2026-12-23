@@ -6,6 +6,7 @@ import { TwoFactorProviderType } from "../../enums/two-factor-provider-type";
 import { KeykeeperNewDeviceCheck } from "../../keykeeper/new-device-check";
 import { KeykeeperRecoveryRelease, KeykeeperRecoverySaved } from "../../keykeeper/recovery-release";
 import { KeykeeperRecoveryStage } from "../../keykeeper/recovery-request";
+import { KeykeeperRecovered } from "../../keykeeper/recovery-waiting";
 
 export class AuthResult {
   userId: UserId;
@@ -51,6 +52,11 @@ export class AuthResult {
    * (single sign-on or a two-step rule): the new master password is set.
    */
   keykeeperRecoverySaved?: KeykeeperRecoverySaved | null;
+  /**
+   * Keykeeper: the account's latest finished recovery, carried on sign-in
+   * answers for 90 days after it finished (DESIGN.md, "Notices and Cancel").
+   */
+  keykeeperRecovered?: KeykeeperRecovered | null;
   // The master-password used in the authentication process
   // TODO: PM-44095 - Change to `masterPassword?: string` (prefer optional if truly optional). The
   // `masterPassword` parameter of LoginSuccessHandlerService.run and of

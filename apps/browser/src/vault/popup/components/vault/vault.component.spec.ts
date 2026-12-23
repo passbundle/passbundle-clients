@@ -15,6 +15,7 @@ import { mock, MockProxy } from "jest-mock-extended";
 import { BehaviorSubject, Observable, Subject, of } from "rxjs";
 
 import { CollectionService } from "@bitwarden/admin-console/common";
+import { KeykeeperRecoveryBannersComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-banners.component";
 import { PremiumUpgradeDialogComponent } from "@bitwarden/angular/billing/components";
 import { KeykeeperPlanBannersComponent } from "@bitwarden/angular/billing/keykeeper";
 import { NudgeType, NudgesService, PremiumUpsellService } from "@bitwarden/angular/vault";
@@ -195,6 +196,14 @@ class KeykeeperTwoStepNudgeStubComponent {}
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class KeykeeperBrowserAutofillNoticeStubComponent {}
+
+@Component({
+  selector: "auth-keykeeper-recovery-banners",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperRecoveryBannersStubComponent {}
 
 @Component({
   selector: "billing-keykeeper-plan-banners",
@@ -521,6 +530,7 @@ describe("VaultComponent", () => {
           KeykeeperTwoStepNeededComponent,
           KeykeeperTwoStepNudgeComponent,
           KeykeeperBrowserAutofillNoticeComponent,
+          KeykeeperRecoveryBannersComponent,
           KeykeeperPlanBannersComponent,
           VaultPopupListTableComponent,
           VaultSwitcherComponent,
@@ -546,6 +556,7 @@ describe("VaultComponent", () => {
           KeykeeperTwoStepNeededStubComponent,
           KeykeeperTwoStepNudgeStubComponent,
           KeykeeperBrowserAutofillNoticeStubComponent,
+          KeykeeperRecoveryBannersStubComponent,
           KeykeeperPlanBannersStubComponent,
           VaultPopupListTableStubComponent,
           VaultSwitcherStubComponent,
@@ -585,6 +596,11 @@ describe("VaultComponent", () => {
       // The notices above the list step aside, so the list has room.
       const nudge = fixture.nativeElement.querySelector("app-keykeeper-two-step-nudge");
       expect(nudge.classList).toContain("!tw-hidden");
+      const recoveryBanners = fixture.nativeElement.querySelector(
+        "auth-keykeeper-recovery-banners",
+      );
+      expect(recoveryBanners).not.toBeNull();
+      expect(recoveryBanners.classList).toContain("!tw-hidden");
 
       itemsSvc.filteredCiphers$.next([]);
       flush();

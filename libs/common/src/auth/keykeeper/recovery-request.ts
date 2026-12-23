@@ -88,6 +88,33 @@ export function keykeeperParseServerDate(value: unknown): number | null {
   return Number.isNaN(at) ? null : at;
 }
 
+/**
+ * A date and a time without seconds, in the person's locale and time zone,
+ * for "on December 18 at 10:41"; null for a date that isn't one.
+ */
+export function keykeeperRecoveryWhen(
+  serverDate: string | null | undefined,
+  locale?: string,
+  timeZone?: string,
+): { date: string; time: string } | null {
+  const at = keykeeperParseServerDate(serverDate);
+  if (at == null) {
+    return null;
+  }
+  const format = (options: Intl.DateTimeFormatOptions) => {
+    try {
+      return new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(at);
+    } catch {
+      // A locale the browser doesn't know: its own.
+      return new Intl.DateTimeFormat(undefined, { ...options, timeZone }).format(at);
+    }
+  };
+  return {
+    date: format({ month: "long", day: "numeric" }),
+    time: format({ hour: "numeric", minute: "2-digit" }),
+  };
+}
+
 const date = (value: unknown): string | null =>
   keykeeperParseServerDate(value) == null ? null : (value as string);
 

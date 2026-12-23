@@ -6,6 +6,7 @@ import { PolicyService } from "@bitwarden/common/admin-console/abstractions/poli
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { AuthenticationType } from "@bitwarden/common/auth/enums/authentication-type";
 import { TwoFactorProviderType } from "@bitwarden/common/auth/enums/two-factor-provider-type";
+import { KEYKEEPER_PENDING_RECOVERED } from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
 import { IdentityTokenResponse } from "@bitwarden/common/auth/models/response/identity-token.response";
@@ -789,6 +790,29 @@ describe("LoginStrategyService", () => {
         await expect(sut.logInKeykeeperRecoveryFinish(finish)).rejects.toBe(refusal);
         expect(loginStrategyCacheService.setCacheData).not.toHaveBeenCalled();
         expect(await firstValueFrom(sut.currentAuthType$)).toBeNull();
+      });
+
+      it("persists KeykeeperRecovered on disk only when another device recovered", async () => {
+        appIdService.getAppId.mockResolvedValue("this-device");
+        const otherSignedIn = new AuthResult();
+        otherSignedIn.userId = "user-1" as UserId;
+        otherSignedIn.keykeeperRecovered = {
+          id: "rec-other",
+          kind: "code",
+          device: "An app on Android",
+          deviceIdentifier: "other-device",
+          at: "2026-12-25T10:45:00.000000Z",
+        };
+        jest
+          .spyOn(KeykeeperRecoveryCodeLoginStrategy.prototype, "finishKeykeeperRecovery")
+          .mockResolvedValueOnce(otherSignedIn);
+
+        await sut.logInKeykeeperRecoveryFinish(finish);
+        expect(await firstValueFrom(stateProvider.get(KEYKEEPER_PENDING_RECOVERED).state$)).toEqual(
+          {
+            "user-1": otherSignedIn.keykeeperRecovered,
+          },
+        );
       });
     });
   });

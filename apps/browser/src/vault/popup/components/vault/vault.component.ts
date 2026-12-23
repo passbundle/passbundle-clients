@@ -32,6 +32,7 @@ import {
 } from "rxjs";
 
 import { CollectionService } from "@bitwarden/admin-console/common";
+import { KeykeeperRecoveryBannersComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-banners.component";
 import {
   KeykeeperPlanBannersComponent,
   KeykeeperPricingLinkComponent,
@@ -138,6 +139,7 @@ const NEW_EXPERIENCE_DARK_IMG = "../../../../images/new-experience/new-experienc
   selector: "app-vault",
   templateUrl: "vault.component.html",
   imports: [
+    KeykeeperRecoveryBannersComponent,
     KeykeeperPlanBannersComponent,
     KeykeeperPricingLinkComponent,
     KeykeeperTwoStepNeededComponent,

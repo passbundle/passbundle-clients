@@ -12,6 +12,7 @@ import { PolicyService } from "@bitwarden/common/admin-console/abstractions/poli
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { AuthenticationType } from "@bitwarden/common/auth/enums/authentication-type";
+import { KEYKEEPER_PENDING_RECOVERED } from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
 import { PasswordPreloginService } from "@bitwarden/common/auth/password-prelogin";
@@ -217,6 +218,7 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
     if (!result) {
       throw new Error("No auth result returned");
     }
+    await this.keykeeperKeepPendingRecovered(result);
     return result;
   }
 
@@ -243,6 +245,7 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
       // Only clear cache if 2FA token has been accepted, otherwise we need to be able to try again
       if (result != null && !result.requiresTwoFactor) {
         await this.clearCache();
+        await this.keykeeperKeepPendingRecovered(result);
       }
       return result;
     } catch (e) {
@@ -280,6 +283,7 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
       // Only clear cache if device verification succeeds
       if (result !== null && !result.requiresDeviceVerification) {
         await this.clearCache();
+        await this.keykeeperKeepPendingRecovered(result);
       } else if (result?.requiresDeviceVerification) {
         // Keykeeper: still waiting, keep what changed (the new-device check's
         // token) for a popup opened again.
@@ -318,6 +322,7 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
         await this.keykeeperKeepCache(strategy);
       } else {
         await this.clearCache();
+        await this.keykeeperKeepPendingRecovered(result);
       }
       return result;
     } catch (e) {
@@ -345,9 +350,35 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
       if (!(strategy instanceof KeykeeperRecoveryCodeLoginStrategy)) {
         throw new Error("This sign-in can't finish an account recovery.");
       }
-      return await strategy.finishKeykeeperRecovery(finish);
+      const result = await strategy.finishKeykeeperRecovery(finish);
+      await this.keykeeperKeepPendingRecovered(result);
+      return result;
     } finally {
       await this.clearCache();
+    }
+  }
+
+  /**
+   * Keykeeper: keeps `KeykeeperRecovered` on disk when another device recovered
+   * the account, so single sign-on (which opens the lock screen before the
+   * vault) still shows it once the vault opens.
+   */
+  private async keykeeperKeepPendingRecovered(result: AuthResult): Promise<void> {
+    const recovered = result.keykeeperRecovered;
+    if (!result.userId || recovered == null) {
+      return;
+    }
+    try {
+      const appId = await this.appIdService.getAppId();
+      if (recovered.deviceIdentifier != null && recovered.deviceIdentifier === appId) {
+        return;
+      }
+      await this.stateProvider.get(KEYKEEPER_PENDING_RECOVERED).update((current) => ({
+        ...(current ?? {}),
+        [result.userId]: recovered,
+      }));
+    } catch {
+      // In-memory handoff in LoginStrategy still carries it for this session.
     }
   }
 

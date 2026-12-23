@@ -338,4 +338,60 @@ describe("KeykeeperGettingBackInService", () => {
       expect(parseRecoverySettings(null).strict.policy).toBe("members");
     });
   });
+
+  it("reads GET /keykeeper/recovery/waiting and cancels a waiting request via POST /keykeeper/recovery/requests/<id>/cancel", async () => {
+    apiService.send.mockResolvedValueOnce({
+      data: [
+        {
+          id: "wait-1",
+          kind: "code",
+          stage: "waiting",
+          device: "Web vault in Firefox",
+          thisDevice: false,
+          endsAt: "2026-12-25T10:42:00.000000Z",
+          mayCancel: true,
+        },
+      ],
+      recent: [
+        {
+          id: "rec-1",
+          kind: "code",
+          what: "canceled",
+          at: "2026-12-21T09:00:00.000000Z",
+          device: "An app on Android",
+          canceledBy: { by: "email", device: null },
+        },
+      ],
+      notice: null,
+      locationSource: null,
+    });
+
+    const waiting = await service.getWaiting();
+    expect(apiService.send).toHaveBeenCalledWith(
+      "GET",
+      "/keykeeper/recovery/waiting",
+      null,
+      true,
+      true,
+    );
+    expect(waiting.data).toHaveLength(1);
+    expect(waiting.recent).toHaveLength(1);
+
+    apiService.send.mockResolvedValueOnce({
+      canceled: true,
+      id: "wait-1",
+      kind: "code",
+      device: "Web vault in Firefox",
+      afterRelease: true,
+    });
+    const canceled = await service.cancelWaitingRequest("wait-1");
+    expect(apiService.send).toHaveBeenLastCalledWith(
+      "POST",
+      "/keykeeper/recovery/requests/wait-1/cancel",
+      null,
+      true,
+      true,
+    );
+    expect(canceled.afterRelease).toBe(true);
+  });
 });

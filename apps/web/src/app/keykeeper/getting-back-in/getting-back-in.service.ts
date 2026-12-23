@@ -6,6 +6,12 @@ import { inject, Injectable } from "@angular/core";
 import { keykeeperRecoveryWhen } from "@bitwarden/auth/angular";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { keykeeperParseServerDate } from "@bitwarden/common/auth/keykeeper/recovery-request";
+import {
+  keykeeperCancelRecoveryRequest,
+  KeykeeperCanceledRecovery,
+  keykeeperListWaitingRecoveries,
+  KeykeeperWaitingRecoveryList,
+} from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 
 import {
@@ -375,5 +381,13 @@ export class KeykeeperGettingBackInService {
       return parseRecoverySettings(response);
     }
     return await this.getSettings();
+  }
+
+  async getWaiting(): Promise<KeykeeperWaitingRecoveryList> {
+    return await keykeeperListWaitingRecoveries(this.apiService);
+  }
+
+  async cancelWaitingRequest(id: string): Promise<KeykeeperCanceledRecovery> {
+    return await keykeeperCancelRecoveryRequest(this.apiService, id);
   }
 }

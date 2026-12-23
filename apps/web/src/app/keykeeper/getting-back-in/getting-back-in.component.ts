@@ -13,8 +13,10 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
+import { Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
+import { KeykeeperRecoveryPromptDialogComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-prompt-dialog.component";
 import {
   UserVerificationDialogComponent,
   UserVerificationDialogOptions,
@@ -22,6 +24,14 @@ import {
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { UserVerificationService } from "@bitwarden/common/auth/abstractions/user-verification/user-verification.service.abstraction";
+import {
+  keykeeperAfterCancelWords,
+  KeykeeperEndedRecoveryRequest,
+  keykeeperEndedRecoveryWords,
+  KeykeeperWaitingRecoveryList,
+  KeykeeperWaitingRecoveryRequest,
+  keykeeperWaitingRecoveryWords,
+} from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { ServerSideVerification } from "@bitwarden/common/auth/types/verification";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import {
@@ -32,6 +42,7 @@ import {
   FormFieldModule,
   IconModule,
   InputModule,
+  LinkModule,
   SectionComponent,
   SectionHeaderComponent,
   SwitchComponent,
@@ -78,6 +89,7 @@ const CONFIRMED_EMERGENCY_STATUSES = new Set<EmergencyAccessStatusType>([
     I18nPipe,
     IconModule,
     InputModule,
+    LinkModule,
     ReactiveFormsModule,
     SectionComponent,
     SectionHeaderComponent,
@@ -232,7 +244,10 @@ const CONFIRMED_EMERGENCY_STATUSES = new Set<EmergencyAccessStatusType>([
         </bit-section>
 
         <!-- 3. Strict -->
-        <bit-section disableMargin data-testid="getting-back-in-strict-section">
+        <bit-section
+          [disableMargin]="waitingList() == null"
+          data-testid="getting-back-in-strict-section"
+        >
           <bit-form-control>
             <bit-switch
               id="getting-back-in_switch_strict"
@@ -359,6 +374,177 @@ const CONFIRMED_EMERGENCY_STATUSES = new Set<EmergencyAccessStatusType>([
             </div>
           }
         </bit-section>
+
+        @if (waitingList(); as w) {
+          <!-- 4. Waiting now -->
+          <bit-section data-testid="getting-back-in-waiting-section">
+            <bit-section-header>
+              <h2 bitTypography="h2">{{ "keykeeperGettingBackInWaitingNowTitle" | i18n }}</h2>
+            </bit-section-header>
+
+            @if (waitingEntries().length === 0) {
+              <p bitTypography="body1" data-testid="getting-back-in-waiting-empty">
+                {{ "keykeeperGettingBackInWaitingNowEmpty" | i18n }}
+              </p>
+            } @else {
+              <div class="tw-flex tw-flex-col tw-gap-3">
+                @for (entry of waitingEntries(); track entry.request.id) {
+                  <div
+                    class="tw-rounded-lg tw-border tw-border-solid tw-border-border-base tw-p-4"
+                    data-testid="getting-back-in-waiting-item"
+                  >
+                    <p
+                      bitTypography="body1"
+                      class="tw-mb-2"
+                      data-testid="getting-back-in-waiting-lead"
+                    >
+                      {{ entry.words.lead }}
+                    </p>
+
+                    @if (
+                      entry.words.device != null ||
+                      entry.request.location != null ||
+                      entry.request.ipAddress != null
+                    ) {
+                      <dl class="tw-mb-2 tw-text-sm">
+                        @if (entry.words.device != null) {
+                          <dt class="tw-font-medium">
+                            {{ "keykeeperApproveSignInDevice" | i18n }}
+                          </dt>
+                          <dd class="tw-mb-1" data-testid="getting-back-in-waiting-device">
+                            {{ entry.words.device }}
+                          </dd>
+                        }
+                        @if (
+                          entry.request.location != null ||
+                          (w.locationSource != null && entry.request.ipAddress != null)
+                        ) {
+                          <dt class="tw-font-medium">{{ "keykeeperApproveSignInWhere" | i18n }}</dt>
+                          <dd class="tw-mb-1" data-testid="getting-back-in-waiting-where">
+                            {{
+                              entry.request.location ??
+                                ("keykeeperApproveSignInUnknownLocation" | i18n)
+                            }}
+                            @if (entry.request.ipAddress) {
+                              <span class="tw-text-muted">({{ entry.request.ipAddress }})</span>
+                            }
+                          </dd>
+                        } @else if (entry.request.ipAddress != null) {
+                          <dt class="tw-font-medium">
+                            {{ "keykeeperApproveSignInAddress" | i18n }}
+                          </dt>
+                          <dd class="tw-mb-1" data-testid="getting-back-in-waiting-address">
+                            {{ entry.request.ipAddress }}
+                          </dd>
+                        }
+                      </dl>
+                    }
+
+                    @if (entry.words.whenEnds) {
+                      <p
+                        bitTypography="body2"
+                        class="tw-mb-2"
+                        data-testid="getting-back-in-waiting-when"
+                      >
+                        {{ entry.words.whenEnds }}
+                      </p>
+                    }
+
+                    @if (entry.words.endsTwoStep) {
+                      <p
+                        bitTypography="body2"
+                        class="tw-mb-2"
+                        data-testid="getting-back-in-waiting-ends-two-step"
+                      >
+                        {{ entry.words.endsTwoStep }}
+                      </p>
+                    }
+
+                    @if (entry.request.mayCancel) {
+                      <button
+                        id="getting-back-in_button_cancel-waiting"
+                        data-testid="getting-back-in-waiting-cancel"
+                        bitButton
+                        type="button"
+                        buttonType="secondary"
+                        size="small"
+                        [disabled]="busy()"
+                        (click)="cancelWaitingItem(entry.request)"
+                      >
+                        {{ "keykeeperGettingBackInCancel" | i18n }}
+                      </button>
+                    } @else if (entry.words.policyNote) {
+                      <p
+                        bitTypography="body2"
+                        class="tw-mb-0 tw-text-fg-body-subtle"
+                        data-testid="getting-back-in-waiting-cannot-cancel"
+                      >
+                        {{ entry.words.policyNote }}
+                      </p>
+                    }
+                  </div>
+                }
+              </div>
+
+              @if (w.locationSource; as src) {
+                @if (hasPlacedWaitingLocation()) {
+                  <p
+                    class="tw-mt-2 tw-mb-0 tw-text-xs tw-text-muted"
+                    data-testid="getting-back-in-waiting-location-credit"
+                  >
+                    @if (src.url) {
+                      <a bitLink [href]="src.url" target="_blank" rel="noreferrer">{{
+                        src.name
+                      }}</a>
+                    } @else {
+                      {{ src.name }}
+                    }
+                  </p>
+                }
+              }
+            }
+          </bit-section>
+
+          <!-- 5. Ended in the last 7 days -->
+          <bit-section disableMargin data-testid="getting-back-in-recent-section">
+            <bit-section-header>
+              <h2 bitTypography="h2">{{ "keykeeperGettingBackInRecentTitle" | i18n }}</h2>
+            </bit-section-header>
+
+            @if (recentEntries().length === 0) {
+              <p bitTypography="body1" data-testid="getting-back-in-recent-empty">
+                {{ "keykeeperGettingBackInRecentEmpty" | i18n }}
+              </p>
+            } @else {
+              <div class="tw-flex tw-flex-col tw-gap-2">
+                @for (entry of recentEntries(); track entry.item.id) {
+                  <div
+                    class="tw-flex tw-flex-wrap tw-items-center tw-gap-2 tw-rounded-lg tw-border tw-border-solid tw-border-border-base tw-p-3"
+                    data-testid="getting-back-in-recent-item"
+                  >
+                    <span bitTypography="body2" data-testid="getting-back-in-recent-sentence">
+                      {{ entry.words.sentence }}
+                    </span>
+                    @if (
+                      entry.words.actionLabel &&
+                      !(entry.item.what === "finished" && entry.item.thisDevice)
+                    ) {
+                      <button
+                        id="getting-back-in_button_recent-action"
+                        data-testid="getting-back-in-recent-action"
+                        type="button"
+                        bitLink
+                        (click)="actOnRecentItem(entry.item, entry.words.action)"
+                      >
+                        {{ entry.words.actionLabel }}
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </bit-section>
+        }
       }
     </div>
   `,
@@ -372,6 +558,7 @@ export class KeykeeperGettingBackInComponent implements OnInit {
   private readonly userVerificationService = inject(UserVerificationService);
   private readonly dialogService = inject(DialogService);
   private readonly toastService = inject(ToastService, { optional: true });
+  private readonly router = inject(Router, { optional: true });
   private readonly i18nService = inject(I18nService);
 
   protected readonly String = String;
@@ -379,6 +566,7 @@ export class KeykeeperGettingBackInComponent implements OnInit {
   protected readonly loading = signal<boolean>(true);
   protected readonly loadError = signal<string | null>(null);
   protected readonly settings = signal<KeykeeperRecoverySettings | null>(null);
+  protected readonly waitingList = signal<KeykeeperWaitingRecoveryList | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal<boolean>(false);
   protected readonly hasLegacyTakeoverContact = signal<boolean>(false);
@@ -453,6 +641,34 @@ export class KeykeeperGettingBackInComponent implements OnInit {
     ),
   );
 
+  protected readonly waitingEntries = computed(() =>
+    (this.waitingList()?.data ?? []).map((request) => ({
+      request,
+      words: keykeeperWaitingRecoveryWords(
+        request,
+        this.translate,
+        this.i18nService.translationLocale,
+      ),
+    })),
+  );
+
+  protected readonly hasPlacedWaitingLocation = computed(() =>
+    (this.waitingList()?.data ?? []).some((r) => r.location != null),
+  );
+
+  protected readonly recentEntries = computed(() =>
+    (this.waitingList()?.recent ?? [])
+      .map((item) => {
+        const words = keykeeperEndedRecoveryWords(
+          item,
+          this.translate,
+          this.i18nService.translationLocale,
+        );
+        return words == null ? null : { item, words };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry != null),
+  );
+
   constructor() {
     this.strictControl.valueChanges
       .pipe(takeUntilDestroyed())
@@ -463,7 +679,7 @@ export class KeykeeperGettingBackInComponent implements OnInit {
     try {
       const loaded = await this.gettingBackInService.getSettings();
       this.applySettings(loaded);
-      await this.loadAccountContext();
+      await Promise.all([this.loadAccountContext(), this.loadWaiting()]);
     } catch (e) {
       this.loadError.set(keykeeperSettingsErrorMessage(e));
     } finally {
@@ -723,7 +939,82 @@ export class KeykeeperGettingBackInComponent implements OnInit {
     await this.runChange(async () => {
       const updated = await this.gettingBackInService.cancelRequest(requestId);
       this.applySettings(updated);
+      if (this.waitingList() != null) {
+        await this.loadWaiting();
+      }
     });
+  }
+
+  protected async cancelWaitingItem(request: KeykeeperWaitingRecoveryRequest): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    this.error.set(null);
+    let afterCancelFix: ReturnType<typeof keykeeperAfterCancelWords> = null;
+    let deviceIdentifier: string | null = request.deviceIdentifier;
+
+    await this.runChange(async () => {
+      const canceled = await this.gettingBackInService.cancelWaitingRequest(request.id);
+      deviceIdentifier = canceled.deviceIdentifier ?? request.deviceIdentifier;
+      afterCancelFix = keykeeperAfterCancelWords(
+        {
+          kind: canceled.kind || request.kind,
+          device: canceled.device ?? request.device,
+          afterRelease: canceled.afterRelease,
+        },
+        this.translate,
+      );
+      const [updated] = await Promise.all([
+        this.gettingBackInService.getSettings(),
+        this.loadWaiting(),
+      ]);
+      this.applySettings(updated);
+    });
+
+    if (afterCancelFix == null) {
+      return;
+    }
+    const ref = KeykeeperRecoveryPromptDialogComponent.open(this.dialogService, {
+      mode: "after-cancel",
+      afterCancel: afterCancelFix,
+      deviceIdentifier,
+    });
+    if (ref?.closed == null) {
+      return;
+    }
+    const result = await firstValueFrom(ref.closed);
+    if (result?.outcome !== "canceled") {
+      return;
+    }
+    if (result.fixAction === "make-code") {
+      await this.makeRecoveryCode(this.settings()?.code != null);
+    } else if (result.fixAction === "change-password") {
+      await this.router?.navigate(["/settings/security/password"]);
+    } else if (result.fixAction === "sign-out-device") {
+      await this.router?.navigate(["/settings/security/sign-in-history"]);
+    }
+    if (result.rotateKey) {
+      KeyRotationDialogComponent.open(this.dialogService);
+    }
+  }
+
+  protected async actOnRecentItem(
+    _item: KeykeeperEndedRecoveryRequest,
+    action: "sign-in-history" | "make-code" | null,
+  ): Promise<void> {
+    if (action === "sign-in-history") {
+      await this.router?.navigate(["/settings/security/sign-in-history"]);
+    } else if (action === "make-code") {
+      await this.makeRecoveryCode(this.settings()?.code != null);
+    }
+  }
+
+  private async loadWaiting(): Promise<void> {
+    try {
+      this.waitingList.set(await this.gettingBackInService.getWaiting());
+    } catch {
+      // Optional list: leave the rest of Getting back in working if unavailable.
+    }
   }
 
   private async loadAccountContext(): Promise<void> {

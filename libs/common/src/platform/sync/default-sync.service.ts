@@ -33,6 +33,7 @@ import { AuthService } from "../../auth/abstractions/auth.service";
 import { AvatarService } from "../../auth/abstractions/avatar.service";
 import { TokenService } from "../../auth/abstractions/token.service";
 import { AuthenticationStatus } from "../../auth/enums/authentication-status";
+import { KEYKEEPER_EMAIL_STOPPED } from "../../auth/keykeeper/recovery-waiting";
 import { ForceSetPasswordReason } from "../../auth/models/domain/force-set-password-reason";
 import { DomainSettingsService } from "../../autofill/services/domain-settings.service";
 import { BillingAccountProfileStateService } from "../../billing/abstractions";
@@ -328,6 +329,12 @@ export class DefaultSyncService extends CoreSyncService {
     await this.stateProvider.setUserState(
       KEYKEEPER_OWN_PASSKEY_ASK_AGAIN,
       response.keykeeperPasskeyAskAgain,
+      response.id,
+    );
+    // Keykeeper: whether the server stopped sending email (DESIGN.md, "Notices and Cancel").
+    await this.stateProvider.setUserState(
+      KEYKEEPER_EMAIL_STOPPED,
+      response.keykeeperEmailStopped,
       response.id,
     );
     await this.keyConnectorService.setUsesKeyConnector(response.usesKeyConnector, response.id);

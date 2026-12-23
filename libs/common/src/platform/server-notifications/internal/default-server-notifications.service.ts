@@ -233,7 +233,12 @@ export class DefaultServerNotificationsService implements ServerNotificationsSer
         break;
       case NotificationType.SyncVault:
       case NotificationType.SyncCiphers:
+        await this.syncService.fullSync(false);
+        break;
       case NotificationType.SyncSettings:
+        // Keykeeper: every open device asks what's waiting to get into the
+        // account whenever the server sends SyncSettings (DESIGN.md, "Notices and Cancel").
+        this.messagingService.send("keykeeperSyncSettings", { userId });
         await this.syncService.fullSync(false);
         break;
       case NotificationType.SyncOrganizations:

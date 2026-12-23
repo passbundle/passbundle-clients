@@ -288,4 +288,35 @@ describe("IdentityTokenResponse", () => {
       });
     });
   });
+
+  describe("keykeeperRecovered", () => {
+    it("reads PascalCase KeykeeperRecovered when present and defaults to null", () => {
+      const without = new IdentityTokenResponse({
+        access_token: accessToken,
+        token_type: tokenType,
+        ...kdfFields,
+      });
+      expect(without.keykeeperRecovered).toBeNull();
+
+      const withRecovered = new IdentityTokenResponse({
+        access_token: accessToken,
+        token_type: tokenType,
+        ...kdfFields,
+        KeykeeperRecovered: {
+          Id: "rec-1",
+          Kind: "code",
+          Device: "Web vault in Firefox",
+          DeviceIdentifier: "dev-other",
+          At: "2026-12-25T10:45:00.000000Z",
+        },
+      });
+      expect(withRecovered.keykeeperRecovered).toEqual({
+        id: "rec-1",
+        kind: "code",
+        device: "Web vault in Firefox",
+        deviceIdentifier: "dev-other",
+        at: "2026-12-25T10:45:00.000000Z",
+      });
+    });
+  });
 });

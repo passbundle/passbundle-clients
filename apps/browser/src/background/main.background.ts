@@ -428,6 +428,10 @@ import { KeykeeperEnrollment } from "../keykeeper/enrollment";
 import { KeykeeperExpirationReminders } from "../keykeeper/expiration-reminders";
 import { startMspWork } from "../keykeeper/msp-work";
 import { extensionRecoveryAtUnlock } from "../keykeeper/recovery-at-unlock";
+import {
+  KEYKEEPER_RECOVERY_NOTIFICATION_TAG,
+  KeykeeperRecoveryNoticesBackground,
+} from "../keykeeper/recovery-notices.background";
 import { BrowserActionsService } from "../platform/actions/browser-actions.service";
 import { DefaultBadgeBrowserApi } from "../platform/badge/badge-browser-api";
 import { BadgeService } from "../platform/badge/badge.service";
@@ -647,6 +651,7 @@ export default class MainBackground {
   private overlayNotificationsBackground: OverlayNotificationsBackgroundInterface;
   // Keykeeper
   keykeeperExpirationReminders: KeykeeperExpirationReminders;
+  keykeeperRecoveryNotices: KeykeeperRecoveryNoticesBackground;
   keykeeperSiteFixes: KeykeeperSiteFixes;
   keykeeperSiteRules: KeykeeperSiteRules;
   keykeeperSiteNeverFill: KeykeeperSiteNeverFill;
@@ -1932,6 +1937,22 @@ export default class MainBackground {
       this.webPushConnectionService.start();
     }
 
+    // Keykeeper: OS notifications while locked or closed for waiting recovery requests.
+    this.keykeeperRecoveryNotices = new KeykeeperRecoveryNoticesBackground(
+      this.apiService,
+      this.accountService,
+      this.authService,
+      this.tokenService,
+      this.platformUtilsService,
+      this.systemNotificationService,
+      this.actionsService,
+      this.environmentService,
+      this.stateProvider,
+      this.i18nService,
+      this.logService,
+      this.messageListener,
+    );
+
     // Putting this here so that all other services are initialized prior to trying to hook up
     // subscriptions to the notification chrome events.
     this.initNotificationSubscriptions();
@@ -1987,6 +2008,7 @@ export default class MainBackground {
       this.stateProvider,
     );
     this.keykeeperExpirationReminders.init();
+    this.keykeeperRecoveryNotices.init();
     // Keykeeper: an unpacked test build reloads itself when a newer one replaces its files.
     void new KeykeeperDevReload().init();
     // Keykeeper: site fixes for autofill, and sharing the ones people make.
@@ -2604,6 +2626,9 @@ export default class MainBackground {
     // ======= Register All System Notification Handlers Here =======
     register(AuthServerNotificationTags.AuthRequest, (event) =>
       this.authRequestAnsweringService.handleAuthRequestNotificationClicked(event),
+    );
+    register(KEYKEEPER_RECOVERY_NOTIFICATION_TAG, (event) =>
+      this.keykeeperRecoveryNotices.handleNotificationClicked(event),
     );
     // ======= End Register All System Notification Handlers =======
 

@@ -5,6 +5,7 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { mock, MockProxy } from "jest-mock-extended";
 import { of } from "rxjs";
 
+import { KeykeeperRecoveryPromptDialogComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-prompt-dialog.component";
 import {
   KeykeeperRecoveryStepsService,
   UserVerificationDialogComponent,
@@ -172,6 +173,7 @@ describe("KeykeeperGettingBackInComponent", () => {
   async function mount(
     options: {
       initialSettings?: RawSettings | ErrorResponse;
+      initialWaiting?: Record<string, unknown>;
       organizations?: Partial<Organization>[];
       trustedContacts?: Partial<GranteeEmergencyAccess>[];
     } = {},
@@ -203,6 +205,13 @@ describe("KeykeeperGettingBackInComponent", () => {
           throw initial;
         }
         return initial;
+      }
+      if (
+        method === "GET" &&
+        path === "/keykeeper/recovery/waiting" &&
+        options.initialWaiting !== undefined
+      ) {
+        return options.initialWaiting;
       }
       throw new Error(`Unexpected API call: ${method} ${path}`);
     });
@@ -970,6 +979,129 @@ describe("KeykeeperGettingBackInComponent", () => {
         "Your recovery code was made on December 22, 2026.",
       );
       expect(keyRotationSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("5. Waiting now and Ended in the last 7 days", () => {
+    it("renders Waiting now with Cancel (or policy sentence when mayCancel is false) and Ended in the last 7 days, and cancels a waiting request", async () => {
+      let currentWaiting: Record<string, unknown> = {
+        data: [
+          {
+            id: "wait-code-1",
+            kind: "code",
+            stage: "waiting",
+            device: "Web vault in Firefox",
+            ipAddress: "203.0.113.7",
+            location: "Berlin, Germany",
+            thisDevice: false,
+            endsAt: "2026-12-25T18:42:00.000000Z",
+            endsTwoStep: true,
+            mayCancel: true,
+          },
+          {
+            id: "wait-policy-1",
+            kind: "strict-off",
+            stage: "waiting",
+            device: null,
+            thisDevice: false,
+            endsAt: "2026-12-29T18:41:00.000000Z",
+            organization: "Acme Dental",
+            mayCancel: false,
+          },
+        ],
+        recent: [
+          {
+            id: "rec-1",
+            kind: "code",
+            what: "canceled",
+            at: "2026-12-21T09:00:00.000000Z",
+            device: "An app on Android",
+            canceledBy: { by: "device", device: "Web vault in Firefox" },
+          },
+          {
+            id: "rec-2",
+            kind: "delete",
+            what: "not-deleted",
+            at: "2026-12-21T11:00:00.000000Z",
+            device: null,
+          },
+        ],
+        locationSource: { name: "IP Geolocation by DB-IP", url: "https://db-ip.com" },
+      };
+
+      await mount({ initialWaiting: currentWaiting });
+
+      const waitingItems = el().querySelectorAll('[data-testid="getting-back-in-waiting-item"]');
+      expect(waitingItems).toHaveLength(2);
+      expect(waitingItems[0].textContent).toContain(
+        "Someone is getting back into your account with your recovery code.",
+      );
+      expect(waitingItems[0].textContent).toContain("Berlin, Germany");
+      expect(waitingItems[0].textContent).toContain("203.0.113.7");
+      expect(waitingItems[0].textContent).toContain("When it ends, two-step login is turned off.");
+      expect(
+        waitingItems[0].querySelector('[data-testid="getting-back-in-waiting-cancel"]'),
+      ).not.toBeNull();
+
+      expect(waitingItems[1].textContent).toContain(
+        "Your organization's policy started this, so it can't be canceled.",
+      );
+      expect(
+        waitingItems[1].querySelector('[data-testid="getting-back-in-waiting-cancel"]'),
+      ).toBeNull();
+
+      const recentItems = el().querySelectorAll('[data-testid="getting-back-in-recent-item"]');
+      expect(recentItems).toHaveLength(2);
+      expect(recentItems[0].textContent?.trim()).toBe(
+        "Your account wasn't deleted, because you're an organization's only owner.",
+      );
+      expect(recentItems[1].textContent?.trim()).toBe(
+        "A request to get into your account from An app on Android was canceled by Web vault in Firefox.",
+      );
+
+      // Cancel wait-code-1 with afterRelease: true and user confirming key rotation
+      const promptSpy = jest.spyOn(KeykeeperRecoveryPromptDialogComponent, "open").mockReturnValue({
+        closed: of({ outcome: "canceled", fixAction: null, rotateKey: true }),
+      } as never);
+
+      currentWaiting = {
+        ...currentWaiting,
+        data: [(currentWaiting.data as unknown[])[1]],
+      };
+      apiService.send.mockImplementation(async (method: string, path: string) => {
+        if (method === "POST" && path === "/keykeeper/recovery/requests/wait-code-1/cancel") {
+          return {
+            canceled: true,
+            id: "wait-code-1",
+            kind: "code",
+            device: "Web vault in Firefox",
+            afterRelease: true,
+          };
+        }
+        if (method === "GET" && path === "/keykeeper/recovery") {
+          return makeSettings();
+        }
+        if (method === "GET" && path === "/keykeeper/recovery/waiting") {
+          return currentWaiting;
+        }
+        throw new Error(`Unexpected API call: ${method} ${path}`);
+      });
+
+      waitingItems[0]
+        .querySelector<HTMLButtonElement>('[data-testid="getting-back-in-waiting-cancel"]')!
+        .click();
+      await settle();
+
+      expect(apiService.send).toHaveBeenCalledWith(
+        "POST",
+        "/keykeeper/recovery/requests/wait-code-1/cancel",
+        null,
+        true,
+        true,
+      );
+      expect(promptSpy).toHaveBeenCalledTimes(1);
+      expect(keyRotationSpy).toHaveBeenCalledTimes(1);
+      expect(el().querySelectorAll('[data-testid="getting-back-in-waiting-item"]')).toHaveLength(1);
     });
   });
 });

@@ -1,5 +1,7 @@
 <vault-organization-user-notifications></vault-organization-user-notifications>
 <app-vault-banners [organizations]="organizations$ | async"></app-vault-banners>
+<!-- Keykeeper: what ended in the last 7 days, a sign-in after a recovery, or email having stopped -->
+<auth-keykeeper-recovery-banners />
 <!-- Keykeeper: organizations waiting for this person to turn on two-step login -->
 <app-keykeeper-two-step-needed />
 <!-- Keykeeper: a nudge about two-step login, for someone whom no rule covers with none or with email codes alone -->

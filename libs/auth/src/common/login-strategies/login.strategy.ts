@@ -5,6 +5,10 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { TwoFactorProviderType } from "@bitwarden/common/auth/enums/two-factor-provider-type";
 import { keykeeperRememberNewDeviceCheck } from "@bitwarden/common/auth/keykeeper/new-device-check";
+import {
+  keykeeperRememberOwnRecovery,
+  keykeeperRememberRecovered,
+} from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { DeviceRequest } from "@bitwarden/common/auth/models/request/identity-token/device.request";
@@ -269,6 +273,21 @@ export abstract class LoginStrategy<TData extends LoginStrategyData = LoginStrat
     // Must come before setting keys, user key needs email to update additional keys.
     const userId = await this.saveAccountInformation(response);
     result.userId = userId;
+    // Keykeeper: the account's latest finished recovery, carried on sign-in
+    // answers for 90 days (DESIGN.md, "Notices and Cancel"). Shown once after
+    // the vault opens when another device recovered the account.
+    if (response.keykeeperRecovered != null) {
+      result.keykeeperRecovered = response.keykeeperRecovered;
+      const appId = await this.appIdService.getAppId();
+      if (
+        response.keykeeperRecovered.deviceIdentifier != null &&
+        response.keykeeperRecovered.deviceIdentifier === appId
+      ) {
+        keykeeperRememberOwnRecovery(userId, response.keykeeperRecovered.id);
+      } else {
+        keykeeperRememberRecovered(userId, response.keykeeperRecovered);
+      }
+    }
 
     if (response.twoFactorToken != null) {
       // Keykeeper: the email from this answer's own access token, not read

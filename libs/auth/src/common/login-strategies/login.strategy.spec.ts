@@ -6,6 +6,11 @@ import { PolicyService } from "@bitwarden/common/admin-console/abstractions/poli
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { TwoFactorProviderType } from "@bitwarden/common/auth/enums/two-factor-provider-type";
+import {
+  keykeeperClearRememberedRecovered,
+  keykeeperTakeOwnRecoveries,
+  keykeeperTakeRecovered,
+} from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { PasswordTokenRequest } from "@bitwarden/common/auth/models/request/identity-token/password-token.request";
@@ -607,6 +612,53 @@ describe("LoginStrategy", () => {
       ).rejects.toThrow("No login is in progress.");
 
       expect(apiService.postIdentityToken).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("KeykeeperRecovered", () => {
+    beforeEach(() => {
+      vaultTimeoutSettingsService.getVaultTimeoutActionByUserId$.mockReturnValue(
+        of(VaultTimeoutAction.Lock),
+      );
+      vaultTimeoutSettingsService.getVaultTimeoutByUserId$.mockReturnValue(of(1000));
+    });
+
+    afterEach(() => {
+      keykeeperClearRememberedRecovered();
+    });
+
+    it("passes KeykeeperRecovered on AuthResult and remembers it only when another device recovered", async () => {
+      const tokenResponse = identityTokenResponseFactory();
+      tokenResponse.keykeeperRecovered = {
+        id: "rec-other",
+        kind: "code",
+        device: "An app on Android",
+        deviceIdentifier: "other-device-id",
+        at: "2026-12-25T10:45:00.000000Z",
+      };
+      apiService.postIdentityToken.mockResolvedValue(tokenResponse);
+
+      const result = await passwordLoginStrategy.logIn(credentials);
+
+      expect(result.keykeeperRecovered).toEqual(tokenResponse.keykeeperRecovered);
+      expect(keykeeperTakeRecovered(userId)).toEqual(tokenResponse.keykeeperRecovered);
+      expect(keykeeperTakeOwnRecoveries(userId)).toEqual([]);
+
+      const ownTokenResponse = identityTokenResponseFactory();
+      ownTokenResponse.keykeeperRecovered = {
+        id: "rec-own",
+        kind: "code",
+        device: "Web vault in Firefox",
+        deviceIdentifier: deviceId,
+        at: "2026-12-25T10:45:00.000000Z",
+      };
+      apiService.postIdentityToken.mockResolvedValue(ownTokenResponse);
+
+      const ownResult = await passwordLoginStrategy.logIn(credentials);
+
+      expect(ownResult.keykeeperRecovered).toEqual(ownTokenResponse.keykeeperRecovered);
+      expect(keykeeperTakeRecovered(userId)).toBeNull();
+      expect(keykeeperTakeOwnRecoveries(userId)).toEqual(["rec-own"]);
     });
   });
 });

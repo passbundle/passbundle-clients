@@ -881,5 +881,10 @@ describe("VaultComponent", () => {
       expect((component as any).performingInitialLoad).toBe(false);
       viewCipher.mockRestore();
     });
+
+    it("places the Keykeeper recovery banners over the vault", () => {
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector("auth-keykeeper-recovery-banners")).not.toBeNull();
+    });
   });
 });

@@ -3787,5 +3787,271 @@
         "example": "Acme Dental"
       }
     }
+  },
+  "keykeeperRecoveryPromptTitle": {
+    "message": "Someone is getting back into your account"
+  },
+  "keykeeperRecoveryPromptStrictOffTitle": {
+    "message": "Strict is turning off"
+  },
+  "keykeeperRecoveryPromptPasskeyOnlyOffTitle": {
+    "message": "Only a passkey or security key is turning off"
+  },
+  "keykeeperRecoveryPromptDeleteTitle": {
+    "message": "Account deletion requested"
+  },
+  "keykeeperRecoveryPromptWithCode": {
+    "message": "Someone is getting back into your account with your recovery code."
+  },
+  "keykeeperRecoveryPromptSecondStep": {
+    "message": "Someone is getting back into your account after losing their second step."
+  },
+  "keykeeperRecoveryPromptPinReset": {
+    "message": "Someone is getting back into your account from an unlocked app on $DEVICE$.",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "An app on Android"
+      }
+    }
+  },
+  "keykeeperRecoveryPromptGeneric": {
+    "message": "Someone is getting back into your account."
+  },
+  "keykeeperRecoveryPromptStrictOff": {
+    "message": "Strict turns off on $DATE$ at $TIME$. If that wasn't you, cancel it.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 29"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:41"
+      }
+    }
+  },
+  "keykeeperRecoveryPromptPasskeyOnlyOff": {
+    "message": "Only a passkey or security key turns off on $DATE$ at $TIME$. If that wasn't you, cancel it.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 29"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:41"
+      }
+    }
+  },
+  "keykeeperRecoveryPromptDelete": {
+    "message": "Your account will be deleted on $DATE$ at $TIME$, after a request by email link.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 22"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:41"
+      }
+    }
+  },
+  "keykeeperRecoveryUnknownDevice": {
+    "message": "An unknown device"
+  },
+  "keykeeperRecoveryOpensOn": {
+    "message": "It opens on $DATE$ at $TIME$.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 25"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:42"
+      }
+    }
+  },
+  "keykeeperRecoveryReleasedNote": {
+    "message": "It was opened on this device's request; finishing is still possible until you cancel."
+  },
+  "keykeeperRecoveryEndsTwoStep": {
+    "message": "When it ends, two-step login is turned off."
+  },
+  "keykeeperRecoveryCancelIt": {
+    "message": "Cancel it"
+  },
+  "keykeeperRecoveryKeepMyAccount": {
+    "message": "Keep my account"
+  },
+  "keykeeperRecoveryItsMe": {
+    "message": "It's me"
+  },
+  "keykeeperRecoveryClose": {
+    "message": "Close"
+  },
+  "keykeeperRecoveryAfterCancelTitle": {
+    "message": "Request canceled"
+  },
+  "keykeeperRecoveryAfterCancelCode": {
+    "message": "Someone has your recovery code. Make a new one."
+  },
+  "keykeeperRecoveryAfterCancelSecondStep": {
+    "message": "Someone knows your master password. Change it."
+  },
+  "keykeeperRecoveryAfterCancelPinReset": {
+    "message": "Someone has $DEVICE$ unlocked. Sign it out.",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "An app on Android"
+      }
+    }
+  },
+  "keykeeperRecoveryAfterCancelSignOutDevice": {
+    "message": "Sign out $DEVICE$",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "An app on Android"
+      }
+    }
+  },
+  "keykeeperRecoveryAfterCancelChangeMasterPassword": {
+    "message": "Change master password"
+  },
+  "keykeeperRecoveryAfterCancelAfterRelease": {
+    "message": "It was canceled after that device received your vault's key. Change your encryption key to lock it out."
+  },
+  "keykeeperRecoveryAfterCancelChangeKeyButton": {
+    "message": "Change encryption key"
+  },
+  "keykeeperRecoveryAfterCancelChangeKeyCheckbox": {
+    "message": "Change my encryption key"
+  },
+  "keykeeperRecoveryRecentCanceled": {
+    "message": "A request to get into your account from $DEVICE$ was canceled$BYWHOM$.",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "An app on Android"
+      },
+      "bywhom": {
+        "content": "$2",
+        "example": " by Web vault in Firefox"
+      }
+    }
+  },
+  "keykeeperRecoveryRecentDeleteCanceled": {
+    "message": "A request to delete your account was canceled$BYWHOM$.",
+    "placeholders": {
+      "bywhom": {
+        "content": "$1",
+        "example": " by an email link"
+      }
+    }
+  },
+  "keykeeperRecoveryCanceledByDevice": {
+    "message": " by $DEVICE$",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "Web vault in Firefox"
+      }
+    }
+  },
+  "keykeeperRecoveryCanceledByADevice": {
+    "message": " by one of your devices"
+  },
+  "keykeeperRecoveryCanceledByEmail": {
+    "message": " by an email link"
+  },
+  "keykeeperRecoveryCanceledBySignOut": {
+    "message": " when that device was signed out"
+  },
+  "keykeeperRecoveryCanceledByKeyChange": {
+    "message": " when your encryption key changed"
+  },
+  "keykeeperRecoveryCanceledByPasswordChange": {
+    "message": " when your master password changed"
+  },
+  "keykeeperRecoveryCanceledByEmailChange": {
+    "message": " when your email address changed"
+  },
+  "keykeeperRecoveryCanceledByNotMe": {
+    "message": " by This wasn't me"
+  },
+  "keykeeperRecoveryCanceledByNoEmail": {
+    "message": " because this server stopped sending email"
+  },
+  "keykeeperRecoveryCanceledByPolicy": {
+    "message": " by your organization's policy"
+  },
+  "keykeeperRecoveryRecentFinished": {
+    "message": "Your account was recovered on $DEVICE$ at $TIME$.",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "Web vault in Firefox"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:45 on December 25"
+      }
+    }
+  },
+  "keykeeperRecoveryAtDateTime": {
+    "message": "$TIME$ on $DATE$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "10:45"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 25"
+      }
+    }
+  },
+  "keykeeperRecoveryThisWasntMe": {
+    "message": "This wasn't me"
+  },
+  "keykeeperRecoveryRecentWrongSecondStep": {
+    "message": "Your recovery code was used on $DEVICE$ at $TIME$, but the second step after it was wrong. If that wasn't you, someone has your recovery code: make a new one.",
+    "placeholders": {
+      "device": {
+        "content": "$1",
+        "example": "Web vault in Firefox"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:45 on December 25"
+      }
+    }
+  },
+  "keykeeperRecoveryRecentNotDeleted": {
+    "message": "Your account wasn't deleted, because you're an organization's only owner."
+  },
+  "keykeeperRecoveryEmailStoppedDefault": {
+    "message": "This server stopped sending email, so recovering a lost second step is off until it does. Your recovery code still works."
+  },
+  "keykeeperRecoveryNotificationTitle": {
+    "message": "PassBundle"
+  },
+  "keykeeperRecoveryNotificationBody": {
+    "message": "Someone is getting back into your PassBundle account. Open PassBundle to review it."
+  },
+  "keykeeperGettingBackInWaitingNowTitle": {
+    "message": "Waiting now"
+  },
+  "keykeeperGettingBackInWaitingNowEmpty": {
+    "message": "Nothing is waiting right now."
+  },
+  "keykeeperGettingBackInRecentTitle": {
+    "message": "Ended in the last 7 days"
+  },
+  "keykeeperGettingBackInRecentEmpty": {
+    "message": "Nothing ended in the last 7 days."
   }
 }

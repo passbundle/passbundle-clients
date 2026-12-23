@@ -8,6 +8,7 @@ import {
 import { ProfileOrganizationResponse } from "../../admin-console/models/response/profile-organization.response";
 import { ProfileProviderOrganizationResponse } from "../../admin-console/models/response/profile-provider-organization.response";
 import { ProfileProviderResponse } from "../../admin-console/models/response/profile-provider.response";
+import { keykeeperEmailStoppedFrom } from "../../auth/keykeeper/recovery-waiting";
 import { KeykeeperPlan, keykeeperPlanFrom } from "../../billing/keykeeper/keykeeper-plan";
 import { PrivateKeysResponseModel } from "../../key-management/keys/response/private-keys.response";
 import { UserId } from "../../types/guid";
@@ -42,6 +43,8 @@ export class ProfileResponse extends BaseResponse {
   keykeeperPlan: KeykeeperPlan;
   /** Keykeeper: whether they ask again before a passkey sign-in, their chosen sites encrypted. */
   keykeeperPasskeyAskAgain: OwnPasskeyAskAgain;
+  /** Keykeeper: the server's notice when it stopped sending email, or null. */
+  keykeeperEmailStopped: string | null = null;
   /**
    * Sync data for confirmed organizations only
    */
@@ -88,6 +91,9 @@ export class ProfileResponse extends BaseResponse {
     // passkey sign-in (D38)").
     this.keykeeperPasskeyAskAgain = ownPasskeyAskAgainFrom(
       this.getResponseProperty("KeykeeperPasskeyAskAgain"),
+    );
+    this.keykeeperEmailStopped = keykeeperEmailStoppedFrom(
+      this.getResponseProperty("KeykeeperEmailStopped"),
     );
 
     const organizations = this.getResponseProperty("Organizations");

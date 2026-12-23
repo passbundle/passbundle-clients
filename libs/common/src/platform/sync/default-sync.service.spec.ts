@@ -29,6 +29,10 @@ import { AuthService } from "../../auth/abstractions/auth.service";
 import { AvatarService } from "../../auth/abstractions/avatar.service";
 import { TokenService } from "../../auth/abstractions/token.service";
 import { AuthenticationStatus } from "../../auth/enums/authentication-status";
+import {
+  KEYKEEPER_EMAIL_STOPPED,
+  KEYKEEPER_EMAIL_STOPPED_TEXT,
+} from "../../auth/keykeeper/recovery-waiting";
 import { DomainSettingsService } from "../../autofill/services/domain-settings.service";
 import { BillingAccountProfileStateService } from "../../billing/abstractions";
 import { KEYKEEPER_OWN_PLAN } from "../../billing/keykeeper/keykeeper-plan";
@@ -246,6 +250,28 @@ describe("DefaultSyncService", () => {
             user1,
           );
         }
+      });
+
+      it("keeps the profile's keykeeperEmailStopped notice in state", async () => {
+        apiService.getSync.mockResolvedValue(
+          new SyncResponse({
+            profile: { id: user1, keykeeperEmailStopped: KEYKEEPER_EMAIL_STOPPED_TEXT },
+            folders: [],
+            collections: [],
+            ciphers: [],
+            sends: [],
+            domains: [],
+            policies: [],
+          }),
+        );
+
+        await sut.fullSync(true);
+
+        expect(stateProvider.setUserState).toHaveBeenCalledWith(
+          KEYKEEPER_EMAIL_STOPPED,
+          KEYKEEPER_EMAIL_STOPPED_TEXT,
+          user1,
+        );
       });
     });
 

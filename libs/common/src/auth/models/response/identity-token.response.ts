@@ -13,6 +13,7 @@ import { KeyConnectorUnlockData } from "@bitwarden/unlock";
 
 import { PrivateKeysResponseModel } from "../../../key-management/keys/response/private-keys.response";
 import { BaseResponse } from "../../../models/response/base.response";
+import { KeykeeperRecovered, keykeeperParseRecovered } from "../../keykeeper/recovery-waiting";
 
 import { MasterPasswordPolicyResponse } from "./master-password-policy.response";
 import { UserDecryptionOptionsResponse } from "./user-decryption-options/user-decryption-options.response";
@@ -38,6 +39,9 @@ export class IdentityTokenResponse extends BaseResponse {
   // string under the user key (DESIGN.md, "Quantum-safe encryption").
   keykeeperKemPublicKey: string | null = null;
   keykeeperKemPrivateKey: string | null = null;
+  // Keykeeper: the account's latest finished recovery, sent on sign-in answers
+  // for 90 days after it finished (DESIGN.md, "Notices and Cancel").
+  keykeeperRecovered: KeykeeperRecovered | null = null;
 
   /**
    * key is actually masterKeyEncryptedUserKey
@@ -78,6 +82,9 @@ export class IdentityTokenResponse extends BaseResponse {
     this.privateKey = this.getResponseProperty("PrivateKey");
     this.keykeeperKemPublicKey = this.getResponseProperty("KeykeeperKemPublicKey") ?? null;
     this.keykeeperKemPrivateKey = this.getResponseProperty("KeykeeperKemPrivateKey") ?? null;
+    this.keykeeperRecovered = keykeeperParseRecovered(
+      this.getResponseProperty("KeykeeperRecovered"),
+    );
     if (this.getResponseProperty("AccountKeys") != null) {
       this.accountKeysResponseModel = new PrivateKeysResponseModel(
         this.getResponseProperty("AccountKeys"),

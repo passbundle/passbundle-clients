@@ -4,6 +4,7 @@ import { RouterModule, Routes } from "@angular/router";
 import { DeviceManagementComponent } from "@bitwarden/angular/auth/device-management/device-management.component";
 
 import { SessionTimeoutComponent } from "../../../key-management/session-timeout/session-timeout.component";
+import { KeykeeperGettingBackInComponent } from "../../../keykeeper/getting-back-in/getting-back-in.component";
 import { KeykeeperOwnPasskeyAskAgainComponent } from "../../../keykeeper/passkeys/own-passkey-ask-again.component";
 import { TwoFactorSetupComponent } from "../two-factor/two-factor-setup.component";
 
@@ -49,6 +50,13 @@ const routes: Routes = [
         path: "passkeys",
         component: KeykeeperOwnPasskeyAskAgainComponent,
         data: { titleId: "keykeeperPasskeysTab" },
+      },
+      // Keykeeper: how the person gets back in: recovery code, waits, and Strict
+      // (DESIGN.md, "The recovery code (D47.1)", "Waits", "Strict: no way back (D54)").
+      {
+        path: "getting-back-in",
+        component: KeykeeperGettingBackInComponent,
+        data: { titleId: "keykeeperGettingBackIn" },
       },
     ],
   },

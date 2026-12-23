@@ -627,4 +627,33 @@ describe("AccountSecurityComponent", () => {
       expect(logoutService.logout).not.toHaveBeenCalled();
     });
   });
+
+  // Keykeeper: "Getting back in" opens the web vault's Settings page in a new tab.
+  describe("gettingBackIn", () => {
+    it("opens the web vault's Getting back in Settings page in a new tab", async () => {
+      const envService = TestBed.inject(EnvironmentService) as MockProxy<EnvironmentService>;
+      (envService as unknown as { environment$: unknown }).environment$ = of({
+        getWebVaultUrl: () => "https://vault.example.test/",
+      });
+      const createNewTabSpy = jest
+        .spyOn(BrowserApi, "createNewTab")
+        .mockResolvedValue(undefined as never);
+
+      await component.ngOnInit();
+      fixture.detectChanges();
+
+      const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        '[data-testid="keykeeper-getting-back-in"]',
+      );
+      expect(button).not.toBeNull();
+      expect(button?.textContent).toContain("keykeeperGettingBackIn-used-i18n");
+
+      button!.click();
+      await fixture.whenStable();
+
+      expect(createNewTabSpy).toHaveBeenCalledWith(
+        "https://vault.example.test/#/settings/security/getting-back-in",
+      );
+    });
+  });
 });

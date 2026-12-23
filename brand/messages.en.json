@@ -3600,5 +3600,192 @@
   },
   "keykeeperSignOutUseLogOut": {
     "message": "To sign out here, use Sign out in your account menu."
+  },
+  "keykeeperGettingBackIn": {
+    "message": "Getting back in"
+  },
+  "keykeeperGettingBackInCancel": {
+    "message": "Cancel"
+  },
+  "keykeeperGettingBackInRecoveryCodeTitle": {
+    "message": "Recovery code"
+  },
+  "keykeeperGettingBackInCodeMadeOn": {
+    "message": "Your recovery code was made on $DATE$.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 22, 2026"
+      }
+    }
+  },
+  "keykeeperGettingBackInMakeNewCode": {
+    "message": "Make a new recovery code"
+  },
+  "keykeeperGettingBackInMakeCode": {
+    "message": "Make a recovery code"
+  },
+  "keykeeperGettingBackInTurnOffCode": {
+    "message": "Turn off the recovery code"
+  },
+  "keykeeperGettingBackInTurnOffCodeTitle": {
+    "message": "Turn off the recovery code?"
+  },
+  "keykeeperGettingBackInTurnOffCodeBody": {
+    "message": "Without a recovery code, a forgotten master password can only be recovered from a device that still unlocks, or not at all."
+  },
+  "keykeeperGettingBackInOldCodeStopsWorking": {
+    "message": "The old one stops working once the new one is saved."
+  },
+  "keykeeperGettingBackInKeyChangeOffer": {
+    "message": "Your old sheet still opens your vault's current key from any copy of our data made before today. If someone may have seen it, change your encryption key too."
+  },
+  "keykeeperGettingBackInKeyChangeCheckbox": {
+    "message": "Change my encryption key too"
+  },
+  "keykeeperGettingBackInNoCode": {
+    "message": "You have no recovery code."
+  },
+  "keykeeperGettingBackInStrictNoCode": {
+    "message": "With Strict, there's no recovery code."
+  },
+  "keykeeperGettingBackInUnlockFirst": {
+    "message": "Unlock your vault, then try again."
+  },
+  "keykeeperGettingBackInWaitsTitle": {
+    "message": "Waits"
+  },
+  "keykeeperGettingBackInCodeWaitLabel": {
+    "message": "Recovery code wait"
+  },
+  "keykeeperGettingBackInSecondStepWaitLabel": {
+    "message": "Lost second step wait"
+  },
+  "keykeeperGettingBackInWaitNone": {
+    "message": "None"
+  },
+  "keykeeperGettingBackInWaitNoneInline": {
+    "message": "none"
+  },
+  "keykeeperGettingBackInWait1Hour": {
+    "message": "1 hour"
+  },
+  "keykeeperGettingBackInWait24Hours": {
+    "message": "24 hours"
+  },
+  "keykeeperGettingBackInWait3Days": {
+    "message": "3 days"
+  },
+  "keykeeperGettingBackInWait7Days": {
+    "message": "7 days"
+  },
+  "keykeeperGettingBackInWait14Days": {
+    "message": "14 days"
+  },
+  "keykeeperGettingBackInWait30Days": {
+    "message": "30 days"
+  },
+  "keykeeperGettingBackInWait90Days": {
+    "message": "90 days"
+  },
+  "keykeeperGettingBackInWaitHours": {
+    "message": "$HOURS$ hours",
+    "placeholders": {
+      "hours": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "keykeeperGettingBackInWaitLowering": {
+    "message": "$CURRENT$, then $LOWERED$ from $DATE$",
+    "placeholders": {
+      "current": {
+        "content": "$1",
+        "example": "3 days"
+      },
+      "lowered": {
+        "content": "$2",
+        "example": "none"
+      },
+      "date": {
+        "content": "$3",
+        "example": "December 18"
+      }
+    }
+  },
+  "keykeeperGettingBackInCodeWaitNoneWarning": {
+    "message": "With no wait, someone with your recovery code and your email gets in at once, and so does anyone who can unlock one of your devices with its PIN or Windows Hello, and a fingerprint key added to a device works at once. You hear about it after."
+  },
+  "keykeeperGettingBackInSecondStepWaitShortWarning": {
+    "message": "With less than 7 days, someone with your master password and your email gets past your second step that soon."
+  },
+  "keykeeperGettingBackInWaitsRule": {
+    "message": "Raising a wait takes effect at once. Lowering one takes effect only after the old wait has passed."
+  },
+  "keykeeperGettingBackInNoEmail": {
+    "message": "This server can't send email, so these ways back aren't available here. Use your recovery code, or ask whoever runs this server to set up email."
+  },
+  "keykeeperGettingBackInStrictDesc": {
+    "message": "With Strict, nobody can get you back in: not us, not a recovery code. If you forget your master password, your vault is gone for good."
+  },
+  "keykeeperGettingBackInStrictLegacyContact": {
+    "message": "A legacy contact you named can still take over your account after their wait."
+  },
+  "keykeeperGettingBackInStrictOrgRecovery": {
+    "message": "Your organization can still reset your master password."
+  },
+  "keykeeperGettingBackInStrictTurnOffBody": {
+    "message": "Turning Strict off takes 7 days, and every device and your email are told first."
+  },
+  "keykeeperGettingBackInPasskeyOnlyTurnOffBody": {
+    "message": "Turning Only a passkey or security key off takes 7 days, and every device and your email are told first."
+  },
+  "keykeeperGettingBackInStrictTurningOff": {
+    "message": "Strict turns off on $DATE$ at $TIME$.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 29"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:41"
+      }
+    }
+  },
+  "keykeeperGettingBackInPasskeyOnlyTurningOff": {
+    "message": "Only a passkey or security key turns off on $DATE$ at $TIME$.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 29"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:41"
+      }
+    }
+  },
+  "keykeeperGettingBackInPolicyCannotCancel": {
+    "message": "Your organization's policy started this, so it can't be canceled."
+  },
+  "keykeeperGettingBackInPolicyOn": {
+    "message": "$ORGANIZATION$'s policy keeps Strict on.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperGettingBackInPolicyOff": {
+    "message": "$ORGANIZATION$'s policy turns Strict off.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
   }
 }

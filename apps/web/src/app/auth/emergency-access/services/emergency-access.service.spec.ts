@@ -16,37 +16,43 @@ import { ListResponse } from "@bitwarden/common/models/response/list.response";
 import { UserKeyResponse } from "@bitwarden/common/models/response/user-key.response";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
+import { SdkClientFactory } from "@bitwarden/common/platform/abstractions/sdk/sdk-client-factory";
+import { SdkLoadService } from "@bitwarden/common/platform/abstractions/sdk/sdk-load.service";
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { MockSdkService } from "@bitwarden/common/platform/spec/mock-sdk.service";
 import { mockAccountServiceWith } from "@bitwarden/common/spec";
 import { UserId } from "@bitwarden/common/types/guid";
-import { UserKey, UserPrivateKey } from "@bitwarden/common/types/key";
+import { UserKey } from "@bitwarden/common/types/key";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
-import { Cipher } from "@bitwarden/common/vault/models/domain/cipher";
-import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
+import { CipherResponse } from "@bitwarden/common/vault/models/response/cipher.response";
 import { newGuid } from "@bitwarden/guid";
-import { KeyService } from "@bitwarden/key-management";
+import {
+  HybridKeyPair,
+  HybridRefusal,
+  KeykeeperLegacyContactNoHybridKeyError,
+  KeyService,
+  openLegacyContactKey,
+  wrapLegacyContactKey,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   Argon2KdfConfig,
   DEFAULT_KDF_CONFIG,
-  EncryptionType,
   EncryptService,
-  EncString,
   KdfType,
   LegacyCompatKeyService,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
 import {
-  Cipher as SdkCipher,
-  CipherView as SdkCipherView,
-  DecryptCipherResult,
   EmergencyAccessClient,
   GranteeEmergencyAccess as SdkGranteeEmergencyAccess,
   GrantorEmergencyAccess as SdkGrantorEmergencyAccess,
+  PasswordManagerClient,
   Policy as SdkPolicy,
+  PureCrypto,
 } from "@bitwarden/sdk-internal";
 
+import { useNodeWebCrypto } from "../../../keykeeper/webcrypto.spec-util";
 import { EmergencyAccessStatusType } from "../enums/emergency-access-status-type";
 import { EmergencyAccessType } from "../enums/emergency-access-type";
 import { GranteeEmergencyAccess, GrantorEmergencyAccess } from "../models/emergency-access";
@@ -55,10 +61,23 @@ import {
   EmergencyAccessGranteeDetailsResponse,
   EmergencyAccessGrantorDetailsResponse,
   EmergencyAccessTakeoverResponse,
+  EmergencyAccessViewResponse,
 } from "../response/emergency-access.response";
 
 import { EmergencyAccessApiService } from "./emergency-access-api.service";
 import { EmergencyAccessService } from "./emergency-access.service";
+
+useNodeWebCrypto();
+
+/** The SDK's Node build is loaded already in jest; this only marks it ready, as the apps do at start. */
+class TestSdkLoadService extends SdkLoadService {
+  protected load(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+beforeAll(async () => {
+  await new TestSdkLoadService().loadAndInit();
+});
 
 describe("EmergencyAccessService", () => {
   let emergencyAccessApiService: MockProxy<EmergencyAccessApiService>;
@@ -72,9 +91,9 @@ describe("EmergencyAccessService", () => {
   let masterPasswordService: MockProxy<InternalMasterPasswordServiceAbstraction>;
   let sdkService: MockSdkService;
   let configService: MockProxy<ConfigService>;
+  let sdkClientFactory: MockProxy<SdkClientFactory>;
 
   const mockNewUserKey = new SymmetricCryptoKey(new Uint8Array(64)) as UserKey;
-  const mockTrustedPublicKeys = [Utils.fromUtf8ToArray("trustedPublicKey")];
   const mockUserId = newGuid() as UserId;
 
   beforeAll(() => {
@@ -88,6 +107,7 @@ describe("EmergencyAccessService", () => {
     masterPasswordService = mock<InternalMasterPasswordServiceAbstraction>();
     sdkService = new MockSdkService();
     configService = mock<ConfigService>();
+    sdkClientFactory = mock<SdkClientFactory>();
 
     emergencyAccessService = new EmergencyAccessService(
       emergencyAccessApiService,
@@ -101,6 +121,7 @@ describe("EmergencyAccessService", () => {
       sdkService,
       mockAccountServiceWith(mockUserId),
       configService,
+      sdkClientFactory,
     );
   });
 
@@ -157,107 +178,161 @@ describe("EmergencyAccessService", () => {
     });
 
     describe("Step 3: confirm", () => {
-      it("should post an emergency access confirmation", async () => {
-        // Arrange
-        const id = "some-id";
-        const granteeId = "grantee-id";
-        const mockUserKey = new SymmetricCryptoKey(new Uint8Array(64)) as UserKey;
-
-        const publicKey = new Uint8Array(64);
-
-        const mockUserPublicKeyEncryptedUserKey = new EncString(
-          EncryptionType.AesCbc256_HmacSha256_B64,
-          "mockUserPublicKeyEncryptedUserKey",
-        );
-
-        keyService.userKey$.mockReturnValue(of(mockUserKey));
-
-        encryptService.encapsulateKeyUnsigned.mockResolvedValueOnce(
-          mockUserPublicKeyEncryptedUserKey,
-        );
-
+      // Keykeeper: the user key wrapped to the grantee's quantum-safe key, never
+      // RSA (DESIGN.md, "Legacy contacts", "On the hybrid wrap").
+      it("wraps the user key to the grantee's quantum-safe key, for this entry, grantor, and grantee", async () => {
+        const id = newGuid();
+        const granteeId = newGuid();
+        const grantee = await HybridKeyPair.generate();
+        const userKey = crypto.getRandomValues(new Uint8Array(64));
+        keyService.userKey$.mockReturnValue(of(new SymmetricCryptoKey(userKey) as UserKey));
         emergencyAccessApiService.postEmergencyAccessConfirm.mockResolvedValueOnce();
 
-        // Act
-        await emergencyAccessService.confirm(id, granteeId, publicKey, mockUserId);
+        await emergencyAccessService.confirm(id, granteeId, grantee.publicKey, mockUserId);
 
-        // Assert
-        expect(emergencyAccessApiService.postEmergencyAccessConfirm).toHaveBeenCalledWith(id, {
-          key: mockUserPublicKeyEncryptedUserKey.encryptedString,
-        });
+        const [sentTo, request] =
+          emergencyAccessApiService.postEmergencyAccessConfirm.mock.calls[0];
+        expect(sentTo).toBe(id);
+        expect(request.key).toMatch(/^pq1\./);
+        const ids = { emergencyAccessId: id, grantorId: mockUserId, granteeId };
+        expect(Array.from(await openLegacyContactKey(grantee, request.key, ids))).toEqual(
+          Array.from(userKey),
+        );
+        // Bound to this grantee: read as another, it doesn't open.
+        await expect(
+          openLegacyContactKey(grantee, request.key, { ...ids, granteeId: newGuid() }),
+        ).rejects.toBeInstanceOf(HybridRefusal);
+        expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+      });
+
+      it("refuses a key that isn't a quantum-safe key, an RSA key included, and sends nothing", async () => {
+        keyService.userKey$.mockReturnValue(
+          of(new SymmetricCryptoKey(new Uint8Array(64)) as UserKey),
+        );
+        const rsaSpki = Utils.fromB64ToArray("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA");
+
+        await expect(
+          emergencyAccessService.confirm(newGuid(), newGuid(), rsaSpki, mockUserId),
+        ).rejects.toBeInstanceOf(HybridRefusal);
+        expect(emergencyAccessApiService.postEmergencyAccessConfirm).not.toHaveBeenCalled();
+        expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
       });
     });
   });
 
+  // Keykeeper: View opens the wrap with this account's own quantum-safe key and
+  // decrypts the grantor's items in a short-lived SDK client of its own, never
+  // through the SDK's RSA view (DESIGN.md, "Legacy contacts", "On the hybrid
+  // wrap"). The SDK here is its real Node build.
   describe("getViewOnlyCiphers", () => {
-    const params = {
-      id: Utils.newGuid(),
-      activeUserId: Utils.newGuid() as UserId,
-    };
+    const id = newGuid();
+    const grantorId = newGuid();
+    const activeUserId = newGuid() as UserId;
+    let contact: HybridKeyPair;
+    let grantorKey: Uint8Array;
 
-    afterEach(() => {
-      jest.restoreAllMocks();
+    beforeEach(async () => {
+      contact = await HybridKeyPair.generate();
+      grantorKey = PureCrypto.make_user_key_aes256_cbc_hmac();
+      keyService.hybridKeyPair$.mockReturnValue(of(contact));
+      emergencyAccessApiService.getEmergencyAccessGranted.mockResolvedValue(
+        grantedList(id, grantorId),
+      );
+      sdkClientFactory.createSdkClient.mockImplementation((...args) =>
+        Promise.resolve(new PasswordManagerClient(...args)),
+      );
+      cipherService.getLocaleSortingFunction.mockReturnValue((a: any, b: any) =>
+        a.name.localeCompare(b.name),
+      );
     });
 
-    it("throws an error is the active user's private key isn't available", async () => {
-      keyService.userPrivateKey$.mockReturnValue(of(null));
+    const view = async (wrap: string, ciphers: CipherResponse[]) =>
+      emergencyAccessApiService.postEmergencyAccessView.mockResolvedValue({
+        keyEncrypted: wrap,
+        ciphers,
+      } as EmergencyAccessViewResponse);
+    const ids = () => ({ emergencyAccessId: id, grantorId, granteeId: activeUserId });
+
+    it("opens the wrap with this account's own key and decrypts the grantor's items, sorted, never through the SDK's view", async () => {
+      const sdkView = mockSdkViewCiphers(activeUserId);
+      await view(await wrapLegacyContactKey(grantorKey, contact.publicKey, ids()), [
+        grantorItem(grantorKey, "Will"),
+        grantorItem(grantorKey, "Bank"),
+      ]);
+
+      const result = await emergencyAccessService.getViewOnlyCiphers(id, activeUserId);
+
+      expect(result.map((c) => c.name)).toEqual(["Bank", "Will"]);
+      expect(result.every((c) => !c.decryptionFailure)).toBe(true);
+      expect(emergencyAccessApiService.postEmergencyAccessView).toHaveBeenCalledWith(id);
+      expect(sdkView).not.toHaveBeenCalled();
+      expect(sdkClientFactory.createSdkClient).toHaveBeenCalledTimes(1);
+    });
+
+    it("marks items whose key doesn't open", async () => {
+      await view(await wrapLegacyContactKey(grantorKey, contact.publicKey, ids()), [
+        grantorItem(grantorKey, "Bank"),
+        grantorItem(grantorKey, "Not this", PureCrypto.make_user_key_aes256_cbc_hmac()),
+      ]);
+
+      const result = await emergencyAccessService.getViewOnlyCiphers(id, activeUserId);
+
+      expect(result.map((c) => [c.name, !!c.decryptionFailure])).toEqual(
+        expect.arrayContaining([
+          ["Bank", false],
+          ["[error: cannot decrypt]", true],
+        ]),
+      );
+    });
+
+    it.each([
+      ["made for another grantor", async () => ({ ...ids(), grantorId: newGuid() })],
+      ["made for another entry", async () => ({ ...ids(), emergencyAccessId: newGuid() })],
+      ["made for another contact", async () => ({ ...ids(), granteeId: newGuid() })],
+    ])("refuses a wrap %s, decrypting nothing", async (_, boundTo) => {
+      await view(await wrapLegacyContactKey(grantorKey, contact.publicKey, await boundTo()), [
+        grantorItem(grantorKey, "Bank"),
+      ]);
 
       await expect(
-        emergencyAccessService.getViewOnlyCiphers(params.id, params.activeUserId),
-      ).rejects.toThrow("Active user does not have a private key, cannot get view only ciphers.");
+        emergencyAccessService.getViewOnlyCiphers(id, activeUserId),
+      ).rejects.toBeInstanceOf(HybridRefusal);
+      expect(sdkClientFactory.createSdkClient).not.toHaveBeenCalled();
     });
 
-    it("should return ciphers fetched and decrypted by the SDK, sorted", async () => {
-      keyService.userPrivateKey$.mockReturnValue(of(new Uint8Array(64) as UserPrivateKey));
-      const viewCiphers = mockSdkViewCiphers(params.activeUserId, {
-        successes: [
-          { id: "cipher2" } as unknown as SdkCipherView,
-          { id: "cipher1" } as unknown as SdkCipherView,
-        ],
-        failures: [],
-      });
-      jest
-        .spyOn(CipherView, "fromSdkCipherView")
-        .mockImplementation((view) => ({ id: view.id }) as unknown as CipherView);
-      cipherService.getLocaleSortingFunction.mockReturnValue((a: any, b: any) =>
-        a.id.localeCompare(b.id),
-      );
-
-      const result = await emergencyAccessService.getViewOnlyCiphers(
-        params.id,
-        params.activeUserId,
-      );
-
-      expect(result).toEqual([{ id: "cipher1" }, { id: "cipher2" }]);
-      expect(viewCiphers).toHaveBeenCalledWith(params.id);
-      expect(encryptService.decapsulateKeyUnsigned).not.toHaveBeenCalled();
+    it("refuses an RSA wrap and one to another person's key", async () => {
+      const someoneElse = await HybridKeyPair.generate();
+      for (const [wrap, stage] of [
+        ["4.c29tZSBSU0Egd3JhcA==", "prefix"],
+        [await wrapLegacyContactKey(grantorKey, someoneElse.publicKey, ids()), "recipient"],
+      ]) {
+        await view(wrap, [grantorItem(grantorKey, "Bank")]);
+        await expect(
+          emergencyAccessService.getViewOnlyCiphers(id, activeUserId),
+        ).rejects.toMatchObject({ stage });
+      }
+      expect(sdkClientFactory.createSdkClient).not.toHaveBeenCalled();
     });
 
-    it("should mark ciphers that failed to decrypt", async () => {
-      keyService.userPrivateKey$.mockReturnValue(of(new Uint8Array(64) as UserPrivateKey));
-      mockSdkViewCiphers(params.activeUserId, {
-        successes: [],
-        failures: [{} as SdkCipher],
-      });
-      const failedCipher = new Cipher();
-      failedCipher.id = "cipher1";
-      jest.spyOn(Cipher, "fromSdkCipher").mockReturnValue(failedCipher);
-      cipherService.getLocaleSortingFunction.mockReturnValue(() => 0);
-
-      const result = await emergencyAccessService.getViewOnlyCiphers(
-        params.id,
-        params.activeUserId,
+    it("throws when this account's quantum-safe key isn't available, or the entry isn't in its list", async () => {
+      await view(await wrapLegacyContactKey(grantorKey, contact.publicKey, ids()), []);
+      keyService.hybridKeyPair$.mockReturnValue(of(null));
+      await expect(emergencyAccessService.getViewOnlyCiphers(id, activeUserId)).rejects.toThrow(
+        "This account's quantum-safe key isn't available. Lock and unlock, then try again.",
       );
 
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toEqual("cipher1");
-      expect(result[0].name).toEqual("[error: cannot decrypt]");
-      expect(result[0].decryptionFailure).toBe(true);
+      keyService.hybridKeyPair$.mockReturnValue(of(contact));
+      emergencyAccessApiService.getEmergencyAccessGranted.mockResolvedValue(
+        grantedList(newGuid(), grantorId),
+      );
+      await expect(emergencyAccessService.getViewOnlyCiphers(id, activeUserId)).rejects.toThrow(
+        "That legacy contact entry isn't in your list. Reload, then try again.",
+      );
     });
 
-    /** Makes the user's SDK client return `result` from `emergency_access().view_vault_items`. */
-    function mockSdkViewCiphers(userId: UserId, result: DecryptCipherResult): jest.Mock {
-      const viewCiphers = jest.fn().mockResolvedValue(result);
+    /** Gives the user's SDK client an `emergency_access().view_vault_items`, to see it's never called. */
+    function mockSdkViewCiphers(userId: UserId): jest.Mock {
+      const viewCiphers = jest.fn();
       const sdkClient = sdkService.simulate.userLogin(userId);
       (sdkClient as any).emergency_access = jest
         .fn()
@@ -276,25 +351,37 @@ describe("EmergencyAccessService", () => {
     // Mock method data
     const kdfConfig = DEFAULT_KDF_CONFIG;
 
-    const takeoverResponse = {
-      keyEncrypted: "EncryptedKey",
-      kdf: kdfConfig.kdfType,
-      kdfIterations: kdfConfig.iterations,
-    } as EmergencyAccessTakeoverResponse;
-
-    const activeUserPrivateKey = new Uint8Array(64) as UserPrivateKey;
+    // Keykeeper: the grantor's key is a quantum-safe wrap to the contact's own
+    // hybrid key, bound to this entry, the grantor, and the contact.
+    const grantorId = newGuid();
+    const grantorKeyBytes = crypto.getRandomValues(new Uint8Array(64));
+    let contact: HybridKeyPair;
+    let takeoverResponse: EmergencyAccessTakeoverResponse;
     let mockGrantorUserKey: UserKey;
     let salt: MasterPasswordSalt;
     let authenticationData: MasterPasswordAuthenticationData;
     let unlockData: MasterPasswordUnlockData;
 
+    beforeAll(async () => {
+      contact = await HybridKeyPair.generate();
+      takeoverResponse = {
+        keyEncrypted: await wrapLegacyContactKey(grantorKeyBytes, contact.publicKey, {
+          emergencyAccessId: id,
+          grantorId,
+          granteeId: activeUserId,
+        }),
+        kdf: kdfConfig.kdfType,
+        kdfIterations: kdfConfig.iterations,
+      } as EmergencyAccessTakeoverResponse;
+    });
+
     beforeEach(() => {
       emergencyAccessApiService.postEmergencyAccessTakeover.mockResolvedValue(takeoverResponse);
-      keyService.userPrivateKey$.mockReturnValue(of(activeUserPrivateKey));
-
-      const mockDecryptedGrantorUserKey = new SymmetricCryptoKey(new Uint8Array(64));
-      encryptService.decapsulateKeyUnsigned.mockResolvedValue(mockDecryptedGrantorUserKey);
-      mockGrantorUserKey = mockDecryptedGrantorUserKey as UserKey;
+      emergencyAccessApiService.getEmergencyAccessGranted.mockResolvedValue(
+        grantedList(id, grantorId),
+      );
+      keyService.hybridKeyPair$.mockReturnValue(of(contact));
+      mockGrantorUserKey = new SymmetricCryptoKey(grantorKeyBytes) as UserKey;
 
       salt = email as MasterPasswordSalt;
       masterPasswordService.emailToSalt.mockReturnValue(salt);
@@ -318,31 +405,80 @@ describe("EmergencyAccessService", () => {
       masterPasswordService.makeMasterPasswordUnlockData.mockResolvedValue(unlockData);
     });
 
-    it("should throw if active user private key is not found", async () => {
+    it("should throw if this account's quantum-safe key isn't available", async () => {
       // Arrange
-      keyService.userPrivateKey$.mockReturnValue(of(null));
+      keyService.hybridKeyPair$.mockReturnValue(of(null));
 
       // Act
       const promise = emergencyAccessService.takeover(id, masterPassword, email, activeUserId);
 
       // Assert
       await expect(promise).rejects.toThrow(
-        "Active user does not have a private key, cannot complete a takeover.",
+        "This account's quantum-safe key isn't available. Lock and unlock, then try again.",
       );
       expect(emergencyAccessApiService.postEmergencyAccessPassword).not.toHaveBeenCalled();
     });
 
-    it("should throw if the grantor user key cannot be decrypted via the active user private key", async () => {
+    it.each([
+      ["an RSA wrap", () => "4.c29tZSBSU0Egd3JhcA==", "prefix"],
+      [
+        "a wrap made for another grantor",
+        () =>
+          wrapLegacyContactKey(grantorKeyBytes, contact.publicKey, {
+            emergencyAccessId: id,
+            grantorId: newGuid(),
+            granteeId: activeUserId,
+          }),
+        "open",
+      ],
+    ])("should refuse %s and set no password", async (_, wrap, stage) => {
       // Arrange
-      const decapsulationError = new Error("Decapsulation failed");
-      encryptService.decapsulateKeyUnsigned.mockRejectedValue(decapsulationError);
+      emergencyAccessApiService.postEmergencyAccessTakeover.mockResolvedValue({
+        ...takeoverResponse,
+        keyEncrypted: await wrap(),
+      } as EmergencyAccessTakeoverResponse);
 
       // Act
       const promise = emergencyAccessService.takeover(id, masterPassword, email, activeUserId);
 
       // Assert
-      await expect(promise).rejects.toThrow(decapsulationError);
+      await expect(promise).rejects.toMatchObject({ stage });
+      expect(encryptService.decapsulateKeyUnsigned).not.toHaveBeenCalled();
       expect(emergencyAccessApiService.postEmergencyAccessPassword).not.toHaveBeenCalled();
+    });
+
+    // Keykeeper: the grantor's key it opened is zeroed once the key is made from
+    // it, as far as JS allows (the key keeps copies of its own).
+    it("should zero the grantor's key it opened once it has made the key from it", async () => {
+      // Arrange
+      const service = emergencyAccessService as unknown as {
+        openGrantorKey: (...args: unknown[]) => Promise<Uint8Array>;
+      };
+      const open = service.openGrantorKey.bind(service);
+      let opened: Uint8Array | undefined;
+      const spy = jest
+        .spyOn(service, "openGrantorKey")
+        .mockImplementation(async (...args: unknown[]) => {
+          opened = await open(...args);
+          return opened;
+        });
+
+      try {
+        // Act
+        await emergencyAccessService.takeover(id, masterPassword, email, activeUserId);
+
+        // Assert
+        expect(opened).toHaveLength(64);
+        expect(opened!.every((b) => b === 0)).toBe(true);
+        expect(masterPasswordService.makeMasterPasswordUnlockData).toHaveBeenCalledWith(
+          masterPassword,
+          kdfConfig,
+          salt,
+          mockGrantorUserKey,
+        );
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it("should use PBKDF2 if takeover response contains KdfType.PBKDF2_SHA256", async () => {
@@ -360,7 +496,7 @@ describe("EmergencyAccessService", () => {
     it("should use Argon2 if takeover response contains KdfType.Argon2id", async () => {
       // Arrange
       const argon2TakeoverResponse = {
-        keyEncrypted: "EncryptedKey",
+        keyEncrypted: takeoverResponse.keyEncrypted,
         kdf: KdfType.Argon2id,
         kdfIterations: 3,
         kdfMemory: 64,
@@ -541,51 +677,91 @@ describe("EmergencyAccessService", () => {
       ],
     } as ListResponse<EmergencyAccessGranteeDetailsResponse>;
 
+    // Keykeeper: each contact's quantum-safe key, which the trust dialog
+    // shows and the new user key is wrapped to (DESIGN.md, "Legacy contacts",
+    // "On the hybrid wrap").
+    let contact: HybridKeyPair;
+    const grantorId = newGuid() as UserId;
+
+    beforeAll(async () => {
+      contact = await HybridKeyPair.generate();
+    });
+
     beforeEach(() => {
       emergencyAccessApiService.getEmergencyAccessTrusted.mockResolvedValue(mockEmergencyAccess);
       apiService.getUserPublicKey.mockResolvedValue({
         userId: "mockUserId",
-        publicKey: Utils.fromUtf8ToB64("trustedPublicKey"),
+        publicKey: Utils.fromUtf8ToB64("an RSA key, which nothing is wrapped to"),
+        keykeeperKemPublicKey: contact.publicKeyBase64(),
       } as UserKeyResponse);
-
-      encryptService.encapsulateKeyUnsigned.mockImplementation((plainValue, publicKey) => {
-        return Promise.resolve(
-          new EncString(EncryptionType.Rsa2048_OaepSha1_B64, "Encrypted: " + plainValue),
-        );
-      });
     });
 
     it("Only returns emergency accesses with allowed statuses", async () => {
       const result = await emergencyAccessService.getRotatedData(
         mockNewUserKey,
-        mockTrustedPublicKeys,
-        "mockUserId" as UserId,
+        [contact.publicKey],
+        grantorId,
       );
 
       expect(result).toHaveLength(allowedStatuses.length);
     });
 
+    it("wraps the new user key to each contact's quantum-safe key, for that entry, this grantor, and that contact", async () => {
+      const newUserKey = crypto.getRandomValues(new Uint8Array(64));
+      const result = await emergencyAccessService.getRotatedData(
+        new SymmetricCryptoKey(newUserKey) as UserKey,
+        [contact.publicKey],
+        grantorId,
+      );
+
+      for (const request of result) {
+        const details = mockEmergencyAccess.data.find((d) => d.id === request.id)!;
+        expect(request.keyEncrypted).toMatch(/^pq1\./);
+        const opened = await openLegacyContactKey(contact, request.keyEncrypted, {
+          emergencyAccessId: details.id,
+          grantorId,
+          granteeId: details.granteeId,
+        });
+        expect(Array.from(opened)).toEqual(Array.from(newUserKey));
+      }
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+    });
+
+    it("gives the trust dialog the contacts' quantum-safe keys, never their RSA keys", async () => {
+      const keys = await emergencyAccessService.getPublicKeys();
+
+      expect(keys.map((k) => Utils.fromBufferToB64(k.publicKey))).toEqual(
+        allowedStatuses.map(() => contact.publicKeyBase64()),
+      );
+    });
+
     it("Throws if emergency access public key is not trusted", async () => {
+      const untrusted = await HybridKeyPair.generate();
+
+      await expect(
+        emergencyAccessService.getRotatedData(mockNewUserKey, [untrusted.publicKey], grantorId),
+      ).rejects.toThrow("Public key for user is not trusted.");
+    });
+
+    it("throws for a contact whose account has no quantum-safe key, never falling back to RSA", async () => {
       apiService.getUserPublicKey.mockResolvedValue({
         userId: "mockUserId",
-        publicKey: Utils.fromUtf8ToB64("untrustedPublicKey"),
+        publicKey: Utils.fromUtf8ToB64("an RSA key"),
+        keykeeperKemPublicKey: null,
       } as UserKeyResponse);
 
       await expect(
-        emergencyAccessService.getRotatedData(
-          mockNewUserKey,
-          mockTrustedPublicKeys,
-          "mockUserId" as UserId,
-        ),
-      ).rejects.toThrow("Public key for user is not trusted.");
+        emergencyAccessService.getRotatedData(mockNewUserKey, [contact.publicKey], grantorId),
+      ).rejects.toBeInstanceOf(KeykeeperLegacyContactNoHybridKeyError);
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
     });
 
     it("throws if new user key is null", async () => {
       await expect(
         emergencyAccessService.getRotatedData(
           null as unknown as UserKey,
-          mockTrustedPublicKeys,
-          "mockUserId" as UserId,
+          [contact.publicKey],
+          grantorId,
         ),
       ).rejects.toThrow("New user key is required for rotation.");
     });
@@ -738,27 +914,35 @@ describe("EmergencyAccessService", () => {
       });
 
       describe("Step 3: confirm", () => {
-        it("should pass the verified public key to the SDK", async () => {
+        // Keykeeper: the SDK's confirm wraps with RSA, so confirming always
+        // wraps here, to the grantee's quantum-safe key.
+        it("wraps the user key itself, never through the SDK", async () => {
           // Arrange
-          const granteeId = "grantee-id";
+          const granteeId = newGuid();
           const activeUserId = newGuid() as UserId;
-          const publicKey = new Uint8Array(64);
+          const grantee = await HybridKeyPair.generate();
           const client = mockEmergencyAccessClient(activeUserId);
+          keyService.userKey$.mockReturnValue(
+            of(new SymmetricCryptoKey(new Uint8Array(64).fill(7)) as UserKey),
+          );
 
           // Act
           await emergencyAccessService.confirm(
             emergencyAccessId,
             granteeId,
-            publicKey,
+            grantee.publicKey,
             activeUserId,
           );
 
           // Assert
-          expect(client.confirm).toHaveBeenCalledWith(
+          expect(client.confirm).not.toHaveBeenCalled();
+          const [, request] = emergencyAccessApiService.postEmergencyAccessConfirm.mock.calls[0];
+          const opened = await openLegacyContactKey(grantee, request.key, {
             emergencyAccessId,
-            Utils.fromBufferToB64(publicKey),
-          );
-          expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+            grantorId: activeUserId,
+            granteeId,
+          });
+          expect(Array.from(opened)).toEqual(Array.from(new Uint8Array(64).fill(7)));
         });
       });
     });
@@ -831,9 +1015,28 @@ describe("EmergencyAccessService", () => {
       const email = "user@example.com";
       const activeUserId = newGuid() as UserId;
 
-      it("should take over through the active user's SDK client", async () => {
+      // Keykeeper: the SDK's takeover opens only RSA, so a takeover always
+      // opens the quantum-safe wrap here.
+      it("opens the grantor's key itself and sets the password, never through the SDK", async () => {
         // Arrange
         const client = mockEmergencyAccessClient(activeUserId);
+        const grantorId = newGuid();
+        const contact = await HybridKeyPair.generate();
+        const grantorKey = crypto.getRandomValues(new Uint8Array(64));
+        keyService.hybridKeyPair$.mockReturnValue(of(contact));
+        emergencyAccessApiService.getEmergencyAccessGranted.mockResolvedValue(
+          grantedList(emergencyAccessId, grantorId),
+        );
+        emergencyAccessApiService.postEmergencyAccessTakeover.mockResolvedValue({
+          keyEncrypted: await wrapLegacyContactKey(grantorKey, contact.publicKey, {
+            emergencyAccessId,
+            grantorId,
+            granteeId: activeUserId,
+          }),
+          kdf: KdfType.PBKDF2_SHA256,
+          kdfIterations: 600_000,
+          salt: email,
+        } as EmergencyAccessTakeoverResponse);
 
         // Act
         await emergencyAccessService.takeover(
@@ -844,24 +1047,14 @@ describe("EmergencyAccessService", () => {
         );
 
         // Assert
-        expect(client.takeover).toHaveBeenCalledWith(emergencyAccessId, masterPassword, email);
-      });
-
-      it("should throw if the SDK takeover fails", async () => {
-        // Arrange
-        const client = mockEmergencyAccessClient(activeUserId);
-        client.takeover.mockRejectedValue(new Error("Crypto"));
-
-        // Act
-        const promise = emergencyAccessService.takeover(
-          emergencyAccessId,
+        expect(client.takeover).not.toHaveBeenCalled();
+        expect(masterPasswordService.makeMasterPasswordUnlockData).toHaveBeenCalledWith(
           masterPassword,
+          expect.anything(),
           email,
-          activeUserId,
+          new SymmetricCryptoKey(grantorKey),
         );
-
-        // Assert
-        await expect(promise).rejects.toThrow("Crypto");
+        expect(emergencyAccessApiService.postEmergencyAccessPassword).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -942,6 +1135,7 @@ function createMockEmergencyAccessGranteeDetails(
 ): EmergencyAccessGranteeDetailsResponse {
   const emergencyAccess = new EmergencyAccessGranteeDetailsResponse({});
   emergencyAccess.id = id;
+  emergencyAccess.granteeId = newGuid();
   emergencyAccess.name = name;
   emergencyAccess.type = 0;
   emergencyAccess.status = status;
@@ -991,4 +1185,52 @@ function createSdkGrantorEmergencyAccess(
     waitTimeDays: 7,
     avatarColor: undefined,
   } as unknown as SdkGrantorEmergencyAccess;
+}
+
+/** Keykeeper: a contact's list of grantors, with one entry naming its grantor. */
+function grantedList(
+  id: string,
+  grantorId: string,
+): ListResponse<EmergencyAccessGrantorDetailsResponse> {
+  const entry = createMockEmergencyAccessGrantorDetails(
+    id,
+    "Grantor",
+    EmergencyAccessStatusType.RecoveryApproved,
+  );
+  entry.grantorId = grantorId;
+  entry.email = "grantor@example.com";
+  return { data: [entry] } as ListResponse<EmergencyAccessGrantorDetailsResponse>;
+}
+
+/**
+ * Keykeeper: a grantor's secure note as the server's view sends it, under the
+ * grantor's user key, or with a key of its own wrapped under `itemKeyUnder`.
+ */
+function grantorItem(grantorKey: Uint8Array, name: string, itemKeyUnder?: Uint8Array) {
+  const itemKey = itemKeyUnder == null ? null : PureCrypto.make_user_key_aes256_cbc_hmac();
+  return new CipherResponse({
+    object: "cipherDetails",
+    id: newGuid(),
+    organizationId: null,
+    folderId: null,
+    type: 2,
+    name: PureCrypto.symmetric_encrypt_string(name, itemKey ?? grantorKey),
+    notes: null,
+    key: itemKey == null ? null : PureCrypto.wrap_symmetric_key(itemKey, itemKeyUnder!),
+    favorite: false,
+    reprompt: 0,
+    edit: true,
+    viewPassword: true,
+    revisionDate: "2026-12-22T10:00:00.000Z",
+    creationDate: "2026-12-22T10:00:00.000Z",
+    deletedDate: null,
+    archivedDate: null,
+    organizationUseTotp: false,
+    attachments: null,
+    fields: null,
+    passwordHistory: null,
+    collectionIds: [],
+    login: null,
+    secureNote: { type: 0 },
+  });
 }

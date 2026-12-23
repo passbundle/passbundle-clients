@@ -14,9 +14,14 @@ import { MessagingService } from "@bitwarden/common/platform/abstractions/messag
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { StateService } from "@bitwarden/common/platform/abstractions/state.service";
 import { DialogService, ToastService } from "@bitwarden/components";
+import { HybridKeyPair } from "@bitwarden/key-management";
 
 import { EmergencyAccessService } from "../../emergency-access";
 
+import {
+  EmergencyAccessConfirmComponent,
+  EmergencyAccessConfirmDialogResult,
+} from "./confirm/emergency-access-confirm.component";
 import { EmergencyAccessAddEditComponent } from "./emergency-access-add-edit.component";
 import { EmergencyAccessComponent } from "./emergency-access.component";
 
@@ -25,8 +30,16 @@ import { EmergencyAccessComponent } from "./emergency-access.component";
 describe("EmergencyAccessComponent", () => {
   let component: EmergencyAccessComponent;
   let openSpy: jest.SpyInstance;
+  let emergencyAccessService: ReturnType<typeof mock<EmergencyAccessService>>;
+  let apiService: ReturnType<typeof mock<ApiService>>;
+  let preferences: ReturnType<typeof mock<OrganizationManagementPreferencesService>>;
+  let accountService: ReturnType<typeof mock<AccountService>>;
 
   beforeEach(() => {
+    emergencyAccessService = mock<EmergencyAccessService>();
+    apiService = mock<ApiService>();
+    preferences = mock<OrganizationManagementPreferencesService>();
+    accountService = mock<AccountService>();
     const configService = mock<ConfigService>();
     configService.getFeatureFlag$.mockReturnValue(of(false));
     const userNamePipe = mock<UserNamePipe>();
@@ -36,7 +49,7 @@ describe("EmergencyAccessComponent", () => {
     component = TestBed.runInInjectionContext(
       () =>
         new EmergencyAccessComponent(
-          mock<EmergencyAccessService>(),
+          emergencyAccessService,
           mock<I18nService>(),
           mock<PlatformUtilsService>(),
           mock<MessagingService>(),
@@ -45,10 +58,10 @@ describe("EmergencyAccessComponent", () => {
           mock<StateService>(),
           mock<OrganizationService>(),
           mock<DialogService>(),
-          mock<OrganizationManagementPreferencesService>(),
+          preferences,
           mock<ToastService>(),
-          mock<ApiService>(),
-          mock<AccountService>(),
+          apiService,
+          accountService,
           configService,
         ),
     );
@@ -61,6 +74,8 @@ describe("EmergencyAccessComponent", () => {
     openSpy.mockRestore();
   });
 
+  const cleo = { id: "contact-1", granteeId: "cleo-1", email: "cleo@example.com" } as never;
+
   it("opens the window to add a legacy contact without asking about the plan", async () => {
     await component.invite();
 
@@ -68,6 +83,48 @@ describe("EmergencyAccessComponent", () => {
     expect(openSpy.mock.calls[0][1]).toEqual({
       data: expect.objectContaining({ readOnly: false }),
     });
+  });
+
+  // Keykeeper: a legacy contact's phrase always shows before confirming them,
+  // whatever "Don't ask again" says for organization members: a takeover
+  // contact gets the whole vault, and the phrase is the only check on the key
+  // the server serves (DESIGN.md, "Legacy contacts", "On the hybrid wrap").
+  it("shows a legacy contact's phrase before confirming them even with Don't ask again on", async () => {
+    const contact = await HybridKeyPair.generate();
+    preferences.autoConfirmFingerPrints = { state$: of(true) } as never;
+    apiService.getUserPublicKey.mockResolvedValue({
+      keykeeperKemPublicKey: contact.publicKeyBase64(),
+    } as never);
+    accountService.activeAccount$ = of({ id: "grantor-1" }) as never;
+    const confirmSpy = jest
+      .spyOn(EmergencyAccessConfirmComponent, "open")
+      .mockReturnValue({ closed: of(EmergencyAccessConfirmDialogResult.Confirmed) } as never);
+
+    await component.confirm(cleo);
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(confirmSpy.mock.calls[0][1]).toEqual({
+      data: expect.objectContaining({ emergencyAccessId: "contact-1", userId: "cleo-1" }),
+    });
+    expect(emergencyAccessService.confirm).toHaveBeenCalledTimes(1);
+    confirmSpy.mockRestore();
+  });
+
+  it("confirms nothing when the phrase's dialog is closed", async () => {
+    const contact = await HybridKeyPair.generate();
+    preferences.autoConfirmFingerPrints = { state$: of(true) } as never;
+    apiService.getUserPublicKey.mockResolvedValue({
+      keykeeperKemPublicKey: contact.publicKeyBase64(),
+    } as never);
+    const confirmSpy = jest
+      .spyOn(EmergencyAccessConfirmComponent, "open")
+      .mockReturnValue({ closed: of(undefined) } as never);
+
+    await component.confirm(cleo);
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(emergencyAccessService.confirm).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 
   it("opens an existing legacy contact to change, never read-only", async () => {

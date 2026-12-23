@@ -447,6 +447,40 @@ describe("EmergencyAccessService", () => {
       expect(emergencyAccessApiService.postEmergencyAccessPassword).not.toHaveBeenCalled();
     });
 
+    // Keykeeper: the grantor's key it opened is zeroed once the key is made from
+    // it, as far as JS allows (the key keeps copies of its own).
+    it("should zero the grantor's key it opened once it has made the key from it", async () => {
+      // Arrange
+      const service = emergencyAccessService as unknown as {
+        openGrantorKey: (...args: unknown[]) => Promise<Uint8Array>;
+      };
+      const open = service.openGrantorKey.bind(service);
+      let opened: Uint8Array | undefined;
+      const spy = jest
+        .spyOn(service, "openGrantorKey")
+        .mockImplementation(async (...args: unknown[]) => {
+          opened = await open(...args);
+          return opened;
+        });
+
+      try {
+        // Act
+        await emergencyAccessService.takeover(id, masterPassword, email, activeUserId);
+
+        // Assert
+        expect(opened).toHaveLength(64);
+        expect(opened!.every((b) => b === 0)).toBe(true);
+        expect(masterPasswordService.makeMasterPasswordUnlockData).toHaveBeenCalledWith(
+          masterPassword,
+          kdfConfig,
+          salt,
+          mockGrantorUserKey,
+        );
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("should use PBKDF2 if takeover response contains KdfType.PBKDF2_SHA256", async () => {
       // Act
       await emergencyAccessService.takeover(id, masterPassword, email, activeUserId);

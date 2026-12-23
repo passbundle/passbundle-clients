@@ -13,6 +13,7 @@ import { BehaviorSubject, firstValueFrom } from "rxjs";
 
 import { LoginSuccessHandlerService } from "@bitwarden/auth/common";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { ClientType } from "@bitwarden/common/enums";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
@@ -67,6 +68,7 @@ class StandInPasswordComponent {
   readonly flow = input<InputPasswordFlow>();
   readonly email = input<string>();
   readonly keykeeperKdfConfig = input<unknown>();
+  readonly masterPasswordPolicyOptions = input<unknown>();
   readonly primaryButtonText = input<unknown>();
   readonly onPasswordFormSubmit = output<PasswordInputResult>();
 }
@@ -320,6 +322,30 @@ describe("KeykeeperRecoveryFinishComponent", () => {
     expect(brandI18n().t("keykeeperRecoveryNewMasterPasswordTitle")).toBe(
       "Set a new master password",
     );
+  });
+
+  it("holds the new master password to the organizations' policy the release carried, on top of the rules", async () => {
+    await render();
+    const policy = new MasterPasswordPolicyOptions();
+    policy.minLength = 20;
+    policy.requireNumbers = true;
+    finishService.masterPasswordPolicy.mockReturnValue(policy);
+    finishService.comeBack.mockResolvedValue({ opened: true });
+
+    await typeWords(BEN.code);
+
+    expect(passwordForm()?.masterPasswordPolicyOptions()).toBe(policy);
+    expect(passwordForm()?.flow()).toBe(InputPasswordFlow.KeykeeperRecovery);
+  });
+
+  it("asks nothing more of the new master password when no organization's policy does", async () => {
+    await render();
+    finishService.masterPasswordPolicy.mockReturnValue(null);
+    finishService.comeBack.mockResolvedValue({ opened: true });
+
+    await typeWords(BEN.code);
+
+    expect(passwordForm()?.masterPasswordPolicyOptions()).toBeUndefined();
   });
 
   it("goes back to the waiting page when the wait isn't over by the server's clock", async () => {

@@ -2,7 +2,8 @@
 // (D47.1)", "Using it", steps 6 to 8, and "Finishing"). The waiting page's
 // Continue comes here: the 12 words again (read and refused as the first
 // time; the device never kept them), which open the vault; a new master
-// password by the rules, with the account's KDF settings; a new recovery code
+// password by the rules and the person's organizations' master password
+// policy, with the account's KDF settings; a new recovery code
 // for the same user key, shown and checked as at sign-up; and finishing,
 // which signs this device in. Every refusal is said in the server's words; a
 // request that ended or was canceled is forgotten, with Start again. A save
@@ -22,6 +23,7 @@ import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 
 import { LoginSuccessHandlerService } from "@bitwarden/auth/common";
+import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import {
   keykeeperNewSheetSentence,
   keykeeperWithNewSheetSentence,
@@ -191,6 +193,7 @@ type FinishPhase = "words" | "password" | "code" | "saved" | "ended";
             [flow]="InputPasswordFlow.KeykeeperRecovery"
             [email]="email()"
             [keykeeperKdfConfig]="kdf"
+            [masterPasswordPolicyOptions]="policy() ?? undefined"
             [primaryButtonText]="{ key: 'continue' }"
             (onPasswordFormSubmit)="passwordChosen($event)"
           ></auth-input-password>
@@ -252,6 +255,8 @@ export class KeykeeperRecoveryFinishComponent implements OnInit, OnDestroy {
   protected readonly codeShown = signal(false);
   protected readonly userKey = signal<UserKey | null>(null);
   protected readonly kdfConfig = signal<KdfConfig | null>(null);
+  /** The organizations' master password policy, on top of the rules. */
+  protected readonly policy = signal<MasterPasswordPolicyOptions | null>(null);
 
   protected readonly wordsForm = inject(FormBuilder).nonNullable.group({ words: [""] });
 
@@ -315,6 +320,7 @@ export class KeykeeperRecoveryFinishComponent implements OnInit, OnDestroy {
       this.wordsForm.reset();
       this.userKey.set(this.finishService.userKey());
       this.kdfConfig.set(this.finishService.kdfConfig());
+      this.policy.set(this.finishService.masterPasswordPolicy());
       this.show("password");
     } catch (e) {
       if (e instanceof KeykeeperRecoveryNotOpenedError) {
@@ -441,6 +447,7 @@ export class KeykeeperRecoveryFinishComponent implements OnInit, OnDestroy {
     this.password.set(null);
     this.userKey.set(null);
     this.kdfConfig.set(null);
+    this.policy.set(null);
     this.codeShown.set(false);
     this.error.set(null);
   }

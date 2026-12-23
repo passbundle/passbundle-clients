@@ -11,14 +11,21 @@ import { mock, MockProxy } from "jest-mock-extended";
 
 import { PasswordStrengthV2Component } from "@bitwarden/angular/tools/password-strength/password-strength-v2.component";
 import { AuditService } from "@bitwarden/common/abstractions/audit.service";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
+import { InternalNewPolicyService } from "@bitwarden/common/admin-console/abstractions/policy/new-policy.service";
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
+import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
+import { DefaultPolicyService } from "@bitwarden/common/admin-console/services/policy/default-policy.service";
+import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spec-util";
 import { MasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { MasterPasswordSalt } from "@bitwarden/common/key-management/master-password/types/master-password.types";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
+import { SdkService } from "@bitwarden/common/platform/abstractions/sdk/sdk.service";
 import { ValidationService } from "@bitwarden/common/platform/abstractions/validation.service";
+import { StateProvider } from "@bitwarden/common/platform/state";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
@@ -48,9 +55,11 @@ describe("InputPasswordComponent, at the end of a recovery", () => {
   let kdfConfigService: MockProxy<KdfConfigService>;
   let masterPasswordService: MockProxy<MasterPasswordServiceAbstraction>;
   let validationService: MockProxy<ValidationService>;
+  let toastService: MockProxy<ToastService>;
   const el = () => fixture.nativeElement as HTMLElement;
 
   beforeEach(async () => {
+    toastService = mock<ToastService>();
     kdfConfigService = mock<KdfConfigService>();
     masterPasswordService = mock<MasterPasswordServiceAbstraction>();
     masterPasswordService.emailToSalt.mockImplementation(
@@ -75,8 +84,18 @@ describe("InputPasswordComponent, at the end of a recovery", () => {
           useValue: mock<PasswordGenerationServiceAbstraction>(),
         },
         { provide: PlatformUtilsService, useValue: mock<PlatformUtilsService>() },
-        { provide: PolicyService, useValue: mock<PolicyService>() },
-        { provide: ToastService, useValue: mock<ToastService>() },
+        // The policy's own check, as the vault runs it.
+        {
+          provide: PolicyService,
+          useValue: new DefaultPolicyService(
+            mock<StateProvider>(),
+            mock<OrganizationService>(),
+            mock<AccountService>(),
+            mock<InternalNewPolicyService>(),
+            () => mock<SdkService>(),
+          ),
+        },
+        { provide: ToastService, useValue: toastService },
         { provide: ValidationService, useValue: validationService },
       ],
     })
@@ -148,6 +167,65 @@ describe("InputPasswordComponent, at the end of a recovery", () => {
 
     expect(await component.submit()).toBeUndefined();
     expect(emitted).toEqual([]);
+  });
+
+  // The organization's master password policy, from the release, on top of
+  // the rules (DESIGN.md, "Master password rules (D47.3)": "Organizations'
+  // policies add to these and never lower them").
+  describe("with an organization's master password policy", () => {
+    const policy = new MasterPasswordPolicyOptions();
+    policy.minLength = 20;
+    policy.requireNumbers = true;
+
+    beforeEach(() => {
+      fixture.componentRef.setInput("masterPasswordPolicyOptions", policy);
+      fixture.detectChanges();
+    });
+
+    async function submitting(newPassword: string) {
+      const component = fixture.componentInstance;
+      const emitted: unknown[] = [];
+      component.onPasswordFormSubmit.subscribe((result) => emitted.push(result));
+      component["formGroup"].patchValue({ newPassword, newPasswordConfirm: newPassword });
+      const result = await component.submit();
+      return { result, emitted };
+    }
+
+    it("refuses a password that meets only the rules", async () => {
+      const { result, emitted } = await submitting(GOOD);
+
+      // 29 characters and no number: the rules take it, the policy doesn't.
+      expect(fixture.componentInstance["formGroup"].controls.newPassword.errors).toBeNull();
+      expect(result).toBeUndefined();
+      expect(emitted).toEqual([]);
+      expect(toastService.showToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variant: "error",
+          message: "masterPasswordPolicyRequirementsNotMet",
+        }),
+      );
+    });
+
+    it("refuses one the policy takes but the rules don't", async () => {
+      const { result, emitted } = await submitting("12345678901234567890");
+
+      expect(result).toBeUndefined();
+      expect(emitted).toEqual([]);
+    });
+
+    it("takes a password that meets both", async () => {
+      const both = "seven owls hum softly at dawn 4 times";
+
+      const { result, emitted } = await submitting(both);
+
+      expect(result).toMatchObject({ newPassword: both, kdfConfig: ACCOUNT_KDF, salt: EMAIL });
+      expect(emitted).toEqual([result]);
+      expect(toastService.showToast).not.toHaveBeenCalled();
+    });
+
+    it("says what the policy asks above the fields", () => {
+      expect(el().querySelector("auth-password-callout")).not.toBeNull();
+    });
   });
 
   it("refuses to go on without the account's KDF settings", async () => {

@@ -25,6 +25,7 @@ import {
   KeykeeperRecoveryCodeLoginCredentials,
   LoginStrategyServiceAbstraction,
 } from "@bitwarden/auth/common";
+import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import {
   KeykeeperRecoveryFinishValues,
   KeykeeperRecoveryKdf,
@@ -106,6 +107,8 @@ type Opened = {
   userId: string;
   kdf: KeykeeperRecoveryKdf;
   session: KeykeeperRecoverySession;
+  /** The organizations' master password policy, from the latest answer. */
+  policy: MasterPasswordPolicyOptions | null;
 };
 
 /** The account's KDF settings as upstream's KdfConfig. */
@@ -149,6 +152,15 @@ export class KeykeeperRecoveryFinishService {
   /** The email of the account being finished. */
   email(): string | null {
     return this.opened?.email ?? null;
+  }
+
+  /**
+   * What the person's organizations ask of the new master password, on top
+   * of the master password rules, as the release or the latest fresh session
+   * carried it; null when they ask nothing.
+   */
+  masterPasswordPolicy(): MasterPasswordPolicyOptions | null {
+    return this.opened?.policy ?? null;
   }
 
   /**
@@ -199,6 +211,7 @@ export class KeykeeperRecoveryFinishService {
         userId: release.userId,
         kdf: release.kdf,
         session: release.session,
+        policy: release.masterPasswordPolicy,
       };
       // The wrap is never sent again: kept with the request until its end, 7
       // days after this release, so a page closed before finishing can still
@@ -237,6 +250,7 @@ export class KeykeeperRecoveryFinishService {
         userId: released.userId,
         kdf: released.kdf,
         session: release.session,
+        policy: release.masterPasswordPolicy,
       };
       return { opened: true };
     }
@@ -247,6 +261,7 @@ export class KeykeeperRecoveryFinishService {
     }
     kept.proof = proof;
     kept.session = release.session;
+    kept.policy = release.masterPasswordPolicy;
     return { opened: true };
   }
 

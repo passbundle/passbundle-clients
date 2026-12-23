@@ -10,6 +10,7 @@
 // requests, and their answers are read here as they are.
 
 import { ApiService } from "../../abstractions/api.service";
+import { MasterPasswordPolicyOptions } from "../../admin-console/models/domain/master-password-policy-options";
 import { ClientType } from "../../enums";
 import { Environment } from "../../platform/abstractions/environment.service";
 
@@ -37,6 +38,12 @@ export type KeykeeperRecoverySession = {
 export type KeykeeperRecoveryOpened = {
   kind: "code";
   session: KeykeeperRecoverySession;
+  /**
+   * What the person's organizations ask of a new master password, on top of
+   * the master password rules, as a password sign-in's answer carries it;
+   * null when they ask nothing.
+   */
+  masterPasswordPolicy: MasterPasswordPolicyOptions | null;
   /** The account's id, which the user key's signing key is made from. */
   userId: string;
   /** The account's RSA private key under the user key (type 2). */
@@ -48,10 +55,12 @@ export type KeykeeperRecoveryOpened = {
   wrap: string;
 };
 
-/** A released request asked again: a fresh session, and nothing else. */
+/** A released request asked again: a fresh session, and the organizations' policy. */
 export type KeykeeperRecoveryFreshSession = {
   kind: "session";
   session: KeykeeperRecoverySession;
+  /** As the first release's. */
+  masterPasswordPolicy: MasterPasswordPolicyOptions | null;
 };
 
 export type KeykeeperRecoveryRelease = KeykeeperRecoveryOpened | KeykeeperRecoveryFreshSession;
@@ -109,11 +118,73 @@ function readKdf(r: Record<string, unknown>): KeykeeperRecoveryKdf | null {
   return null;
 }
 
+const count = (value: unknown): number | null =>
+  value == null
+    ? 0
+    : typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+      ? value
+      : null;
+
+const flag = (value: unknown): boolean | null =>
+  value == null ? false : typeof value === "boolean" ? value : null;
+
+/**
+ * `MasterPasswordPolicy` as a password sign-in's answer carries it (PascalCase,
+ * the organizations' policies merged, `{ Object }` alone when there's none):
+ * the options, null when it asks nothing, or undefined when it isn't one.
+ */
+export function keykeeperReadMasterPasswordPolicy(
+  raw: unknown,
+): MasterPasswordPolicyOptions | null | undefined {
+  if (raw == null || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const r = raw as Record<string, unknown>;
+  const minComplexity = count(r.MinComplexity);
+  const minLength = count(r.MinLength);
+  const requireUpper = flag(r.RequireUpper);
+  const requireLower = flag(r.RequireLower);
+  const requireNumbers = flag(r.RequireNumbers);
+  const requireSpecial = flag(r.RequireSpecial);
+  const enforceOnLogin = flag(r.EnforceOnLogin);
+  if (
+    minComplexity == null ||
+    minLength == null ||
+    requireUpper == null ||
+    requireLower == null ||
+    requireNumbers == null ||
+    requireSpecial == null ||
+    enforceOnLogin == null
+  ) {
+    return undefined;
+  }
+  if (
+    minComplexity === 0 &&
+    minLength === 0 &&
+    !requireUpper &&
+    !requireLower &&
+    !requireNumbers &&
+    !requireSpecial
+  ) {
+    return null;
+  }
+  const options = new MasterPasswordPolicyOptions();
+  options.minComplexity = minComplexity;
+  options.minLength = minLength;
+  options.requireUpper = requireUpper;
+  options.requireLower = requireLower;
+  options.requireNumbers = requireNumbers;
+  options.requireSpecial = requireSpecial;
+  options.enforceOnLogin = enforceOnLogin;
+  return options;
+}
+
 /**
  * The 200 that comes back after the wait, read strictly: the first release
  * (`kind: "code"`, with the wrap, the account's id and keys, and its KDF
- * settings) or a fresh session (`kind: "session"`). Null for anything else,
- * which this device can't go on with.
+ * settings) or a fresh session (`kind: "session"`), each with the
+ * organizations' master password policy, which the server always sends.
+ * Null for anything else, which this device can't go on with.
  */
 export function keykeeperParseRecoveryRelease(raw: unknown): KeykeeperRecoveryRelease | null {
   if (raw == null || typeof raw !== "object") {
@@ -137,8 +208,13 @@ export function keykeeperParseRecoveryRelease(raw: unknown): KeykeeperRecoveryRe
     expiresIn: whole(r.expires_in) ? r.expires_in : 0,
     challenge: recovery.challenge,
   };
+  // Never left out: without it, an organization's rules would go unasked.
+  const masterPasswordPolicy = keykeeperReadMasterPasswordPolicy(r.MasterPasswordPolicy);
+  if (masterPasswordPolicy === undefined) {
+    return null;
+  }
   if (recovery.kind === "session") {
-    return { kind: "session", session };
+    return { kind: "session", session, masterPasswordPolicy };
   }
   if (recovery.kind !== "code") {
     return null;
@@ -160,6 +236,7 @@ export function keykeeperParseRecoveryRelease(raw: unknown): KeykeeperRecoveryRe
   return {
     kind: "code",
     session,
+    masterPasswordPolicy,
     userId,
     privateKey,
     kemPrivateKey: (kemPrivateKey as string | null | undefined) ?? null,

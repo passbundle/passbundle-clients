@@ -92,6 +92,7 @@ function releasedAnswer() {
     KdfMemory: null,
     KdfParallelism: null,
     KeykeeperRecovery: { kind: "code", wrap: WRAP, challenge: CHALLENGE },
+    MasterPasswordPolicy: { Object: "masterPasswordPolicy" },
   });
 }
 
@@ -101,6 +102,7 @@ function freshSessionAnswer() {
     KeykeeperRecoverySession: FRESH_SESSION,
     expires_in: 900,
     KeykeeperRecovery: { kind: "session", challenge: FRESH_CHALLENGE },
+    MasterPasswordPolicy: { Object: "masterPasswordPolicy" },
   });
 }
 
@@ -547,6 +549,7 @@ describe("KeykeeperRecoveryCodeLoginStrategy", () => {
       expect(result.keykeeperRecoveryRelease).toEqual({
         kind: "code",
         session: { token: SESSION, expiresIn: 900, challenge: CHALLENGE },
+        masterPasswordPolicy: null,
         userId: USER_ID,
         privateKey: "2.cHJpdg==|cHJpdg==|cHJpdg==",
         kemPrivateKey: null,

@@ -12,6 +12,7 @@
 import { mock } from "jest-mock-extended";
 
 import { ApiService } from "../../abstractions/api.service";
+import { MasterPasswordPolicyOptions } from "../../admin-console/models/domain/master-password-policy-options";
 import { ClientType } from "../../enums";
 import { Environment } from "../../platform/abstractions/environment.service";
 
@@ -43,15 +44,32 @@ function released(overrides: Record<string, unknown> = {}): Record<string, unkno
     KdfMemory: null,
     KdfParallelism: null,
     KeykeeperRecovery: { kind: "code", wrap: WRAP, challenge: CHALLENGE },
+    MasterPasswordPolicy: NO_POLICY,
     ...overrides,
   };
 }
+
+/** What the server sends when no organization asks anything of the master password. */
+const NO_POLICY = { Object: "masterPasswordPolicy" };
+
+/** An organization's policy: at least 20 characters and a number. */
+const POLICY = {
+  MinComplexity: null,
+  MinLength: 20,
+  RequireLower: false,
+  RequireUpper: false,
+  RequireNumbers: true,
+  RequireSpecial: false,
+  EnforceOnLogin: false,
+  Object: "masterPasswordPolicy",
+};
 
 describe("keykeeperParseRecoveryRelease", () => {
   it("reads the first release: the session, the account's keys and KDF settings, and the wrap", () => {
     expect(keykeeperParseRecoveryRelease(released())).toEqual({
       kind: "code",
       session: { token: SESSION, expiresIn: 900, challenge: CHALLENGE },
+      masterPasswordPolicy: null,
       userId: USER_ID,
       privateKey: "2.aXY=|ZGF0YQ==|bWFj",
       kemPrivateKey: null,
@@ -78,17 +96,57 @@ describe("keykeeperParseRecoveryRelease", () => {
     });
   });
 
-  it("reads a fresh session: the session and its challenge, nothing else", () => {
+  it("reads a fresh session: the session and its challenge, and the policy", () => {
     expect(
       keykeeperParseRecoveryRelease({
         KeykeeperRecoverySession: SESSION,
         expires_in: 900,
+        MasterPasswordPolicy: NO_POLICY,
         KeykeeperRecovery: { kind: "session", challenge: CHALLENGE },
       }),
     ).toEqual({
       kind: "session",
       session: { token: SESSION, expiresIn: 900, challenge: CHALLENGE },
+      masterPasswordPolicy: null,
     });
+  });
+
+  it("reads the organizations' master password policy, on the first release and a fresh session", () => {
+    const first = keykeeperParseRecoveryRelease(released({ MasterPasswordPolicy: POLICY }));
+    const fresh = keykeeperParseRecoveryRelease({
+      KeykeeperRecoverySession: SESSION,
+      expires_in: 900,
+      MasterPasswordPolicy: POLICY,
+      KeykeeperRecovery: { kind: "session", challenge: CHALLENGE },
+    });
+
+    for (const release of [first, fresh]) {
+      expect(release?.masterPasswordPolicy).toBeInstanceOf(MasterPasswordPolicyOptions);
+      expect(release?.masterPasswordPolicy).toMatchObject({
+        minComplexity: 0,
+        minLength: 20,
+        requireUpper: false,
+        requireLower: false,
+        requireNumbers: true,
+        requireSpecial: false,
+        enforceOnLogin: false,
+      });
+    }
+  });
+
+  it("takes a policy that asks nothing as none", () => {
+    const release = keykeeperParseRecoveryRelease(
+      released({
+        MasterPasswordPolicy: {
+          ...POLICY,
+          MinLength: 0,
+          RequireNumbers: false,
+          EnforceOnLogin: true,
+        },
+      }),
+    );
+
+    expect(release?.masterPasswordPolicy).toBeNull();
   });
 
   it.each([
@@ -118,6 +176,11 @@ describe("keykeeperParseRecoveryRelease", () => {
     ["Argon2id without its memory", { Kdf: 1, KdfIterations: 6, KdfParallelism: 4 }],
     ["iterations as text", { KdfIterations: "600000" }],
     ["a hybrid private form that isn't text", { KeykeeperKemPrivateKey: 7 }],
+    // The server always sends it: without it, an organization's rules would go unasked.
+    ["no master password policy", { MasterPasswordPolicy: undefined }],
+    ["a master password policy of null", { MasterPasswordPolicy: null }],
+    ["a policy's length as text", { MasterPasswordPolicy: { ...POLICY, MinLength: "20" } }],
+    ["a policy's rule as text", { MasterPasswordPolicy: { ...POLICY, RequireNumbers: "yes" } }],
   ])("refuses a release with %s", (_, overrides) => {
     expect(keykeeperParseRecoveryRelease(released(overrides))).toBeNull();
   });

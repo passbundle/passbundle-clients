@@ -15,6 +15,7 @@ import {
   KeykeeperRecoveryFinish,
   LoginStrategyServiceAbstraction,
 } from "@bitwarden/auth/common";
+import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { KeykeeperRecoveryRelease } from "@bitwarden/common/auth/keykeeper/recovery-release";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { MasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
@@ -87,6 +88,7 @@ function benReleased(overrides: Partial<KeykeeperRecoveryRelease> = {}): AuthRes
   result.keykeeperRecoveryRelease = {
     kind: "code",
     session: { token: SESSION, expiresIn: 900, challenge: CHALLENGE },
+    masterPasswordPolicy: null,
     userId: BEN.userId,
     privateKey: PRIVATE_KEY,
     kemPrivateKey: null,
@@ -97,13 +99,22 @@ function benReleased(overrides: Partial<KeykeeperRecoveryRelease> = {}): AuthRes
   return result;
 }
 
-function freshSession(): AuthResult {
+function freshSession(masterPasswordPolicy: MasterPasswordPolicyOptions | null = null): AuthResult {
   const result = new AuthResult();
   result.keykeeperRecoveryRelease = {
     kind: "session",
     session: { token: FRESH_SESSION, expiresIn: 900, challenge: FRESH_CHALLENGE },
+    masterPasswordPolicy,
   };
   return result;
+}
+
+/** An organization's policy: at least 20 characters and a number. */
+function orgPolicy(): MasterPasswordPolicyOptions {
+  const policy = new MasterPasswordPolicyOptions();
+  policy.minLength = 20;
+  policy.requireNumbers = true;
+  return policy;
 }
 
 /** A hybrid private form: format 1, the KEM's id, a 32-byte seed. */
@@ -347,6 +358,8 @@ describe("KeykeeperRecoveryFinishService", () => {
             privateKey: PRIVATE_KEY,
             kemPrivateKey: null,
             kdf: { kdfType: 0, iterations: 600000 },
+            releasedAt: new Date(Date.now() - 60_000).toISOString(),
+            endsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000 - 60_000).toISOString(),
           },
         }),
       );
@@ -360,6 +373,26 @@ describe("KeykeeperRecoveryFinishService", () => {
         wrap: BEN_LATER.wrap,
       });
       expect(finished?.session.token).toBe(FRESH_SESSION);
+    });
+
+    it("gives the organizations' master password policy from the release, then from each fresh session", async () => {
+      loginStrategyService.logIn.mockResolvedValueOnce(
+        benReleased({ masterPasswordPolicy: orgPolicy() }),
+      );
+      await service.comeBack(request, canonical(BEN.code));
+      expect(service.masterPasswordPolicy()).toMatchObject({ minLength: 20, requireNumbers: true });
+
+      // The policy may change before finishing: the latest answer's counts.
+      loginStrategyService.logIn.mockResolvedValueOnce(freshSession(null));
+      await service.comeBack(request, canonical(BEN.code));
+      expect(service.masterPasswordPolicy()).toBeNull();
+
+      loginStrategyService.logIn.mockResolvedValueOnce(freshSession(orgPolicy()));
+      await service.comeBack(request, canonical(BEN.code));
+      expect(service.masterPasswordPolicy()).toMatchObject({ minLength: 20, requireNumbers: true });
+
+      service.clear();
+      expect(service.masterPasswordPolicy()).toBeNull();
     });
 
     it("can't go on with a fresh session once this page lost the wrap", async () => {

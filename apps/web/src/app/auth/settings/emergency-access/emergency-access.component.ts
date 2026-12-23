@@ -2,7 +2,7 @@
 // @ts-strict-ignore
 import { Component, OnInit } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { lastValueFrom, firstValueFrom, map } from "rxjs";
+import { lastValueFrom, firstValueFrom } from "rxjs";
 
 import { UserNamePipe } from "@bitwarden/angular/pipes/user-name.pipe";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
@@ -153,57 +153,36 @@ export class EmergencyAccessComponent implements OnInit {
       return;
     }
 
-    const autoConfirm = await firstValueFrom(
-      this.organizationManagementPreferencesService.autoConfirmFingerPrints.state$,
-    );
-    if (autoConfirm == null || !autoConfirm) {
-      const dialogRef = EmergencyAccessConfirmComponent.open(this.dialogService, {
-        data: {
-          name: this.userNamePipe.transform(contact),
-          emergencyAccessId: contact.id,
-          userId: contact?.granteeId,
-          publicKey,
-        },
-      });
-      const result = await lastValueFrom(dialogRef.closed);
-      if (result === EmergencyAccessConfirmDialogResult.Confirmed) {
-        const activeUserId = await firstValueFrom(
-          this.accountService.activeAccount$.pipe(getUserId),
-        );
-        await this.emergencyAccessService.confirm(
-          contact.id,
-          contact.granteeId,
-          publicKey,
-          activeUserId,
-        );
-        updateUser();
-        this.toastService.showToast({
-          variant: "success",
-          title: null,
-          message: this.i18nService.t("hasBeenConfirmed", this.userNamePipe.transform(contact)),
-        });
-      }
+    // Keykeeper: the phrase always shows for a legacy contact: upstream's
+    // "Don't ask again" (autoConfirmFingerPrints, which organization members'
+    // confirms share) doesn't skip it here, since a takeover contact gets the
+    // whole vault and the phrase is the only check on the key the server
+    // serves (DESIGN.md, "Legacy contacts", "On the hybrid wrap").
+    const dialogRef = EmergencyAccessConfirmComponent.open(this.dialogService, {
+      data: {
+        name: this.userNamePipe.transform(contact),
+        emergencyAccessId: contact.id,
+        userId: contact?.granteeId,
+        publicKey,
+      },
+    });
+    const result = await lastValueFrom(dialogRef.closed);
+    if (result !== EmergencyAccessConfirmDialogResult.Confirmed) {
       return;
     }
-
-    const activeUserId = await firstValueFrom(
-      this.accountService.activeAccount$.pipe(map((a) => a?.id)),
-    );
-    this.actionPromise = this.emergencyAccessService.confirm(
+    const activeUserId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
+    await this.emergencyAccessService.confirm(
       contact.id,
       contact.granteeId,
       publicKey,
       activeUserId,
     );
-    await this.actionPromise;
     updateUser();
-
     this.toastService.showToast({
       variant: "success",
       title: null,
       message: this.i18nService.t("hasBeenConfirmed", this.userNamePipe.transform(contact)),
     });
-    this.actionPromise = null;
   }
 
   async remove(details: GranteeEmergencyAccess | GrantorEmergencyAccess) {

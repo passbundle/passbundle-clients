@@ -37,9 +37,10 @@ type EmergencyAccessConfirmDialogData = {
 export class EmergencyAccessConfirmComponent implements OnInit {
   loading = true;
   fingerprint: string;
-  confirmForm = this.formBuilder.group({
-    dontAskAgain: [false],
-  });
+  // Keykeeper: no "Don't ask again" here: a legacy contact's phrase always
+  // shows (DESIGN.md, "Legacy contacts", "On the hybrid wrap"). Upstream's
+  // box set the setting organization members' confirms share.
+  confirmForm = this.formBuilder.group({});
 
   constructor(
     @Inject(DIALOG_DATA) protected params: EmergencyAccessConfirmDialogData,
@@ -66,10 +67,6 @@ export class EmergencyAccessConfirmComponent implements OnInit {
   submit = async () => {
     if (this.loading) {
       return;
-    }
-
-    if (this.confirmForm.get("dontAskAgain").value) {
-      await this.organizationManagementPreferencesService.autoConfirmFingerPrints.set(true);
     }
 
     try {

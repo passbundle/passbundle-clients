@@ -388,7 +388,14 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
       takeoverResponse.keyEncrypted,
       activeUserId,
     );
-    const grantorUserKey = new SymmetricCryptoKey(opened) as UserKey;
+    let grantorUserKey: UserKey;
+    try {
+      grantorUserKey = new SymmetricCryptoKey(opened) as UserKey;
+    } finally {
+      // Keykeeper: the bytes it opened, zeroed once the key is made from them,
+      // as View zeroes its own; the key keeps copies, which JS can't zero.
+      opened.fill(0);
+    }
 
     let config: KdfConfig;
 

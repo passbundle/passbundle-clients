@@ -84,13 +84,11 @@ describe("master password rules", () => {
     expect(translate("keykeeperMasterPasswordSuggest")).toBe(messages.suggest);
   });
 
-  it("has the guide's words: all of them at sign-up, the first three sentences elsewhere", () => {
-    expect(translate("keykeeperMasterPasswordGuideSignUp")).toBe(vectors.guide.signUp);
-    expect(translate("keykeeperMasterPasswordGuide")).toBe(vectors.guide.elsewhere);
-    expect(vectors.guide.signUp.startsWith(vectors.guide.elsewhere + " ")).toBe(true);
-    expect(
-      vectors.guide.signUp.endsWith(" Next you'll choose what happens if you forget it."),
-    ).toBe(true);
+  it("has the guide's words, one text everywhere", () => {
+    expect(vectors.guide).toBe(
+      "Long beats complicated. Write a sentence or phrase only you would think of, at least 15 characters. Spaces are fine. We can't reset it, so make it one you'll remember.",
+    );
+    expect(translate("keykeeperMasterPasswordGuide")).toBe(vectors.guide);
   });
 
   describe("Suggest one", () => {

@@ -9,6 +9,8 @@ import { ToastService } from "@bitwarden/components";
 import { UserId } from "@bitwarden/user-core";
 import { UserKeyRotationServiceAbstraction } from "@bitwarden/user-crypto-management";
 
+import { KeykeeperPlainKeyChange } from "./keykeeper-plain-key-change";
+
 @Injectable({
   providedIn: "root",
 })
@@ -20,6 +22,8 @@ export class KeyRotationDialogService {
   private readonly logoutService = inject(LogoutService);
   private readonly masterPasswordUnlockService = inject(MasterPasswordUnlockService);
   private readonly userDecryptionOptionsService = inject(UserDecryptionOptionsServiceAbstraction);
+  // Keykeeper: the app's own key change, where it has one (KeykeeperPlainKeyChange).
+  private readonly keykeeperPlainKeyChange = inject(KeykeeperPlainKeyChange, { optional: true });
 
   /**
    * Rotates the user's account encryption keys if the provided master password is validated via local proof of decryption.
@@ -41,6 +45,12 @@ export class KeyRotationDialogService {
         message: this.i18nService.t("incorrectPassword"),
       });
       return false;
+    }
+
+    // Keykeeper: so the same request carries the new recovery code and signing
+    // key, which the SDK's key change can't (KeykeeperPlainKeyChange).
+    if (this.keykeeperPlainKeyChange != null) {
+      return this.keykeeperPlainKeyChange.changeKey(masterPassword, userId);
     }
 
     const success = await this.userKeyRotationService.rotateUserKey(

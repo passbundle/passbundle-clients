@@ -42,6 +42,7 @@ import { UserKeyRotationServiceAbstraction } from "@bitwarden/user-crypto-manage
 import { OrganizationUserResetPasswordService } from "../../admin-console/organizations/members/services/organization-user-reset-password/organization-user-reset-password.service";
 import { WebauthnLoginAdminService } from "../../auth/core";
 import { EmergencyAccessService } from "../../auth/emergency-access";
+import { KeykeeperKeyChangeRecovery } from "../../keykeeper/key-change/key-change-recovery.service";
 
 import { AccountKeysRequest } from "./request/account-keys.request";
 import { MasterPasswordUnlockDataRequest } from "./request/master-password-unlock-data.request";
@@ -83,6 +84,8 @@ export class UserKeyRotationService {
     private kdfConfigService: KdfConfigService,
     private masterPasswordService: MasterPasswordServiceAbstraction,
     private sdkUserKeyRotationService: UserKeyRotationServiceAbstraction,
+    // Keykeeper: what getting back in needs from a key change (below).
+    private keykeeperKeyChangeRecovery?: KeykeeperKeyChangeRecovery,
   ) {}
 
   /**
@@ -214,6 +217,16 @@ export class UserKeyRotationService {
         async (form) =>
           (await this.encryptService.encryptBytes(form, newUserKey)).encryptedString as string,
       );
+    }
+
+    // Keykeeper: in the same request, so the server saves them in the same
+    // transaction: a new recovery code for the new user key, once its sheet is
+    // saved and two of its words typed back (only where the account keeps a
+    // code and isn't Strict), and the new key's signing key. Closing the sheet
+    // throws, and nothing is sent (DESIGN.md, "A key change makes a new code"
+    // and "A key change carries the new one").
+    if (this.keykeeperKeyChangeRecovery != null) {
+      request.keykeeperRecovery = await this.keykeeperKeyChangeRecovery.forNewKey(user, newUserKey);
     }
 
     this.logService.info("[Userkey rotation] Posting user key rotation request to server");

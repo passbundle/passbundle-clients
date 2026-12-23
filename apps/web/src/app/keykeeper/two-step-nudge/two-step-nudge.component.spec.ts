@@ -5,6 +5,8 @@ import { firstValueFrom } from "rxjs";
 import {
   KEYKEEPER_SECOND_STEP_SKIP_WAIT_MS,
   KEYKEEPER_SECOND_STEP_SKIPPED_AT,
+  KEYKEEPER_TWO_STEP_CHECKUP_NOT_NOW_AT,
+  KEYKEEPER_TWO_STEP_CHECKUP_NOT_NOW_MS,
   rememberSecondStepSkip,
   TwoStepNudgeKind,
 } from "@bitwarden/admin-console/common";
@@ -13,9 +15,10 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { FakeStateProvider, mockAccountServiceWith } from "@bitwarden/common/spec";
 import { UserId } from "@bitwarden/common/types/guid";
-import { I18nMockService } from "@bitwarden/components";
+import { DialogService, I18nMockService } from "@bitwarden/components";
 import { StateProvider } from "@bitwarden/state";
 
+import * as brandMessages from "../../../../../../brand/messages.en.json";
 import { KeykeeperMspApiService } from "../msp/msp-api.service";
 
 import { KeykeeperTwoStepNudgeComponent } from "./two-step-nudge.component";
@@ -182,4 +185,111 @@ describe("the vault page's nudge about two-step login", () => {
       expect(nextBanner?.textContent).toContain("Your password is all that protects your account.");
     },
   );
+});
+
+// Keykeeper: the second step's check-up, in the nudge's place while it's due
+// (DESIGN.md, "The check-up, a week later").
+describe("the vault page's check-up of the second step", () => {
+  const MESSAGES = brandMessages as unknown as Record<string, { message: string }>;
+  let fixture: ComponentFixture<KeykeeperTwoStepNudgeComponent>;
+  let stateProvider: FakeStateProvider;
+  let nudgeAsked: jest.Mock;
+  let checkup: unknown;
+
+  const el = () => fixture.nativeElement as HTMLElement;
+  const line = () => el().querySelector('[data-testid="two-step-checkup"]');
+  const nudge = () => el().querySelector('[data-testid="two-step-nudge"]');
+  const click = (id: string) =>
+    el().querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click();
+
+  async function settle(on = fixture) {
+    for (let i = 0; i < 3; i++) {
+      on.detectChanges();
+      await on.whenStable();
+    }
+    on.detectChanges();
+  }
+
+  async function show(answer: unknown, nudgeKind: TwoStepNudgeKind | null = "setUp") {
+    checkup = answer;
+    nudgeAsked = jest.fn(async () => nudgeKind);
+    const accounts = mockAccountServiceWith(USER_ID, { email: "ana@example.test" });
+    stateProvider = new FakeStateProvider(accounts);
+    await TestBed.configureTestingModule({
+      imports: [KeykeeperTwoStepNudgeComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: KeykeeperMspApiService,
+          useValue: { twoStepNudge: nudgeAsked, dismissTwoStepNudge: jest.fn(async () => {}) },
+        },
+        { provide: AccountService, useValue: accounts },
+        { provide: StateProvider, useValue: stateProvider },
+        {
+          provide: ApiService,
+          useValue: {
+            send: jest.fn(async (_method: string, path: string) =>
+              path === "/keykeeper/two-step-checkup"
+                ? checkup
+                : { keykeeper: { sendsEmail: true, newDeviceCheck: true } },
+            ),
+          },
+        },
+        { provide: DialogService, useValue: {} },
+        { provide: I18nService, useValue: { t: (key: string) => MESSAGES[key]?.message ?? key } },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(KeykeeperTwoStepNudgeComponent);
+    await settle();
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  it("shows one line in the nudge's place while it's due, and never the nudge with it", async () => {
+    await show({ due: true, providers: [0, 7], object: "keykeeperTwoStepCheckup" });
+
+    expect(line()?.textContent).toContain("Check your second step still works");
+    expect(line()?.textContent).toContain("Check it");
+    expect(line()?.textContent).toContain("Not now");
+    expect(nudge()).toBeNull();
+    expect(nudgeAsked).not.toHaveBeenCalled();
+  });
+
+  it("shows the nudge as before when the check-up isn't due", async () => {
+    await show({ due: false, providers: [0], object: "keykeeperTwoStepCheckup" });
+    expect(line()).toBeNull();
+    expect(nudge()?.getAttribute("data-nudge")).toBe("setUp");
+  });
+
+  it("Not now hides it here and asks again the next day", async () => {
+    await show({ due: true, providers: [7] });
+
+    click("two-step-checkup-not-now");
+    await settle();
+    expect(line()).toBeNull();
+    const saidAt = await firstValueFrom(
+      stateProvider.getUser(USER_ID, KEYKEEPER_TWO_STEP_CHECKUP_NOT_NOW_AT).state$,
+    );
+    expect(saidAt).toEqual(expect.any(Number));
+
+    // The vault opens again the same day: no line.
+    const sameDay = TestBed.createComponent(KeykeeperTwoStepNudgeComponent);
+    await settle(sameDay);
+    expect(
+      (sameDay.nativeElement as HTMLElement).querySelector('[data-testid="two-step-checkup"]'),
+    ).toBeNull();
+
+    // A day later it asks again.
+    await stateProvider
+      .getUser(USER_ID, KEYKEEPER_TWO_STEP_CHECKUP_NOT_NOW_AT)
+      .update(() => Date.now() - KEYKEEPER_TWO_STEP_CHECKUP_NOT_NOW_MS - 1_000);
+    const nextDay = TestBed.createComponent(KeykeeperTwoStepNudgeComponent);
+    await settle(nextDay);
+    expect(
+      (nextDay.nativeElement as HTMLElement).querySelector('[data-testid="two-step-checkup"]'),
+    ).not.toBeNull();
+  });
 });

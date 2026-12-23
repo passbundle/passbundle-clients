@@ -2,8 +2,10 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from "@ang
 import { RouterLink } from "@angular/router";
 
 import {
+  KeykeeperTwoStepCheckup,
   KeykeeperTwoStepNudge,
   TWO_STEP_NUDGE,
+  TwoStepCheckupDue,
   TwoStepShownKind,
 } from "@bitwarden/admin-console/common";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
@@ -12,6 +14,7 @@ import { BannerModule, LinkModule } from "@bitwarden/components";
 import { StateProvider } from "@bitwarden/state";
 
 import { KeykeeperMspApiService } from "../msp/msp-api.service";
+import { KeykeeperTwoStepCheckupComponent } from "../two-step-checkup/two-step-checkup.component";
 
 type ShownNudge = {
   kind: TwoStepShownKind;
@@ -28,13 +31,18 @@ type ShownNudge = {
  * this device, or hides the usual nudges for 90 days on every device. It never
  * blocks anything: nothing shows when the server can't be asked. See DESIGN.md,
  * "A nudge for everyone else" and "Two-step login at sign-up (D47.2)".
+ *
+ * While the second step's check-up is due, its line shows here instead, and
+ * the nudge doesn't: the two never show at once ("The check-up, a week later").
  */
 @Component({
   selector: "app-keykeeper-two-step-nudge",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerModule, LinkModule, RouterLink],
+  imports: [BannerModule, KeykeeperTwoStepCheckupComponent, LinkModule, RouterLink],
   template: `
-    @if (shown(); as entry) {
+    @if (checkup(); as due) {
+      <app-keykeeper-two-step-checkup [due]="due" (done)="checkup.set(null)" />
+    } @else if (shown(); as entry) {
       <bit-banner
         variant="primary"
         icon="bwi-lock"
@@ -55,15 +63,28 @@ type ShownNudge = {
   `,
 })
 export class KeykeeperTwoStepNudgeComponent implements OnInit {
+  private readonly apiService = inject(ApiService, { optional: true });
+  private readonly stateProvider = inject(StateProvider, { optional: true });
+  private readonly accountService = inject(AccountService, { optional: true });
   private readonly twoStepNudge = new KeykeeperTwoStepNudge(inject(KeykeeperMspApiService), {
-    stateProvider: inject(StateProvider, { optional: true }),
-    accountService: inject(AccountService, { optional: true }),
-    apiService: inject(ApiService, { optional: true }),
+    stateProvider: this.stateProvider,
+    accountService: this.accountService,
+    apiService: this.apiService,
   });
+  private readonly twoStepCheckup = new KeykeeperTwoStepCheckup(this.apiService, {
+    stateProvider: this.stateProvider,
+    accountService: this.accountService,
+  });
+  protected readonly checkup = signal<TwoStepCheckupDue | null>(null);
   protected readonly shown = signal<ShownNudge | null>(null);
   protected readonly words = TWO_STEP_NUDGE;
 
   async ngOnInit() {
+    const due = await this.twoStepCheckup.load();
+    if (due != null) {
+      this.checkup.set(due);
+      return;
+    }
     const kind = await this.twoStepNudge.load();
     const text = this.twoStepNudge.text;
     this.shown.set(kind != null && text != null ? { kind, text } : null);

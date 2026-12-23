@@ -4053,5 +4053,80 @@
   },
   "keykeeperGettingBackInRecentEmpty": {
     "message": "Nothing ended in the last 7 days."
+  },
+  "keykeeperKeyChangeCodeTitle": {
+    "message": "Save your new recovery code"
+  },
+  "keykeeperKeyChangeCodeLine": {
+    "message": "Changing your encryption key replaces your recovery code. Save the new one: your old sheet stops working once this is saved."
+  },
+  "keykeeperKeyChangeCodeNotSaved": {
+    "message": "Your encryption key wasn't changed, because the new recovery code wasn't saved."
+  },
+  "keykeeperKeyChangeNoChallenge": {
+    "message": "The server didn't answer as expected, so your encryption key wasn't changed. Try again."
+  },
+  "keykeeperTwoStepCheckupLine": {
+    "message": "Check your second step still works"
+  },
+  "keykeeperTwoStepCheckupCheckIt": {
+    "message": "Check it"
+  },
+  "keykeeperTwoStepCheckupNotNow": {
+    "message": "Not now"
+  },
+  "keykeeperTwoStepCheckupTitle": {
+    "message": "Check your second step"
+  },
+  "keykeeperTwoStepCheckupKeyPrompt": {
+    "message": "Use your security key or passkey, as you do when you sign in."
+  },
+  "keykeeperTwoStepCheckupUseKey": {
+    "message": "Use my security key"
+  },
+  "keykeeperTwoStepCheckupUseAuthenticator": {
+    "message": "Use my authenticator app instead"
+  },
+  "keykeeperTwoStepCheckupCodePrompt": {
+    "message": "Enter the 6-digit code your authenticator app shows."
+  },
+  "keykeeperTwoStepCheckupYubiKeyPrompt": {
+    "message": "Put your YubiKey in and touch it."
+  },
+  "keykeeperTwoStepCheckupCodeLabel": {
+    "message": "Code"
+  },
+  "keykeeperTwoStepCheckupCheck": {
+    "message": "Check"
+  },
+  "keykeeperTwoStepCheckupWorks": {
+    "message": "It works."
+  },
+  "keykeeperTwoStepCheckupFailed": {
+    "message": "That didn't work. Set it up again or use another way."
+  },
+  "keykeeperTwoStepCheckupSettingsLink": {
+    "message": "Go to Two-step login settings"
+  },
+  "keykeeperStrictPolicyTitle": {
+    "message": "Strict: no way back for members"
+  },
+  "keykeeperStrictPolicyDesc": {
+    "message": "Decide whether your members can turn Strict on. With Strict, nobody can get a member back into their account if they forget their master password, except your organization's own account recovery."
+  },
+  "keykeeperStrictPolicyMembersChoose": {
+    "message": "While this is off, members choose."
+  },
+  "keykeeperStrictPolicyChoiceLabel": {
+    "message": "Strict"
+  },
+  "keykeeperStrictPolicyOn": {
+    "message": "On for every member"
+  },
+  "keykeeperStrictPolicyOff": {
+    "message": "Off for every member"
+  },
+  "keykeeperStrictPolicyOffHint": {
+    "message": "Members who have Strict on are told, and it turns off after 7 days."
   }
 }

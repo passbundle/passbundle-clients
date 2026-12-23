@@ -209,3 +209,59 @@ describe("the popup's nudge about two-step login", () => {
     },
   );
 });
+
+// Keykeeper: the second step's check-up, in the nudge's place while it's due
+// (DESIGN.md, "The check-up, a week later").
+describe("the popup's check-up of the second step, in the nudge's place", () => {
+  let fixture: ComponentFixture<KeykeeperTwoStepNudgeComponent>;
+  let send: jest.Mock;
+
+  const el = () => fixture.nativeElement as HTMLElement;
+
+  async function show(checkup: unknown) {
+    send = jest.fn(async (method: string, path: string) => {
+      if (path === "/keykeeper/two-step-checkup") {
+        return checkup;
+      }
+      if (path === "/config") {
+        return { keykeeper: { sendsEmail: true, newDeviceCheck: true } };
+      }
+      return method === "GET" ? { show: true, nudge: "setUp" } : null;
+    });
+    const accounts = mockAccountServiceWith(USER_ID, { email: "ana@example.test" });
+    await TestBed.configureTestingModule({
+      imports: [KeykeeperTwoStepNudgeComponent],
+      providers: [
+        { provide: ApiService, useValue: { send } },
+        { provide: AccountService, useValue: accounts },
+        { provide: StateProvider, useValue: new FakeStateProvider(accounts) },
+        {
+          provide: EnvironmentService,
+          useValue: {
+            environment$: of({ getWebVaultUrl: () => "https://vault.example.test" }),
+          },
+        },
+        { provide: I18nService, useValue: { t: (key: string) => key } },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(KeykeeperTwoStepNudgeComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it("shows the check-up while it's due, and never the nudge with it", async () => {
+    await show({ due: true, providers: [0], object: "keykeeperTwoStepCheckup" });
+    expect(el().querySelector('[data-testid="two-step-checkup"]')).not.toBeNull();
+    expect(el().querySelector('[data-testid="two-step-nudge"]')).toBeNull();
+    expect(send).not.toHaveBeenCalledWith("GET", "/keykeeper/two-step-nudge", null, true, true);
+  });
+
+  it("shows the nudge as before when the check-up isn't due", async () => {
+    await show({ due: false, providers: [0], object: "keykeeperTwoStepCheckup" });
+    expect(el().querySelector('[data-testid="two-step-checkup"]')).toBeNull();
+    expect(el().querySelector('[data-testid="two-step-nudge"]')).not.toBeNull();
+  });
+});

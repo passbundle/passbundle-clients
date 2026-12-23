@@ -7,6 +7,7 @@ import {
   RegistrationFinishService,
 } from "@bitwarden/auth/angular";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
+import { takeFamilySignUp } from "@bitwarden/common/auth/keykeeper/family-sign-up";
 import { OpenOrgInviteRequest } from "@bitwarden/common/auth/models/request/registration/open-org-invite.request";
 import { RegisterFinishRequest } from "@bitwarden/common/auth/models/request/registration/register-finish.request";
 import {
@@ -187,6 +188,18 @@ export class WebRegistrationFinishService
         orgInvite.organizationId,
         orgInvite.inviteLinkCode,
       );
+    }
+
+    // Keykeeper: a family's invite link, as the first step sent it, for the
+    // address it was sent with, and only to finish the form's own sign-up:
+    // never an invitation's. Taken, so it goes once: the account is made
+    // only with its place in that family (DESIGN.md, "A family's invite
+    // link", "Signing up with the link").
+    if (emailVerificationToken && orgInvite == null) {
+      const familyLink = takeFamilySignUp(email);
+      if (familyLink != null) {
+        registerRequest.keykeeperFamilyLink = familyLink;
+      }
     }
 
     if (orgSponsoredFreeFamilyPlanToken) {

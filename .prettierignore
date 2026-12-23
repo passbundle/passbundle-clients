@@ -33,6 +33,6 @@ libs/common/src/types/deep-jsonify.ts
 # with the originals byte for byte.
 libs/admin-console/src/common/keykeeper/*.vectors.json
 apps/browser/src/autofill/keykeeper/*.vectors.json
+libs/common/src/key-management/keykeeper/*.vectors.json
 apps/cli/src/keykeeper/*.vectors.json
 libs/key-management/src/keykeeper/**/*.vectors.json
-libs/common/src/key-management/keykeeper/*.vectors.json

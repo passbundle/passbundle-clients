@@ -152,6 +152,19 @@ describe("KeykeeperMakeRecoveryCodeDialogComponent", () => {
       '[data-testid="getting-back-in-rotate-key"]',
     )!;
     expect(checkbox.checked).toBe(false);
+    // The offer comes before the sheet.
+    expect(el().querySelector('[data-testid="keykeeper-recovery-code-word"]')).toBeNull();
+    el()
+      .querySelector<HTMLButtonElement>('[data-testid="getting-back-in-make-code-go-on"]')!
+      .click();
+    // The sheet makes its code once it's shown.
+    for (let i = 0; i < 50; i++) {
+      fixture.detectChanges();
+      if (el().querySelector('[data-testid="keykeeper-recovery-code-saved"]') != null) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
 
     const canonical = await completeWordCheck();
 
@@ -163,7 +176,7 @@ describe("KeykeeperMakeRecoveryCodeDialogComponent", () => {
     expect("userKey" in opened && opened.userKey).toEqual(userKeyBytes);
   });
 
-  it("returns rotateKey: true when 'Change my encryption key too' is ticked before completing the check", async () => {
+  it("with 'Change my encryption key too' ticked, makes no sheet here: the key change makes the new one", async () => {
     await render(true);
 
     const checkbox = el().querySelector<HTMLInputElement>(
@@ -172,18 +185,12 @@ describe("KeykeeperMakeRecoveryCodeDialogComponent", () => {
     checkbox.click();
     fixture.detectChanges();
     expect(checkbox.checked).toBe(true);
+    el()
+      .querySelector<HTMLButtonElement>('[data-testid="getting-back-in-make-code-go-on"]')!
+      .click();
 
-    await completeWordCheck();
-
-    expect(dialogRef.close).toHaveBeenCalledWith(
-      expect.objectContaining({
-        rotateKey: true,
-        code: expect.objectContaining({
-          proofHash: expect.any(String),
-          wrap: expect.any(String),
-        }),
-      }),
-    );
+    expect(dialogRef.close).toHaveBeenCalledWith({ code: null, rotateKey: true });
+    expect(el().querySelector('[data-testid="keykeeper-recovery-code-word"]')).toBeNull();
   });
 
   it("omits the old-sheet lines when making a recovery code from none, and closes without saving on Back", async () => {

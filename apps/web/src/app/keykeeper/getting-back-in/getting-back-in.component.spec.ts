@@ -358,19 +358,15 @@ describe("KeykeeperGettingBackInComponent", () => {
       );
       expect(keyRotationSpy).not.toHaveBeenCalled();
 
-      // Now repeat with rotateKey: true (checkbox ticked)
-      makeDialogSpy.mockResolvedValueOnce({
-        code: {
-          userKey: CURRENT_USER_KEY,
-          proofHash: made.proofHash,
-          wrap: made.wrap,
-        },
-        rotateKey: true,
-      });
+      // Now with "Change my encryption key too" ticked: the key change makes the
+      // new sheet for the new key, so nothing is saved here (one sheet, not two).
+      const posts = apiService.send.mock.calls.filter(([method]) => method === "POST").length;
+      makeDialogSpy.mockResolvedValueOnce({ code: null, rotateKey: true });
       byTestId<HTMLButtonElement>("getting-back-in-make-new-code")!.click();
       await settle();
 
       expect(keyRotationSpy).toHaveBeenCalledTimes(1);
+      expect(apiService.send.mock.calls.filter(([method]) => method === "POST").length).toBe(posts);
     });
 
     it("turns off the recovery code with DELETE /keykeeper/recovery/code, updating the page and opening key rotation only when ticked", async () => {

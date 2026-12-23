@@ -721,16 +721,20 @@ export class KeykeeperGettingBackInComponent implements OnInit {
       return;
     }
 
+    // A key change makes the new sheet for the new key itself, so nothing is
+    // saved here first (one sheet, not two).
+    if (dialogResult.rotateKey) {
+      KeyRotationDialogComponent.open(this.dialogService);
+      return;
+    }
+    const code = dialogResult.code;
     await this.runChange(async () => {
       const updated = await this.gettingBackInService.saveRecoveryCode(
         masterPasswordHash,
-        dialogResult.code.proofHash,
-        dialogResult.code.wrap,
+        code.proofHash,
+        code.wrap,
       );
       this.applySettings(updated);
-      if (dialogResult.rotateKey) {
-        KeyRotationDialogComponent.open(this.dialogService);
-      }
     });
   }
 

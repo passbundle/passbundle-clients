@@ -177,20 +177,14 @@ describe("quantum-safe sign-in requests", () => {
         expect(refusal).toBeInstanceOf(HybridRefusal);
         expect(refusal!.stage).toBe(r.refusedAt);
         expect(refusal!.newer).toBe(r.outcome === "newer");
-        const opening = authRequestService.decryptPubKeyEncryptedUserKey(
-          r.key,
-          pair.privateForm(),
-          context[0],
-          context[1],
-        );
-        if (context[1] !== asking.email && context[1].toLowerCase() === asking.email) {
-          // The email in capitals: AuthRequestService puts it in lower case, as
-          // every side does, so it opens. The approving side that didn't is
-          // what the vectors refuse.
-          await expect(opening).resolves.toBeDefined();
-        } else {
-          await expect(opening).rejects.toThrow(NOT_AN_APPROVAL_THAT_OPENS);
-        }
+        await expect(
+          authRequestService.decryptPubKeyEncryptedUserKey(
+            r.key,
+            pair.privateForm(),
+            context[0],
+            context[1],
+          ),
+        ).rejects.toThrow(NOT_AN_APPROVAL_THAT_OPENS);
       },
     );
 

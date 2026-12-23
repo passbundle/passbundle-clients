@@ -43,6 +43,7 @@ import { CryptoFunctionService } from "@bitwarden/legacy-crypto";
 import { AuthRequestApiServiceAbstraction } from "../../common/abstractions/auth-request-api.service";
 import { LoginViaAuthRequestCacheService } from "../../common/services/auth-request/default-login-via-auth-request-cache.service";
 import {
+  NOT_AN_APPROVAL_THAT_OPENS,
   newSignInRequestKey,
   signInRequestPublicKey,
 } from "../../common/services/auth-request/keykeeper-sign-in-approval";
@@ -73,6 +74,12 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
     { publicKey: Uint8Array | undefined; privateKey: Uint8Array | undefined } | undefined =
     undefined;
   private accessCode: string | undefined = undefined;
+  /**
+   * Keykeeper: this page's own request's id, from the server's answer to its
+   * request (or the cache of it). An approval is opened only for this id,
+   * never one a push names (DESIGN.md, "Quantum-safe requests").
+   */
+  private keykeeperRequestId: string | undefined = undefined;
   private authStatus: AuthenticationStatus | undefined = undefined;
   private showResendNotificationTimeoutSeconds = 12;
   protected loading = true;
@@ -117,6 +124,12 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
     this.authRequestService.authRequestPushNotification$
       .pipe(takeUntilDestroyed())
       .subscribe((requestId) => {
+        // Keykeeper: a push for any other request than this page's own isn't
+        // this page's to answer.
+        if (requestId == null || requestId !== this.keykeeperRequestId) {
+          this.logService.info("Ignored a push for another sign-in request.");
+          return;
+        }
         this.loading = true;
         this.handleExistingAuthRequestLogin(requestId).catch((e: Error) => {
           this.toastService.showToast({
@@ -269,6 +282,7 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
         id: authRequestResponse.id,
         privateKey: this.authRequestKeyPair.privateKey,
       });
+      this.keykeeperRequestId = authRequestResponse.id;
 
       const userId = (await firstValueFrom(this.accountService.activeAccount$))?.id;
 
@@ -377,6 +391,7 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
       };
 
       this.accessCode = cachedAuthRequest.accessCode;
+      this.keykeeperRequestId = cachedAuthRequest.id;
     }
   }
 
@@ -425,6 +440,7 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
         return;
       }
 
+      this.keykeeperRequestId = authRequestResponse.id;
       this.loginViaAuthRequestCacheService.cacheLoginView(
         authRequestResponse.id,
         this.authRequestKeyPair.privateKey,
@@ -493,6 +509,7 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
 
     // Regardless, we always retrieve the auth request from the server and verify and handle status changes here as well
     let adminAuthRequestResponse: AuthRequestResponse;
+    this.keykeeperRequestId = adminAuthRequestStorable.id;
 
     try {
       adminAuthRequestResponse = await this.authRequestApiService.getAuthRequest(
@@ -630,6 +647,13 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
       // At this point, we know that the request is still pending, so we'll start a hub connection to listen for a response.
       await this.anonymousHubService.createHubConnection(requestId);
     } catch (error) {
+      // Keykeeper: an approval whose key doesn't open here ends the request:
+      // said, nothing of it kept, and a new request offered (DESIGN.md,
+      // "Quantum-safe requests").
+      if (error instanceof Error && error.message === NOT_AN_APPROVAL_THAT_OPENS) {
+        this.keykeeperApprovalRefused();
+        return;
+      }
       if (error instanceof ErrorResponse) {
         await this.router.navigate([this.backToRoute]);
         this.validationService.showError(error);
@@ -693,6 +717,11 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
     privateKey: Uint8Array,
     userId: UserId,
   ): Promise<void> {
+    // Keykeeper: the approval opens only as this page's own request's, never
+    // for an id the server answered with instead.
+    if (this.keykeeperRequestId == null || authRequestResponse.id !== this.keykeeperRequestId) {
+      throw new Error(NOT_AN_APPROVAL_THAT_OPENS);
+    }
     // [Standard Flow 2, 4, or Admin Flow] Device sends userKey
     await this.authRequestService.setUserKeyAfterDecryptingSharedUserKey(
       authRequestResponse,
@@ -759,14 +788,39 @@ export class LoginViaAuthRequestComponent implements OnInit, OnDestroy {
      * See verifyAndHandleApprovedAuthReq() for flow details.
      */
     // ...in Standard Auth Request Flow 2
-    // Keykeeper: the approval is bound to this request and the email.
+    // Keykeeper: the approval is bound to this page's own request (its id
+    // from the server's answer to it, never a pushed one) and the email.
+    if (this.keykeeperRequestId == null || requestId !== this.keykeeperRequestId) {
+      throw new Error(NOT_AN_APPROVAL_THAT_OPENS);
+    }
     const userKey = await this.authRequestService.decryptPubKeyEncryptedUserKey(
       authRequestResponse.key,
       this.authRequestKeyPair.privateKey,
-      requestId,
+      this.keykeeperRequestId,
       this.email,
     );
     return new AuthRequestLoginCredentials(this.email, this.accessCode, requestId, userKey);
+  }
+
+  /**
+   * Keykeeper: an approval whose key doesn't open with this request's own key
+   * (an RSA one, another request's, one changed on the way): said in our
+   * apps' words, the request's key and access code dropped and the cache
+   * cleared, and a new request offered at once (DESIGN.md, "Quantum-safe
+   * requests").
+   */
+  private keykeeperApprovalRefused() {
+    this.loginViaAuthRequestCacheService.clearCacheLoginView();
+    this.authRequestKeyPair = undefined;
+    this.accessCode = undefined;
+    this.keykeeperRequestId = undefined;
+    this.toastService.showToast({
+      variant: "error",
+      title: this.i18nService.t("error"),
+      message: NOT_AN_APPROVAL_THAT_OPENS,
+    });
+    this.loading = false;
+    this.showResendNotification = true;
   }
 
   private async clearExistingAdminAuthRequestAndStartNewRequest(userId: UserId) {

@@ -75,7 +75,7 @@ export abstract class KeyService {
    * Stores the encrypted organization keys and clears any decrypted
    * organization keys currently in memory
    * @param orgs The organizations to set keys for
-   * @param providerOrgs The provider organizations to set keys for
+   * @param providerOrgs Keykeeper: never kept (upstream's provider organizations)
    * @param userId The user id of the user to set the org keys for
    */
   abstract setOrgKeys(
@@ -94,17 +94,15 @@ export abstract class KeyService {
   abstract getOrgKey(orgId: string): Promise<OrgKey | null>;
 
   /**
-   * Stores the provider keys for a given user.
-   * @param providers The provider orgs for which to save the keys from.
-   * @param userId The user id of the user for which to store the keys for.
+   * Keykeeper: keeps none of them (PassBundle has no providers), and drops any kept before.
+   * @param providers The providers the server sent.
+   * @param userId The user id of the user to drop them for.
    */
   abstract setProviderKeys(providers: ProfileProviderResponse[], userId: UserId): Promise<void>;
 
   /**
-   * Gets an observable of provider keys for the given user.
+   * Keykeeper: always null, as for someone with no providers: a provider's key is never opened.
    * @param userId The user to get provider keys for.
-   * @return An observable stream of the users providers keys if they are unlocked, or null if the user is not unlocked.
-   * @throws If an invalid user id is passed in.
    */
   abstract providerKeys$(userId: UserId): Observable<Record<ProviderId, ProviderKey> | null>;
 

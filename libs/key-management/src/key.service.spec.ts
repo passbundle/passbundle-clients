@@ -35,8 +35,8 @@ import {
   FakeStateProvider,
   FakeSingleUserState,
 } from "@bitwarden/common/spec";
-import { OrganizationId, ProviderId, UserId } from "@bitwarden/common/types/guid";
-import { UserKey, ProviderKey } from "@bitwarden/common/types/key";
+import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
+import { UserKey } from "@bitwarden/common/types/key";
 // eslint-disable-next-line no-restricted-imports
 import {
   CryptoFunctionService,
@@ -603,7 +603,44 @@ describe("keyService", () => {
       expect(hasLabel(decryptionKeys!.orgKeys![org1Id], "org1Key")).toBe(true);
     });
 
-    it("returns decryption keys when some of the org keys are providers", async () => {
+    it("keeps using an organization's quantum-safe key when a sync also sends one by way of a provider", async () => {
+      const org2Id = "org2Id" as OrganizationId;
+      updateKeys({
+        userKey: makeSymmetricCryptoKey<UserKey>(64),
+        encryptedPrivateKey: makeEncString("privateKey"),
+      });
+      cryptoFunctionService.rsaExtractPublicKey.mockResolvedValue(new Uint8Array([48, 1]) as any);
+      encryptService.encapsulateKeyUnsigned.mockResolvedValue(new EncString("4.YnJpZGdlZA=="));
+
+      // What a sync saves (DefaultSyncService.syncProfile), from a server that
+      // names a provider whose key it knows, for an organization the person is
+      // in and for another one.
+      const viaProvider = (id: string) =>
+        ({ id, providerId: "provider1", key: makeEncString("known").encryptedString }) as any;
+      await keyService.setProviderKeys(
+        [{ id: "provider1", key: "4.cnNhLXdyYXA=" } as any],
+        mockUserId,
+      );
+      await keyService.setOrgKeys(
+        [{ id: org1Id, key: await wrapFor(org1Id, "org1Key") } as any],
+        [viaProvider(org1Id), viaProvider(org2Id)],
+        mockUserId,
+      );
+
+      const { orgKeys } = (await firstValueFrom(keyService.cipherDecryptionKeys$(mockUserId)))!;
+      expect(Object.keys(orgKeys!)).toEqual([org1Id]);
+      expect(hasLabel(orgKeys![org1Id], "org1Key")).toBe(true);
+      const forSdk = await firstValueFrom(keyService.encryptedOrgKeys$(mockUserId));
+      expect(Object.keys(forSdk)).toEqual([org1Id]);
+      expect(hasLabel(encryptService.encapsulateKeyUnsigned.mock.calls[0][0], "org1Key")).toBe(
+        true,
+      );
+      expect(encryptService.decapsulateKeyUnsigned).not.toHaveBeenCalled();
+      expect(encryptService.unwrapSymmetricKey).not.toHaveBeenCalled();
+      expect(await storedRsaWraps(stateProvider)).toEqual([]);
+    });
+
+    it("never opens a provider's key, or an organization's by way of one, that was kept before, and a sync drops them", async () => {
       const org2Id = "org2Id" as OrganizationId;
       updateKeys({
         userKey: makeSymmetricCryptoKey<UserKey>(64),
@@ -616,26 +653,24 @@ describe("keyService", () => {
             providerId: "provider1",
           },
         },
-        providerKeys: {
-          provider1: makeEncString("provider1Key").encryptedString!,
-        },
+        providerKeys: { provider1: "4.cnNhLXdyYXA=" as EncryptedString },
       });
 
-      const decryptionKeys = await firstValueFrom(keyService.cipherDecryptionKeys$(mockUserId));
+      const { orgKeys } = (await firstValueFrom(keyService.cipherDecryptionKeys$(mockUserId)))!;
+      expect(Object.keys(orgKeys!)).toEqual([org1Id]);
+      expect(await firstValueFrom(keyService.providerKeys$(mockUserId))).toBeNull();
+      expect(encryptService.decapsulateKeyUnsigned).not.toHaveBeenCalled();
 
-      expect(decryptionKeys).not.toBeNull();
-      expect(decryptionKeys!.userKey).not.toBeNull();
-      expect(decryptionKeys!.orgKeys).not.toBeNull();
-      expect(Object.keys(decryptionKeys!.orgKeys!)).toHaveLength(2);
-
-      const orgKey = decryptionKeys!.orgKeys![org1Id];
-      expect(orgKey).not.toBeNull();
-      expect(hasLabel(orgKey, "org1Key")).toBe(true);
-
-      const org2Key = decryptionKeys!.orgKeys![org2Id];
-      expect(org2Key).not.toBeNull();
-      expect(org2Key.toEncoded()).toHaveLength(64);
-      expect(org2Key.keyB64).toContain("provider1Key");
+      await keyService.setProviderKeys([], mockUserId);
+      await keyService.setOrgKeys(
+        [{ id: org1Id, key: await wrapFor(org1Id, "org1Key") } as any],
+        [],
+        mockUserId,
+      );
+      const stored = (key: UserKeyDefinition<any>) =>
+        firstValueFrom(stateProvider.getUserState$(key, mockUserId));
+      expect(await stored(USER_ENCRYPTED_PROVIDER_KEYS)).toBeNull();
+      expect(Object.keys((await stored(USER_ENCRYPTED_ORGANIZATION_KEYS))!)).toEqual([org1Id]);
     });
 
     it.skip("returns a stream that pays attention to updates of all data", async () => {
@@ -831,48 +866,6 @@ describe("keyService", () => {
     });
   });
 
-  describe("providerKeys$", () => {
-    let mockUserPrivateKey: Uint8Array;
-    let mockProviderKeys: Record<ProviderId, ProviderKey>;
-
-    beforeEach(() => {
-      mockUserPrivateKey = makeStaticByteArray(64, 1);
-      mockProviderKeys = {
-        ["provider1" as ProviderId]: makeSymmetricCryptoKey<ProviderKey>(64, 0),
-        ["provider2" as ProviderId]: makeSymmetricCryptoKey<ProviderKey>(64, 1),
-      };
-    });
-
-    it("returns null when userPrivateKey is null", async () => {
-      jest.spyOn(keyService, "userPrivateKey$").mockReturnValue(of(null));
-
-      const result = await firstValueFrom(keyService.providerKeys$(mockUserId));
-
-      expect(result).toBeNull();
-    });
-
-    it("returns provider keys when userPrivateKey is available", async () => {
-      jest.spyOn(keyService, "userPrivateKey$").mockReturnValue(of(mockUserPrivateKey as any));
-      jest.spyOn(keyService as any, "providerKeysHelper$").mockReturnValue(of(mockProviderKeys));
-
-      const result = await firstValueFrom(keyService.providerKeys$(mockUserId));
-
-      expect(result).toEqual(mockProviderKeys);
-      expect((keyService as any).providerKeysHelper$).toHaveBeenCalledWith(
-        mockUserId,
-        mockUserPrivateKey,
-      );
-    });
-
-    it("returns null when providerKeysHelper$ returns null", async () => {
-      jest.spyOn(keyService, "userPrivateKey$").mockReturnValue(of(mockUserPrivateKey as any));
-      jest.spyOn(keyService as any, "providerKeysHelper$").mockReturnValue(of(null));
-
-      const result = await firstValueFrom(keyService.providerKeys$(mockUserId));
-
-      expect(result).toBeNull();
-    });
-  });
   describe("the account's quantum-safe key pair (Keykeeper)", () => {
     it("keeps the pair as the server sends it, and opens it with the user key only while unlocked", async () => {
       const pair = await HybridKeyPair.fromSeed(new Uint8Array(32).fill(9));

@@ -11,6 +11,7 @@ import {
   ScriptReadView,
   ScriptTokenView,
 } from "@bitwarden/admin-console/common";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
@@ -29,6 +30,7 @@ import { EncryptService, SymmetricCryptoKey } from "@bitwarden/legacy-crypto";
 import { SharedModule } from "../../shared";
 import { KeykeeperConfirmChangeService } from "../confirm-change/confirm-change.service";
 import { KeykeeperMspApiService, NO_ORG_KEY_YET } from "../msp/msp-api.service";
+import { hasCompanyFeatures } from "../plan/company-features";
 
 import { KeykeeperScriptTokenDialogComponent } from "./script-token-dialog.component";
 
@@ -41,8 +43,9 @@ type Made = { name: string; tokenString: string; firstItem: { id: string; name: 
  * who are admins there (the server answers no one else, and the section
  * stays hidden). Tokens are made here: the seed and token key never
  * leave this browser except in the token string shown once. Making one asks
- * the person to confirm it's them first. See docs/script-access.md in the
- * meta repo.
+ * the person to confirm it's them first. A family, whose plan has no company
+ * features, sees the section only while it has tokens from before, to revoke.
+ * See docs/script-access.md in the meta repo.
  */
 @Component({
   selector: "app-keykeeper-script-access",
@@ -200,6 +203,7 @@ export class KeykeeperScriptAccessComponent {
     private readonly toastService: ToastService,
     private readonly syncService: SyncService,
     private readonly confirmChange: KeykeeperConfirmChangeService,
+    private readonly organizationService: OrganizationService,
     encryptService: EncryptService,
   ) {
     this.copies = new KeykeeperScriptCopies(encryptService);
@@ -210,11 +214,21 @@ export class KeykeeperScriptAccessComponent {
     try {
       const environment = await firstValueFrom(this.environmentService.environment$);
       this.serverUrl.set(environment.getWebVaultUrl() ?? "");
-      this.tokens.set(await this.api.scriptTokens(orgId));
+      const tokens = await this.api.scriptTokens(orgId);
+      this.tokens.set(tokens.length > 0 || (await this.mayMakeTokens(orgId)) ? tokens : null);
     } catch {
       // Not shown to anyone the server won't tell.
       this.tokens.set(null);
     }
+  }
+
+  /** Whether its plan has script tokens. One that isn't in the sync is taken to: the server decides. */
+  private async mayMakeTokens(orgId: string): Promise<boolean> {
+    const organizations = await firstValueFrom(
+      this.organizationService.organizations$(await this.userId()),
+    );
+    const organization = organizations.find((o) => o.id === orgId);
+    return organization == null || hasCompanyFeatures(organization);
   }
 
   private async userId() {

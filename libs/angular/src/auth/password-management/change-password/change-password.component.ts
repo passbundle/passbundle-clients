@@ -23,6 +23,7 @@ import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
+import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { UserId } from "@bitwarden/common/types/guid";
 import {
   AnonLayoutWrapperDataService,
@@ -240,7 +241,12 @@ export class ChangePasswordComponent implements OnInit {
       } else {
         this.toastService.showToast({
           variant: "error",
-          message: this.i18nService.t("errorOccurred"),
+          // Keykeeper: a key change says what stopped it: the server's refusal
+          // in its words, or a new recovery code that wasn't saved (DESIGN.md,
+          // "A key change makes a new code").
+          message: passwordInputResult.rotateUserKey
+            ? plainErrorMessage(error)
+            : this.i18nService.t("errorOccurred"),
         });
       }
     } finally {

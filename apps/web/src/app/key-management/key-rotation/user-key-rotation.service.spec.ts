@@ -1,8 +1,10 @@
+import { TestBed } from "@angular/core/testing";
 import { any, mock, MockProxy } from "jest-mock-extended";
 import { BehaviorSubject, firstValueFrom, of } from "rxjs";
 
 import { OrganizationUserResetPasswordWithIdRequest } from "@bitwarden/admin-console/common";
 import { LogoutService } from "@bitwarden/auth/common";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { Account } from "@bitwarden/common/auth/abstractions/account.service";
 import { WebauthnRotateCredentialRequest } from "@bitwarden/common/auth/models/request/webauthn-rotate-credential.request";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
@@ -27,7 +29,17 @@ import { CipherWithIdRequest } from "@bitwarden/common/vault/models/request/ciph
 import { FolderWithIdRequest } from "@bitwarden/common/vault/models/request/folder-with-id.request";
 import { DialogService, ToastService } from "@bitwarden/components";
 import { newGuid } from "@bitwarden/guid";
-import { HybridKeyPair, KeyService, KdfConfigService } from "@bitwarden/key-management";
+import {
+  HybridKeyPair,
+  KeyService,
+  KdfConfigService,
+  makeRecoveryCode,
+  openRecoveryWrap,
+  recoveryCodeSecrets,
+  registerHash,
+  userKeyProofChecks,
+  userKeySigningKey,
+} from "@bitwarden/key-management";
 import {
   AccountRecoveryTrustComponent,
   EmergencyAccessTrustComponent,
@@ -56,6 +68,12 @@ import { EmergencyAccessService } from "../../auth/emergency-access";
 import { EmergencyAccessStatusType } from "../../auth/emergency-access/enums/emergency-access-status-type";
 import { EmergencyAccessType } from "../../auth/emergency-access/enums/emergency-access-type";
 import { EmergencyAccessWithIdRequest } from "../../auth/emergency-access/request/emergency-access-update.request";
+import { KeykeeperKeyChangeCodeDialogComponent } from "../../keykeeper/key-change/key-change-code-dialog.component";
+import {
+  KeykeeperKeyChangeRecovery,
+  KeykeeperKeyChangeStoppedError,
+} from "../../keykeeper/key-change/key-change-recovery.service";
+import { useNodeWebCrypto } from "../../keykeeper/webcrypto.spec-util";
 
 import { MasterPasswordUnlockDataRequest } from "./request/master-password-unlock-data.request";
 import { UnlockDataRequest } from "./request/unlock-data.request";
@@ -560,6 +578,180 @@ describe("KeyRotationService", () => {
       const calls = mockEncryptService.encryptBytes.mock.calls;
       const [form] = calls[calls.length - 1];
       expect(Array.from(form)).toEqual(Array.from(hybridKey.privateForm()));
+    });
+
+    // Keykeeper: the key change carries a new recovery code for the new user
+    // key and the new key's signing key, in the same request (DESIGN.md, "A
+    // key change makes a new code" and "A key change carries the new one").
+    describe("with what getting back in needs", () => {
+      useNodeWebCrypto();
+
+      const NEW_KEY_BYTES = new Uint8Array(64).fill(41);
+      const CHALLENGE = Utils.fromBufferToB64(new Uint8Array(32).fill(9));
+      let keykeeperService: TestUserKeyRotationService;
+      let profile: Record<string, unknown>;
+
+      beforeEach(() => {
+        // A new user key that differs from the current one, so the test can tell them apart.
+        jest
+          .spyOn(PureCrypto, "make_user_key_aes256_cbc_hmac")
+          .mockReturnValue(NEW_KEY_BYTES.slice());
+        mockKdfConfigService.getKdfConfig$.mockReturnValue(
+          new BehaviorSubject(new PBKDF2KdfConfig(100000)),
+        );
+        mockKeyService.userEncryptedPrivateKey$.mockReturnValue(
+          new BehaviorSubject(TEST_VECTOR_PRIVATE_KEY_V1 as string as EncryptedString),
+        );
+        profile = { keykeeperRecoveryCode: true, keykeeperStrict: false };
+        const send = jest.fn(async (method: string, path: string) => {
+          if (path === "/accounts/profile") {
+            return profile;
+          }
+          if (path === "/config") {
+            return { keykeeper: { sendsEmail: true } };
+          }
+          if (method === "POST" && path === "/keykeeper/user-key-signing-key/challenge") {
+            return { challenge: CHALLENGE, object: "keykeeperChallenge" };
+          }
+          throw new Error(`unexpected ${method} ${path}`);
+        });
+        TestBed.configureTestingModule({
+          providers: [
+            { provide: ApiService, useValue: { send } },
+            { provide: DialogService, useValue: {} },
+            { provide: I18nService, useValue: { t: (key: string) => key } },
+          ],
+        });
+        keykeeperService = new TestUserKeyRotationService(
+          mockApiService,
+          mockCipherService,
+          mockFolderService,
+          mockSendService,
+          mockEmergencyAccessService,
+          mockResetPasswordService,
+          mockDeviceTrustService,
+          mockKeyService,
+          mockLegacyCompatKeyService,
+          mockEncryptService,
+          mockSyncService,
+          mockWebauthnLoginAdminService,
+          mockLogService,
+          mockLogoutService,
+          mockToastService,
+          mockI18nService,
+          mockDialogService,
+          mockConfigService,
+          mockCryptoFunctionService,
+          mockKdfConfigService,
+          mockMasterPasswordService,
+          mockSdkUserKeyRotationService,
+          TestBed.inject(KeykeeperKeyChangeRecovery),
+        );
+      });
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+        TestBed.resetTestingModule();
+      });
+
+      it("sends nothing until the new code's two words check out, then sends its code and the new key's signing key with the key change", async () => {
+        let saveSheet!: () => Promise<void>;
+        let shownKey: UserKey | null = null;
+        let code: Awaited<ReturnType<typeof makeRecoveryCode>> | null = null;
+        jest
+          .spyOn(KeykeeperKeyChangeCodeDialogComponent, "open")
+          .mockImplementation((_dialogs, data) => {
+            shownKey = data.userKey;
+            return new Promise((resolve) => {
+              saveSheet = async () => {
+                code = await makeRecoveryCode(data.userKey.toEncoded());
+                resolve({ userKey: data.userKey, proofHash: code.proofHash, wrap: code.wrap });
+              };
+            });
+          });
+
+        const rotating = keykeeperService.rotateUserKeyMasterPasswordAndEncryptedData(
+          "mockMasterPassword",
+          "mockMasterPassword",
+          mockUser,
+        );
+        for (let i = 0; i < 50 && shownKey == null; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+
+        // The sheet shows the key change's own new user key, the one everything is under.
+        expect(shownKey!.toEncoded()).toEqual(NEW_KEY_BYTES);
+        expect(mockCipherService.getRotatedData.mock.calls[0][1]).toBe(shownKey);
+        expect(mockApiService.postUserKeyUpdate).not.toHaveBeenCalled();
+
+        await saveSheet();
+        await rotating;
+
+        expect(mockApiService.postUserKeyUpdate).toHaveBeenCalledTimes(1);
+        const sent = mockApiService.postUserKeyUpdate.mock.calls[0][0].keykeeperRecovery!;
+        expect(sent.recoveryCodeProofHash).toBe(code!.proofHash);
+        expect(sent.recoveryCodeWrap).toBe(code!.wrap);
+        const opened = await openRecoveryWrap(
+          sent.recoveryCodeWrap!,
+          (await recoveryCodeSecrets(code!.code)).wrapKey,
+        );
+        expect("userKey" in opened && opened.userKey).toEqual(NEW_KEY_BYTES);
+
+        const { publicKey } = await userKeySigningKey(NEW_KEY_BYTES, mockUser.id);
+        expect(sent.signingKey).toBe(Utils.fromBufferToB64(publicKey));
+        expect(sent.challenge).toBe(CHALLENGE);
+        await expect(
+          userKeyProofChecks(
+            publicKey,
+            "register",
+            mockUser.id,
+            Utils.fromB64ToArray(CHALLENGE),
+            await registerHash(publicKey),
+            sent.signature,
+          ),
+        ).resolves.toBe(true);
+        expect(mockLogoutService.logout).toHaveBeenCalledWith(mockUser.id, "userKeyRotation");
+      });
+
+      it("sends nothing and stays signed in when the new code's sheet is closed", async () => {
+        jest.spyOn(KeykeeperKeyChangeCodeDialogComponent, "open").mockResolvedValue(null);
+
+        await expect(
+          keykeeperService.rotateUserKeyMasterPasswordAndEncryptedData(
+            "mockMasterPassword",
+            "mockMasterPassword1",
+            mockUser,
+            "masterPasswordHint",
+          ),
+        ).rejects.toBeInstanceOf(KeykeeperKeyChangeStoppedError);
+
+        expect(mockApiService.postUserKeyUpdate).not.toHaveBeenCalled();
+        expect(mockLogoutService.logout).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["the code turned off", { keykeeperRecoveryCode: false, keykeeperStrict: false }],
+        ["Strict on", { keykeeperRecoveryCode: false, keykeeperStrict: true }],
+      ])("with %s, asks nothing and sends no code, only the new signing key", async (_, says) => {
+        profile = says;
+        const sheet = jest.spyOn(KeykeeperKeyChangeCodeDialogComponent, "open");
+
+        await keykeeperService.rotateUserKeyMasterPasswordAndEncryptedData(
+          "mockMasterPassword",
+          "mockMasterPassword1",
+          mockUser,
+          "masterPasswordHint",
+        );
+
+        expect(sheet).not.toHaveBeenCalled();
+        const sent = mockApiService.postUserKeyUpdate.mock.calls[0][0].keykeeperRecovery!;
+        expect(sent).not.toHaveProperty("recoveryCodeProofHash");
+        expect(sent).not.toHaveProperty("recoveryCodeWrap");
+        const { publicKey } = await userKeySigningKey(NEW_KEY_BYTES, mockUser.id);
+        expect(sent.signingKey).toBe(Utils.fromBufferToB64(publicKey));
+        expect(sent.challenge).toBe(CHALLENGE);
+        expect(sent.signature).toEqual(expect.any(String));
+      });
     });
 
     describe("SDK and TypeScript path selection", () => {

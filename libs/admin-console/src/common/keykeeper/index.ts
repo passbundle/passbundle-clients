@@ -13,4 +13,5 @@ export * from "./recovery-at-unlock";
 export * from "./script-access";
 export * from "./script-refresh";
 export * from "./script-usage";
+export * from "./two-step-checkup";
 export * from "./two-step-nudge";

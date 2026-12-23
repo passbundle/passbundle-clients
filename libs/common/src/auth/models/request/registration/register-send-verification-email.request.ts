@@ -1,6 +1,14 @@
+import { KeykeeperFamilySignUp } from "../../../keykeeper/family-sign-up";
+
 import { RegisterStartOpenOrgInviteRequest } from "./register-start-open-org-invite.request";
 
 export class RegisterSendVerificationEmailRequest {
+  // Keykeeper: a family's invite link, with which the account is made only
+  // with its place in that family, on a server that isn't taking new
+  // accounts too (DESIGN.md, "A family's invite link", "Signing up with the
+  // link").
+  keykeeperFamilyLink?: KeykeeperFamilySignUp;
+
   constructor(
     public email: string,
     public name: string,

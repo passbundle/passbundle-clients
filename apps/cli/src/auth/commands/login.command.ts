@@ -12,6 +12,7 @@ import {
   AuthRequestLoginCredentials,
   AuthRequestServiceAbstraction,
   LoginStrategyServiceAbstraction,
+  newSignInRequestKey,
   PasswordLoginCredentials,
   SsoLoginCredentials,
   SsoUrlService,
@@ -566,6 +567,11 @@ export class LoginCommand {
     }
   }
 
+  /** Keykeeper: a new quantum-safe key pair for one request to sign in with a device. */
+  protected keykeeperNewRequestKey(): Promise<{ publicKey: Uint8Array; privateKey: Uint8Array }> {
+    return newSignInRequestKey();
+  }
+
   /**
    * Keykeeper: the asking side of signing in with a device's approval
    * (keykeeper/device-sign-in.ts): a key pair and an access code, the
@@ -575,7 +581,9 @@ export class LoginCommand {
   private async keykeeperAskDevice(
     email: string,
   ): Promise<{ credentials: AuthRequestLoginCredentials } | { error: string }> {
-    const [publicKey, privateKey] = await this.cryptoFunctionService.rsaGenerateKeyPair(2048);
+    // A quantum-safe key pair for this one request; what's kept is its
+    // private form (DESIGN.md, "Quantum-safe requests").
+    const { publicKey, privateKey } = await this.keykeeperNewRequestKey();
     const fingerprint = await this.authRequestService.getFingerprintPhrase(email, publicKey);
     // 25 letters and digits, as the web vault's: it goes into the answer's
     // address unencoded.
@@ -655,9 +663,12 @@ export class LoginCommand {
       return waited;
     }
     try {
+      // Bound to this request and the email it asked with.
       const userKey = await this.authRequestService.decryptPubKeyEncryptedUserKey(
         waited.key,
         privateKey,
+        id,
+        email,
       );
       return { credentials: new AuthRequestLoginCredentials(email, accessCode, id, userKey) };
     } catch {

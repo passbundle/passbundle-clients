@@ -16,6 +16,7 @@ import {
   AuthRequestServiceAbstraction,
   DefaultAuthRequestApiService,
   LoginStrategyServiceAbstraction,
+  NOT_AN_APPROVAL_THAT_OPENS,
   SsoUrlService,
   UserDecryptionOptionsServiceAbstraction,
 } from "@bitwarden/auth/common";
@@ -41,6 +42,7 @@ import { SdkLoadService } from "@bitwarden/common/platform/abstractions/sdk/sdk-
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { FakeStateProvider, mockAccountServiceWith } from "@bitwarden/common/spec";
 import { UserId } from "@bitwarden/common/types/guid";
+import { UserKey } from "@bitwarden/common/types/key";
 import { SyncService } from "@bitwarden/common/vault/abstractions/sync/sync.service.abstraction";
 import { PasswordGenerationServiceAbstraction } from "@bitwarden/generator-legacy";
 import { KdfConfigService, KeyService } from "@bitwarden/key-management";
@@ -75,18 +77,22 @@ import {
   waitForApproval,
 } from "./device-sign-in";
 
+// The asking side's vectors (docs/vectors/device-signin-v2.json in the meta
+// repo): a quantum-safe request key, its phrase, and an approval to it.
 const vectors = JSON.parse(
   fs.readFileSync(
     path.join(
       __dirname,
-      "../../../../libs/auth/src/common/services/auth-request/keykeeper-device-approval.vectors.json",
+      "../../../../libs/auth/src/common/services/auth-request/keykeeper-device-signin-v2.vectors.json",
     ),
     "utf8",
   ),
 );
 const NULL = null as unknown as string;
 const bytes = (b64: string) => Utils.fromB64ToArray(b64);
+const unhex = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (b) => parseInt(b, 16));
 const DANA = vectors.fingerprints[0];
+const REQUEST_ID: string = vectors.request.id;
 
 /** A clock the wait's sleeps move, and its sleeps. */
 function clock(start = 1_000_000) {
@@ -221,8 +227,10 @@ describe("waiting for another device's approval", () => {
 
 describe("login --device", () => {
   const accountService = mockAccountServiceWith(Utils.newGuid() as UserId);
-  // Upstream's AuthRequestService, with the real phrase (hashing and HKDF)
-  // and the real unwrapping (the SDK's RSA-OAEP).
+  // Upstream's AuthRequestService, with the real phrase (hashing and HKDF).
+  // Opening the quantum-safe approval is libs/auth's to test against the same
+  // vectors (keykeeper-sign-in-approval.spec.ts): this jest can't load noble,
+  // which is ESM only, so here it stands in, and checks what the tool hands it.
   const legacyCompatKeyService = new DefaultLegacyCompatKeyService(
     mock<KeyGenerationService>(),
     new NodeCryptoFunctionService(),
@@ -233,11 +241,6 @@ describe("login --device", () => {
     mock<KeyService>(),
   );
   const encryptService = mock<EncryptService>();
-  encryptService.decapsulateKeyUnsigned.mockImplementation(async (wrapped, privateKey) => {
-    return new SymmetricCryptoKey(
-      PureCrypto.decapsulate_key_unsigned(wrapped.encryptedString!, privateKey),
-    );
-  });
   const authRequestService = new AuthRequestService(
     mock<AppIdService>(),
     new FakeMasterPasswordService(),
@@ -288,12 +291,26 @@ describe("login --device", () => {
     loginStrategyService = mock<LoginStrategyServiceAbstraction>();
     loginStrategyService.logIn.mockResolvedValue(success());
     cryptoFunctionService = mock<CryptoFunctionService>();
-    // The vectors' request key pair, as if the tool had just made it.
-    generatedPrivateKey = bytes(vectors.request.privateKey);
-    cryptoFunctionService.rsaGenerateKeyPair.mockResolvedValue([
-      bytes(vectors.request.publicKey),
-      generatedPrivateKey,
-    ] as any);
+    // The vectors' request key pair, as if the tool had just made it: its
+    // public key, and the private form the tool keeps.
+    generatedPrivateKey = unhex(vectors.request.privateForm);
+    jest
+      .spyOn(authRequestService, "decryptPubKeyEncryptedUserKey")
+      .mockImplementation(async (key, privateKey, requestId, email) => {
+        const asked =
+          key === vectors.approval.key &&
+          requestId === REQUEST_ID &&
+          email.toLowerCase() === vectors.email &&
+          Buffer.from(privateKey).toString("hex") === vectors.request.privateForm;
+        if (!asked) {
+          throw new Error(NOT_AN_APPROVAL_THAT_OPENS);
+        }
+        return new SymmetricCryptoKey(unhex(vectors.approval.userKey)) as UserKey;
+      });
+    jest.spyOn(LoginCommand.prototype as any, "keykeeperNewRequestKey").mockResolvedValue({
+      publicKey: bytes(vectors.request.publicKey),
+      privateKey: generatedPrivateKey,
+    });
     twoFactorService = mock<TwoFactorService>();
     twoFactorApiService = mock<TwoFactorApiService>();
     const appIdService = mock<AppIdService>();
@@ -352,9 +369,9 @@ describe("login --device", () => {
   function server(...answers: (Record<string, unknown> | ErrorResponse)[]) {
     apiService.send.mockImplementation(async (method: string, path: string) => {
       if (method === "POST" && path === "/auth-requests/") {
-        return { Id: "request-1", CreationDate: "2026-11-18T10:00:00Z" };
+        return { Id: REQUEST_ID, CreationDate: "2026-11-18T10:00:00Z" };
       }
-      if (method === "GET" && path.startsWith("/auth-requests/request-1/response?code=")) {
+      if (method === "GET" && path.startsWith(`/auth-requests/${REQUEST_ID}/response?code=`)) {
         const next = answers.length > 1 ? answers.shift()! : answers[0];
         if (next instanceof ErrorResponse) {
           throw next;
@@ -393,7 +410,7 @@ describe("login --device", () => {
     expect(accessCode).toMatch(/^[A-Za-z0-9]{25}$/);
     // Its answer, read with the access code.
     expect(apiService.send.mock.calls[1][1]).toBe(
-      `/auth-requests/request-1/response?code=${accessCode}`,
+      `/auth-requests/${REQUEST_ID}/response?code=${accessCode}`,
     );
 
     // The phrase, the vectors' for this email and key, before anything else, on stderr.
@@ -406,11 +423,27 @@ describe("login --device", () => {
     expect(credentials).toBeInstanceOf(AuthRequestLoginCredentials);
     expect(credentials.email).toBe(DANA.email);
     expect(credentials.accessCode).toBe(accessCode);
-    expect(credentials.authRequestId).toBe("request-1");
-    expect(Utils.fromBufferToB64(credentials.decryptedUserKey!.toEncoded())).toBe(
+    expect(credentials.authRequestId).toBe(REQUEST_ID);
+    expect(Buffer.from(credentials.decryptedUserKey!.toEncoded()).toString("hex")).toBe(
       vectors.approval.userKey,
     );
     // The private key is overwritten once it's opened the key.
+    expect(generatedPrivateKey.every((b) => b === 0)).toBe(true);
+  });
+
+  it.each(
+    vectors.refused
+      // Read with this request's own context; an empty key ends the wait.
+      .filter((r: { context?: string[]; key: string }) => r.context == null && r.key !== "")
+      .map((r: { why: string; key: string }) => [r.why, r]),
+  )("signs nothing in with an approval that doesn't open here: %s", async (_why, r) => {
+    server({ RequestApproved: true, Key: (r as { key: string }).key });
+    const response = await run();
+    expect(response).toMatchObject({
+      success: false,
+      message: "The approval's key didn't open with this request's key. Nothing was signed in.",
+    });
+    expect(loginStrategyService.logIn).not.toHaveBeenCalled();
     expect(generatedPrivateKey.every((b) => b === 0)).toBe(true);
   });
 
@@ -526,7 +559,7 @@ describe("login --device", () => {
     expect(sent).toMatchObject({
       email: DANA.email,
       deviceIdentifier: "device-1",
-      authRequestId: "request-1",
+      authRequestId: REQUEST_ID,
       authRequestAccessCode: credentials.accessCode,
     });
   });

@@ -36,3 +36,5 @@ apps/browser/src/autofill/keykeeper/*.vectors.json
 libs/common/src/key-management/keykeeper/*.vectors.json
 apps/cli/src/keykeeper/*.vectors.json
 libs/key-management/src/keykeeper/**/*.vectors.json
+libs/auth/src/common/services/auth-request/*.vectors.json
+apps/browser/src/background/*.vectors.json

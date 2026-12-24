@@ -22,8 +22,20 @@
       "key": "request",
       "publicKeySha256": "2919e92d4897b842a025c53d51af073ae538a13e618b459011bc2d56adb28d81",
       "expanded": "fdeb53095b5ef4633e13a76d719ee1d1657017e94ef10961e848c738734df032",
-      "indices": [1042, 219, 252, 31, 3576],
-      "words": ["chummy", "answering", "anywhere", "accustom", "kite"],
+      "indices": [
+        1042,
+        219,
+        252,
+        31,
+        3576
+      ],
+      "words": [
+        "chummy",
+        "answering",
+        "anywhere",
+        "accustom",
+        "kite"
+      ],
       "phrase": "chummy-answering-anywhere-accustom-kite"
     },
     {
@@ -32,8 +44,20 @@
       "key": "request",
       "publicKeySha256": "2919e92d4897b842a025c53d51af073ae538a13e618b459011bc2d56adb28d81",
       "expanded": "fdeb53095b5ef4633e13a76d719ee1d1657017e94ef10961e848c738734df032",
-      "indices": [1042, 219, 252, 31, 3576],
-      "words": ["chummy", "answering", "anywhere", "accustom", "kite"],
+      "indices": [
+        1042,
+        219,
+        252,
+        31,
+        3576
+      ],
+      "words": [
+        "chummy",
+        "answering",
+        "anywhere",
+        "accustom",
+        "kite"
+      ],
       "phrase": "chummy-answering-anywhere-accustom-kite"
     },
     {
@@ -42,8 +66,20 @@
       "key": "request",
       "publicKeySha256": "2919e92d4897b842a025c53d51af073ae538a13e618b459011bc2d56adb28d81",
       "expanded": "83314556e0140b8d13a6bcc4cf2e46c7c5488db8854aaa335e14723c502f5617",
-      "indices": [215, 3438, 7594, 6575, 3044],
-      "words": ["annually", "itunes", "washbowl", "surreal", "grumbling"],
+      "indices": [
+        215,
+        3438,
+        7594,
+        6575,
+        3044
+      ],
+      "words": [
+        "annually",
+        "itunes",
+        "washbowl",
+        "surreal",
+        "grumbling"
+      ],
       "phrase": "annually-itunes-washbowl-surreal-grumbling"
     },
     {
@@ -52,8 +88,20 @@
       "key": "otherRequest",
       "publicKeySha256": "1c5321bd3dfb7fb7f49d91f34973afe844e85ef226c5514a55d1093cf2861126",
       "expanded": "98dcc13707839339dbbbbe16b9019e6f872fe16ba1ac6fbe1b2de9cb733b49e6",
-      "indices": [5062, 5419, 1943, 6209, 4551],
-      "words": ["railing", "revisable", "doorway", "spookily", "payback"],
+      "indices": [
+        5062,
+        5419,
+        1943,
+        6209,
+        4551
+      ],
+      "words": [
+        "railing",
+        "revisable",
+        "doorway",
+        "spookily",
+        "payback"
+      ],
       "phrase": "railing-revisable-doorway-spookily-payback"
     }
   ],
@@ -61,7 +109,10 @@
     "requestId": "7c1e4a9b-2d5f-4b8e-a3c6-9f0d2e5b8a14",
     "email": "dana@example.test",
     "purpose": 4,
-    "context": ["7c1e4a9b-2d5f-4b8e-a3c6-9f0d2e5b8a14", "dana@example.test"],
+    "context": [
+      "7c1e4a9b-2d5f-4b8e-a3c6-9f0d2e5b8a14",
+      "dana@example.test"
+    ],
     "userKey": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
     "info": "7061737362756e646c652077726170207631007369676e2d696e20617070726f76616c",
     "aad": "01005100020002042919e92d4897b842a025c53d51af073ae538a13e618b459011bc2d56adb28d810037633165346139622d326435662d346238652d613363362d3966306432653562386131340064616e61406578616d706c652e74657374",

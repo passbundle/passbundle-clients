@@ -4,6 +4,7 @@ import { firstValueFrom } from "rxjs";
 
 import { KeykeeperMasterPasswordLeakedNoticeService } from "@bitwarden/angular/auth/keykeeper/master-password-leaked/master-password-leaked-notice.service";
 import { KeykeeperNewDeviceApprovalsService } from "@bitwarden/angular/auth/keykeeper/new-device-approval/new-device-approvals.service";
+import { KeykeeperRecoveryNoticesService } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-notices.service";
 import { AbstractThemingService } from "@bitwarden/angular/platform/services/theming/theming.service.abstraction";
 import { WINDOW } from "@bitwarden/angular/services/injection-tokens";
 import { AutomationDriver } from "@bitwarden/automation-driver";
@@ -11,6 +12,7 @@ import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
+import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { TwoFactorService } from "@bitwarden/common/auth/two-factor";
 import { EventUploadService as EventUploadServiceAbstraction } from "@bitwarden/common/dirt/event-logs";
@@ -27,8 +29,10 @@ import { StateProvider } from "@bitwarden/common/platform/state";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
 import { TaskService } from "@bitwarden/common/vault/tasks";
+import { DialogService } from "@bitwarden/components";
 import { KeykeeperGeneratorSettingsSync } from "@bitwarden/generator-core";
 import { KeyService as KeyServiceAbstraction } from "@bitwarden/key-management";
+import { KeyRotationDialogComponent } from "@bitwarden/key-management-ui";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 import { LogService } from "@bitwarden/logging";
@@ -49,8 +53,11 @@ export class InitService {
   private readonly keykeeperRecoveryAtUnlock = inject(KeykeeperRecoveryAtUnlockService);
   // Keykeeper: a tab stays unlocked across a reload, within its timeout.
   private readonly keykeeperReloadKey = inject(KeykeeperReloadKeyService);
+  private readonly keykeeperKeptRecoveries = inject(KeykeeperKeptRecoveries);
   // Keykeeper: prompts for the account's sign-ins on new devices.
   private readonly keykeeperNewDeviceApprovals = inject(KeykeeperNewDeviceApprovalsService);
+  // Keykeeper: prompts and notices for requests waiting to get into the account.
+  private readonly keykeeperRecoveryNotices = inject(KeykeeperRecoveryNoticesService);
   // Keykeeper: says over the vault when a check at an unlock found the master
   // password in a list of leaked passwords, with Change it.
   private readonly keykeeperLeakedNotice = inject(KeykeeperMasterPasswordLeakedNoticeService);
@@ -120,6 +127,13 @@ export class InitService {
         await this.keykeeperReloadKey.restore(activeAccount.id);
       }
       this.keykeeperReloadKey.start();
+      // Keykeeper: what a recovery's release gave never stays past its
+      // request's end (KeykeeperKeptRecoveries).
+      try {
+        await this.keykeeperKeptRecoveries.sweep();
+      } catch {
+        // The next recovery page or start sweeps it.
+      }
 
       this.serverNotificationsService.startListening();
       await this.vaultTimeoutService.init(true);
@@ -137,6 +151,32 @@ export class InitService {
       this.keykeeperMspWork.start();
       this.keykeeperRecoveryAtUnlock.start();
       this.keykeeperNewDeviceApprovals.start();
+      this.keykeeperRecoveryNotices.start({
+        makeNewRecoveryCode: async (userId) => {
+          if (await this.keykeeperRecoveryNotices.stillShown(userId)) {
+            await this.keykeeperInjector
+              .get(Router)
+              .navigate(["/settings/security/getting-back-in"]);
+          }
+        },
+        changeMasterPassword: async (userId) => {
+          if (await this.keykeeperRecoveryNotices.stillShown(userId)) {
+            await this.keykeeperInjector.get(Router).navigate(["/settings/security/password"]);
+          }
+        },
+        openSignInHistory: async (userId) => {
+          if (await this.keykeeperRecoveryNotices.stillShown(userId)) {
+            await this.keykeeperInjector
+              .get(Router)
+              .navigate(["/settings/security/sign-in-history"]);
+          }
+        },
+        changeEncryptionKey: async (userId) => {
+          if (await this.keykeeperRecoveryNotices.stillShown(userId)) {
+            KeyRotationDialogComponent.open(this.keykeeperInjector.get(DialogService));
+          }
+        },
+      });
       // The router only once Change it is pressed: it isn't ready while the
       // app starts. Only for the account the notice was about, still shown.
       this.keykeeperLeakedNotice.start(async (userId) => {

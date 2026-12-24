@@ -18,12 +18,24 @@ import { LoginViaWebAuthnComponent } from "@bitwarden/angular/auth/login-via-web
 import { ChangePasswordComponent } from "@bitwarden/angular/auth/password-management/change-password";
 import { SetInitialPasswordComponent } from "@bitwarden/angular/auth/password-management/set-initial-password/set-initial-password.component";
 import { canAccessFeature } from "@bitwarden/angular/platform/guard/feature-flag.guard";
-import { DevicesIcon, ExpiredIcon, VaultIcon, LockIcon, DomainIcon } from "@bitwarden/assets/svg";
+import {
+  DevicesIcon,
+  ExpiredIcon,
+  VaultIcon,
+  LockIcon,
+  DomainIcon,
+  SecurityKeyIcon,
+  EmailCodeSentIcon,
+  TwoFactorAuthAuthenticatorIcon,
+} from "@bitwarden/assets/svg";
 import {
   LoginComponent,
   LoginDecryptionOptionsComponent,
   LoginViaAuthRequestComponent,
   KeykeeperNewDeviceCheckComponent,
+  KeykeeperLostSecondStepComponent,
+  KeykeeperRecoveryEmailCodeComponent,
+  KeykeeperRecoveryWaitingComponent,
   RegistrationFinishComponent,
   RegistrationStartComponent,
   RegistrationStartSecondaryComponent,
@@ -68,6 +80,7 @@ import { ProtectedByComponent } from "../dirt/phishing-detection/popup/protected
 import { KeykeeperBrowserImportPageComponent } from "../keykeeper/popup/browser-import-page.component";
 import { KeykeeperJoinPageComponent } from "../keykeeper/popup/join-page.component";
 import { KeykeeperLoginSecondaryContentComponent } from "../keykeeper/popup/login-secondary-content.component";
+import { KeykeeperSecondStepComponent } from "../keykeeper/popup/second-step.component";
 import BrowserPopupUtils from "../platform/browser/browser-popup-utils";
 import { popupRouterCacheGuard } from "../platform/popup/view-cache/popup-router-cache.service";
 import { RouteCacheOptions } from "../platform/services/popup-view-cache-background.service";
@@ -525,6 +538,23 @@ const routes: Routes = [
         ],
       },
       {
+        // Keykeeper: "Add a second step" at personal sign-up, after the account
+        // is made and signed in (DESIGN.md, "Two-step login at sign-up (D47.2)").
+        path: "keykeeper/second-step",
+        canActivate: [authGuard],
+        data: {
+          pageIcon: SecurityKeyIcon,
+          elevation: 1,
+          doNotSaveUrl: true,
+        } satisfies RouteDataProperties & ExtensionAnonLayoutWrapperData,
+        children: [
+          {
+            path: "",
+            component: KeykeeperSecondStepComponent,
+          },
+        ],
+      },
+      {
         path: AuthRoute.SetInitialPassword,
         canActivate: [authGuard],
         component: SetInitialPasswordComponent,
@@ -707,6 +737,40 @@ const routes: Routes = [
           // `TwoFactorAuthComponent` manually sets its icon based on the 2fa type
           pageIcon: null,
         } satisfies RouteDataProperties & ExtensionAnonLayoutWrapperData,
+      },
+      // Keykeeper: a lost second step's pages (DESIGN.md, "A lost second step
+      // (D47.4)"), for the extension's own request. The recovery code's path
+      // runs in the web vault.
+      {
+        path: "keykeeper-recovery/lost-second-step",
+        canActivate: [unauthGuardFn(unauthRouteOverrides)],
+        data: {
+          elevation: 1,
+          pageTitle: { key: "keykeeperLostSecondStep" },
+          showBackButton: true,
+          pageIcon: TwoFactorAuthAuthenticatorIcon,
+        } satisfies RouteDataProperties & ExtensionAnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperLostSecondStepComponent }],
+      },
+      {
+        path: "keykeeper-recovery/email-code",
+        canActivate: [unauthGuardFn(unauthRouteOverrides)],
+        data: {
+          elevation: 1,
+          pageTitle: { key: "keykeeperRecoveryEmailCodeTitle" },
+          pageIcon: EmailCodeSentIcon,
+        } satisfies RouteDataProperties & ExtensionAnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryEmailCodeComponent }],
+      },
+      {
+        path: "keykeeper-recovery/waiting",
+        canActivate: [unauthGuardFn(unauthRouteOverrides)],
+        data: {
+          elevation: 1,
+          pageTitle: { key: "keykeeperRecoveryWaitingTitle" },
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & ExtensionAnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryWaitingComponent }],
       },
       {
         path: AuthRoute.ChangePassword,

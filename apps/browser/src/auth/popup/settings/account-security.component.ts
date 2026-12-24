@@ -542,6 +542,22 @@ export class AccountSecurityComponent implements OnInit, OnDestroy {
     }
   }
 
+  // Keykeeper: opens the web vault's "Getting back in" Settings page in a new tab
+  // (DESIGN.md, "The recovery code (D47.1)", "In Settings").
+  async gettingBackIn() {
+    const env = await firstValueFrom(this.environmentService.environment$);
+    const webVaultUrl = env.getWebVaultUrl().replace(/\/+$/, "");
+    await BrowserApi.createNewTab(`${webVaultUrl}/#/settings/security/getting-back-in`);
+  }
+
+  // Keykeeper: opens the web vault's "Sign-in history" Settings page in a new tab
+  // (DESIGN.md, "Sign-in history and 'This wasn't me'", "Where it's shown").
+  async signInHistory() {
+    const env = await firstValueFrom(this.environmentService.environment$);
+    const webVaultUrl = env.getWebVaultUrl().replace(/\/+$/, "");
+    await BrowserApi.createNewTab(`${webVaultUrl}/#/settings/security/sign-in-history`);
+  }
+
   async twoStep() {
     const confirmed = await this.dialogService.openSimpleDialog({
       title: { key: "twoStepLoginConfirmationTitle" },

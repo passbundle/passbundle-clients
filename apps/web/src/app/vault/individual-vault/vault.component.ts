@@ -27,6 +27,7 @@ import {
 } from "rxjs/operators";
 
 import { CollectionService } from "@bitwarden/admin-console/common";
+import { KeykeeperRecoveryBannersComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-banners.component";
 import {
   attachingOffSentence,
   KeykeeperPlanNoticeDialogComponent,
@@ -187,6 +188,7 @@ type EmptyStateMap = Record<EmptyStateType, EmptyStateItem>;
   selector: "app-vault",
   templateUrl: "vault.component.html",
   imports: [
+    KeykeeperRecoveryBannersComponent,
     KeykeeperTwoStepNeededComponent,
     KeykeeperLegacyContactSuggestionComponent,
     KeykeeperTwoStepNudgeComponent,

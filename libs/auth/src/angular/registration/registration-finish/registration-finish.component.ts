@@ -20,12 +20,14 @@ import {
   OrganizationInviteService,
   OpenOrgInviteUnsealError,
 } from "@bitwarden/common/auth/organization-invite";
-import { HttpStatusCode } from "@bitwarden/common/enums";
+import { ClientType, HttpStatusCode } from "@bitwarden/common/enums";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { MasterPasswordAccount } from "@bitwarden/common/key-management/keykeeper/master-password-rules";
+import { MasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
+import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { ValidationService } from "@bitwarden/common/platform/abstractions/validation.service";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
@@ -46,9 +48,17 @@ import {
   InputPasswordFlow,
 } from "../../input-password/input-password.component";
 import { PasswordInputResult } from "../../input-password/password-input-result";
+import { KeykeeperSecondStepHandoff } from "../../two-step/keykeeper-second-step-handoff";
+import {
+  KeykeeperRecoveryStepsComponent,
+  KeykeeperRecoveryStepsService,
+} from "../keykeeper-recovery-steps";
 import { signUpNameFor } from "../keykeeper-sign-up-name";
 
-import { RegistrationFinishService } from "./registration-finish.service";
+import {
+  KeykeeperRegistrationFinishOptions,
+  RegistrationFinishService,
+} from "./registration-finish.service";
 
 const MarketingInitiative = Object.freeze({
   Premium: "premium",
@@ -71,6 +81,8 @@ export const RegistrationFinishViewState = Object.freeze({
   Loading: "loading",
   Error: "error",
   PasswordForm: "password-form",
+  // Keykeeper: personal sign-up's "If you forget your master password" and recovery code steps.
+  RecoverySteps: "recovery-steps",
 } as const);
 export type RegistrationFinishViewState =
   (typeof RegistrationFinishViewState)[keyof typeof RegistrationFinishViewState];
@@ -85,6 +97,7 @@ export type RegistrationFinishViewState =
     JslibModule,
     RouterModule,
     InputPasswordComponent,
+    KeykeeperRecoveryStepsComponent,
     ButtonModule,
     IconModule,
   ],
@@ -170,6 +183,23 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   // Keykeeper: where a master password the breach check couldn't reach is
   // marked, to be asked about again at the next unlock.
   private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
+
+  // Keykeeper: holds personal sign-up's recovery code and user key only in
+  // memory until the account is made or the person leaves.
+  private readonly keykeeperRecoverySteps = inject(KeykeeperRecoveryStepsService, {
+    optional: true,
+  });
+  private readonly keykeeperSecondStepHandoff = inject(KeykeeperSecondStepHandoff, {
+    optional: true,
+  });
+  private readonly keykeeperMasterPasswordService = inject(MasterPasswordServiceAbstraction, {
+    optional: true,
+  });
+  private readonly keykeeperPlatformUtils = inject(PlatformUtilsService, {
+    optional: true,
+  });
+  protected keykeeperPendingPasswordResult: PasswordInputResult | null = null;
+  private keykeeperOrgInvitePresent = false;
 
   constructor(
     private activatedRoute: ActivatedRoute,
@@ -388,8 +418,10 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   private async initOrgInviteFlowIfPresent(): Promise<boolean> {
     const orgInvite = await this.organizationInviteService.getOrganizationInvite();
     if (orgInvite == null) {
+      this.keykeeperOrgInvitePresent = false;
       return false;
     }
+    this.keykeeperOrgInvitePresent = true;
 
     this.masterPasswordPolicyOptions =
       (await this.organizationInviteService.getMasterPasswordPolicyOptionsForInvite(orgInvite)) ??
@@ -407,19 +439,103 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     return true;
   }
 
+  /**
+   * Keykeeper: personal sign-ups show "If you forget your master password"
+   * before the account is made. Organization invitations (direct or open) and
+   * MSP provider invitations are business sign-ups; emergency access and a
+   * sponsored family plan are personal (DESIGN.md, "Strict: no way back (D54)").
+   */
+  private async isKeykeeperPersonalSignUp(): Promise<boolean> {
+    if (
+      this.providerInviteToken ||
+      this.keykeeperOrgInvitePresent ||
+      this.unsealedOpenOrgInvite != null
+    ) {
+      return false;
+    }
+    const orgInvite = await this.organizationInviteService.getOrganizationInvite();
+    return orgInvite == null;
+  }
+
   async handlePasswordFormSubmit(passwordInputResult: PasswordInputResult) {
+    // Keykeeper: for a personal sign-up, pause before making the account and
+    // show step A ("If you forget your master password").
+    if (await this.isKeykeeperPersonalSignUp()) {
+      this.keykeeperPendingPasswordResult = passwordInputResult;
+      this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
+        pageTitle: null,
+        pageSubtitle: null,
+        hidePageIcon: true,
+        maxWidth: "4xl",
+      });
+      this.viewState.set(RegistrationFinishViewState.RecoverySteps);
+      return;
+    }
+
+    await this.finishAccountRegistration(passwordInputResult);
+  }
+
+  // Keykeeper: Back from step A returns to the master password form with what
+  // was typed kept in the hidden form component.
+  handleKeykeeperRecoveryBack(): void {
+    this.keykeeperPendingPasswordResult = null;
+    this.keykeeperRecoverySteps?.discardPreparedCode();
+    this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
+      pageTitle: {
+        key: "setAStrongPassword",
+      },
+      pageSubtitle: {
+        key: "finishCreatingYourAccountBySettingAPassword",
+      },
+      hidePageIcon: false,
+      maxWidth: "md",
+    });
+    this.viewState.set(RegistrationFinishViewState.PasswordForm);
+  }
+
+  // Keykeeper: once Strict is confirmed or the recovery code's two words check
+  // out, create the account with that choice.
+  async handleKeykeeperRecoveryComplete(
+    keykeeper: KeykeeperRegistrationFinishOptions,
+  ): Promise<void> {
+    const passwordInputResult = this.keykeeperPendingPasswordResult;
+    if (passwordInputResult == null) {
+      return;
+    }
+    await this.finishAccountRegistration(passwordInputResult, keykeeper);
+  }
+
+  private async finishAccountRegistration(
+    passwordInputResult: PasswordInputResult,
+    keykeeper?: KeykeeperRegistrationFinishOptions,
+  ) {
     this.submitting = true;
     try {
-      await this.registrationFinishService.finishRegistration(
-        this.email,
-        passwordInputResult,
-        this.emailVerificationToken,
-        this.orgSponsoredFreeFamilyPlanToken,
-        this.acceptEmergencyAccessInviteToken,
-        this.emergencyAccessId,
-        this.providerInviteToken,
-        this.providerUserId,
-      );
+      if (keykeeper != null) {
+        await this.registrationFinishService.finishRegistration(
+          this.email,
+          passwordInputResult,
+          this.emailVerificationToken,
+          this.orgSponsoredFreeFamilyPlanToken,
+          this.acceptEmergencyAccessInviteToken,
+          this.emergencyAccessId,
+          this.providerInviteToken,
+          this.providerUserId,
+          undefined,
+          keykeeper,
+        );
+      } else {
+        await this.registrationFinishService.finishRegistration(
+          this.email,
+          passwordInputResult,
+          this.emailVerificationToken,
+          this.orgSponsoredFreeFamilyPlanToken,
+          this.acceptEmergencyAccessInviteToken,
+          this.emergencyAccessId,
+          this.providerInviteToken,
+          this.providerUserId,
+        );
+      }
     } catch (e) {
       const error = e?.message === "Expired token." ? this.i18nService.t("inviteAcceptFailed") : e;
 
@@ -427,6 +543,11 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       this.submitting = false;
       return;
     }
+
+    // Keykeeper: drop the pending master password result, user key, and
+    // recovery code from memory as soon as the account is made.
+    this.keykeeperPendingPasswordResult = null;
+    this.keykeeperRecoverySteps?.discardPreparedCode();
 
     // Keykeeper: the account is there. Its master password couldn't be checked
     // against leaked passwords as it was set, so its first sign-in here with
@@ -487,7 +608,38 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       } catch {
         // No session storage: the vault opens as usual.
       }
-      await this.router.navigate(["/vault"]);
+
+      // Keykeeper: a personal sign-up goes to "Add a second step" next, handing
+      // over only the master password's server hash and whether Strict was
+      // chosen in memory; an organization or provider invitation goes straight
+      // to the vault (DESIGN.md, "Two-step login at sign-up (D47.2)").
+      const clientType = this.keykeeperPlatformUtils?.getClientType();
+      if (keykeeper != null && clientType !== ClientType.Desktop) {
+        const strict = "strict" in keykeeper && keykeeper.strict === true;
+        let masterPasswordHash: string | null = null;
+        if (
+          clientType !== ClientType.Browser &&
+          this.keykeeperMasterPasswordService != null &&
+          passwordInputResult.kdfConfig != null &&
+          passwordInputResult.salt
+        ) {
+          const authData =
+            await this.keykeeperMasterPasswordService.makeMasterPasswordAuthenticationData(
+              passwordInputResult.newPassword,
+              passwordInputResult.kdfConfig,
+              passwordInputResult.salt,
+            );
+          masterPasswordHash = authData?.masterPasswordAuthenticationHash ?? null;
+        }
+        this.keykeeperSecondStepHandoff?.set({
+          userId: authenticationResult.userId,
+          masterPasswordHash,
+          strict,
+        });
+        await this.router.navigate(["/keykeeper/second-step"]);
+      } else {
+        await this.router.navigate(["/vault"]);
+      }
     } catch (e) {
       // If login errors, redirect to login page per product. Don't show error
       this.logService.error("Error logging in after registration: ", e.message);
@@ -556,6 +708,8 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.keykeeperPendingPasswordResult = null;
+    this.keykeeperRecoverySteps?.discardPreparedCode();
     this.destroy$.next();
     this.destroy$.complete();
   }

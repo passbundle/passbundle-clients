@@ -2,9 +2,20 @@ import { TestBed } from "@angular/core/testing";
 import { Route, Router, UrlSegment } from "@angular/router";
 import { firstValueFrom, of } from "rxjs";
 
+import {
+  KeykeeperForgotMasterPasswordComponent,
+  KeykeeperLostSecondStepComponent,
+  KeykeeperRecoveryCodeComponent,
+  KeykeeperRecoveryEmailCodeComponent,
+  KeykeeperRecoveryFinishComponent,
+  KeykeeperRecoveryWaitingComponent,
+} from "@bitwarden/auth/angular";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 
+import { KeykeeperNotMeLinkComponent } from "./keykeeper/email-links/not-me-link.component";
+import { KeykeeperRecoveryCancelLinkComponent } from "./keykeeper/email-links/recovery-cancel-link.component";
+import { KeykeeperRecoverySignOutLinkComponent } from "./keykeeper/email-links/recovery-sign-out-link.component";
 import { OssRoutingModule } from "./oss-routing.module";
 
 function findRoute(candidates: Route[], path: string): Route[] {
@@ -72,5 +83,64 @@ describe("web password hint route", () => {
     expect(hint).toHaveLength(1);
     expect(hint[0].redirectTo).toBe("/login");
     expect(hint[0].component).toBeUndefined();
+  });
+});
+
+// Keykeeper: getting back into an account (DESIGN.md, "The recovery code
+// (D47.1)", "Using it", and "A lost second step (D47.4)"), one page each.
+describe("web account recovery routes", () => {
+  let routes: Route[];
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [OssRoutingModule],
+      providers: [{ provide: ConfigService, useValue: { getFeatureFlag$: jest.fn() } }],
+    });
+    routes = TestBed.inject(Router).config;
+  });
+
+  it.each([
+    ["keykeeper-recovery/code", KeykeeperRecoveryCodeComponent],
+    ["keykeeper-recovery/email-code", KeykeeperRecoveryEmailCodeComponent],
+    ["keykeeper-recovery/waiting", KeykeeperRecoveryWaitingComponent],
+    ["keykeeper-recovery/finish", KeykeeperRecoveryFinishComponent],
+    ["keykeeper-recovery/lost-second-step", KeykeeperLostSecondStepComponent],
+  ])("has %s for people signed out", (path, component) => {
+    const found = findRoute(routes, path);
+    expect(found).toHaveLength(1);
+    expect(found[0].canActivate).toHaveLength(1);
+    expect(found[0].children?.[0].component).toBe(component);
+  });
+
+  it("opens Forgot your master password? without a guard, for the lock screen's sign-out", () => {
+    const found = findRoute(routes, "keykeeper-recovery");
+    expect(found).toHaveLength(1);
+    expect(found[0].canActivate).toBeUndefined();
+    expect(found[0].children?.[0].component).toBe(KeykeeperForgotMasterPasswordComponent);
+  });
+});
+
+// Keykeeper: the pages an email's links open (DESIGN.md, "Notices and Cancel",
+// "Cancel", and "Sign-in history and 'This wasn't me'"): no session needed.
+describe("web email link routes", () => {
+  let routes: Route[];
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [OssRoutingModule],
+      providers: [{ provide: ConfigService, useValue: { getFeatureFlag$: jest.fn() } }],
+    });
+    routes = TestBed.inject(Router).config;
+  });
+
+  it.each([
+    ["recovery-cancel", KeykeeperRecoveryCancelLinkComponent],
+    ["recovery-sign-out", KeykeeperRecoverySignOutLinkComponent],
+    ["not-me", KeykeeperNotMeLinkComponent],
+  ])("opens %s without a guard, signed in or not", async (path, component) => {
+    const found = findRoute(routes, path);
+    expect(found).toHaveLength(1);
+    expect(found[0].canActivate).toBeUndefined();
+    expect(await found[0].children?.[0].loadComponent?.()).toBe(component);
   });
 });

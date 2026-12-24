@@ -6,6 +6,7 @@ import { EMPTY, of } from "rxjs";
 
 import { KeykeeperMasterPasswordLeakedNoticeService } from "@bitwarden/angular/auth/keykeeper/master-password-leaked/master-password-leaked-notice.service";
 import { KeykeeperNewDeviceApprovalsService } from "@bitwarden/angular/auth/keykeeper/new-device-approval/new-device-approvals.service";
+import { KeykeeperRecoveryNoticesService } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-notices.service";
 import { DeviceTrustToastService } from "@bitwarden/angular/auth/services/device-trust-toast.service.abstraction";
 import { DocumentLangSetter } from "@bitwarden/angular/platform/i18n";
 import {
@@ -50,6 +51,7 @@ describe("AppComponent (browser popup)", () => {
   let router: MockProxy<Router>;
   let ngZone: MockProxy<NgZone>;
   let logService: MockProxy<LogService>;
+  let recoveryNoticesService: MockProxy<KeykeeperRecoveryNoticesService>;
 
   const userId = "user-1" as UserId;
 
@@ -82,6 +84,7 @@ describe("AppComponent (browser popup)", () => {
 
     const sdkService = mock<SdkService>();
     (sdkService as any).client$ = of(undefined);
+    recoveryNoticesService = mock<KeykeeperRecoveryNoticesService>();
 
     TestBed.configureTestingModule({
       providers: [
@@ -90,6 +93,10 @@ describe("AppComponent (browser popup)", () => {
         {
           provide: KeykeeperNewDeviceApprovalsService,
           useValue: mock<KeykeeperNewDeviceApprovalsService>(),
+        },
+        {
+          provide: KeykeeperRecoveryNoticesService,
+          useValue: recoveryNoticesService,
         },
         // Keykeeper: the leaked master password notice (not under test here).
         {
@@ -154,6 +161,7 @@ describe("AppComponent (browser popup)", () => {
 
     expect(premiumCheckoutPendingService.consumeCheckoutPending).toHaveBeenCalledWith(userId);
     expect(syncService.fullSync).toHaveBeenCalledWith(true);
+    expect(recoveryNoticesService.start).toHaveBeenCalledTimes(1);
   });
 
   it("does not sync when no premium checkout was pending", async () => {

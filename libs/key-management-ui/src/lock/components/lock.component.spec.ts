@@ -11,6 +11,7 @@ import { InternalPolicyService } from "@bitwarden/common/admin-console/abstracti
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { UserVerificationService } from "@bitwarden/common/auth/abstractions/user-verification/user-verification.service.abstraction";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { ClientType, DeviceType } from "@bitwarden/common/enums";
 import { DeviceTrustServiceAbstraction } from "@bitwarden/common/key-management/device-trust/abstractions/device-trust.service.abstraction";
@@ -18,6 +19,7 @@ import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-mi
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { BroadcasterService } from "@bitwarden/common/platform/abstractions/broadcaster.service";
+import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { MessagingService } from "@bitwarden/common/platform/abstractions/messaging.service";
@@ -40,6 +42,7 @@ import {
   BiometricsService,
   BiometricsStatus,
   BiometricStateService,
+  KeykeeperSigningKeyCheck,
   KeyService,
   UserAsymmetricKeysRegenerationService,
 } from "@bitwarden/key-management";
@@ -90,6 +93,11 @@ describe("LockComponent", () => {
   const mockWebAuthnPrfUnlockService = mock<WebAuthnPrfUnlockService>();
   const mockEncryptedMigrator = mock<EncryptedMigrator>();
   const mockKeykeeperRecheck = mock<KeykeeperMasterPasswordRecheck>();
+  const mockKeykeeperSigningKeyCheck = mock<KeykeeperSigningKeyCheck>();
+  const mockKeykeeperMustChangePassword = mock<KeykeeperMustChangePassword>();
+  // A plain object, not a mock: a mock is "thenable", so awaiting it from an
+  // observable would never settle.
+  const mockKeykeeperEnvironment = { getWebVaultUrl: jest.fn() };
   const mockActivatedRoute = {
     snapshot: {
       paramMap: {
@@ -159,6 +167,12 @@ describe("LockComponent", () => {
         { provide: ActivatedRoute, useValue: mockActivatedRoute },
         { provide: EncryptedMigrator, useValue: mockEncryptedMigrator },
         { provide: KeykeeperMasterPasswordRecheck, useValue: mockKeykeeperRecheck },
+        { provide: KeykeeperSigningKeyCheck, useValue: mockKeykeeperSigningKeyCheck },
+        { provide: KeykeeperMustChangePassword, useValue: mockKeykeeperMustChangePassword },
+        {
+          provide: EnvironmentService,
+          useValue: { environment$: of(mockKeykeeperEnvironment) },
+        },
       ],
     })
       .overrideProvider(DialogService, { useValue: mockDialogService })
@@ -378,6 +392,88 @@ describe("LockComponent", () => {
       expect(mockKeykeeperRecheck.recheck).toHaveBeenCalledWith(userId, masterPassword);
     });
 
+    // Keykeeper: registers or compares the user key's signing key at every
+    // unlock with the master password, and never without one (DESIGN.md, "The
+    // user key's signing key").
+    it("checks the user key's signing key with the master password, without holding up the unlock when slow", async () => {
+      mockPolicyService.masterPasswordPolicyOptions$.mockReturnValue(of(undefined));
+      mockKeykeeperSigningKeyCheck.check.mockReturnValue(new Promise(() => {}));
+
+      await component.successfulMasterPasswordUnlock({ userKey: mockUserKey, masterPassword });
+
+      assertUnlocked();
+      expect(mockKeykeeperSigningKeyCheck.check).toHaveBeenCalledWith(userId, masterPassword);
+    });
+
+    it("does not fail or hold up the unlock when the signing key check rejects", async () => {
+      mockPolicyService.masterPasswordPolicyOptions$.mockReturnValue(of(undefined));
+      mockKeykeeperSigningKeyCheck.check.mockRejectedValue(new Error("offline"));
+
+      await expect(
+        component.successfulMasterPasswordUnlock({ userKey: mockUserKey, masterPassword }),
+      ).resolves.toBeUndefined();
+
+      assertUnlocked();
+      expect(mockKeykeeperSigningKeyCheck.check).toHaveBeenCalledWith(userId, masterPassword);
+    });
+
+    it("does not check the user key's signing key on an unlock without the master password", async () => {
+      await (component as any).continueAfterSettingUserKey();
+
+      assertUnlocked();
+      expect(mockMessagingService.send).toHaveBeenCalledWith("unlocked");
+      expect(mockKeykeeperSigningKeyCheck.check).not.toHaveBeenCalled();
+    });
+
+    // Keykeeper: after "This wasn't me", every unlock asks for a new master
+    // password before the vault opens (DESIGN.md, "Sign-in history and 'This
+    // wasn't me'").
+    it("asks the server whether a new master password is needed before going on to the vault", async () => {
+      mockPolicyService.masterPasswordPolicyOptions$.mockReturnValue(of(undefined));
+      component.clientType = ClientType.Web;
+      mockActivatedRoute.snapshot.paramMap.get.mockReturnValue(null);
+      mockKeykeeperMustChangePassword.askIfMarked.mockImplementation(async () => {
+        expect(mockRouter.navigate).not.toHaveBeenCalled();
+        return true;
+      });
+
+      await component.successfulMasterPasswordUnlock({ userKey: mockUserKey, masterPassword });
+
+      assertUnlocked();
+      expect(mockKeykeeperMustChangePassword.askIfMarked).toHaveBeenCalledWith(userId, true);
+      expect(mockRouter.navigate).toHaveBeenCalledWith(["vault"]);
+    });
+
+    // Review RW-R2: DESIGN.md "This wasn't me": "the next unlock on any device
+    // asks for a new master password ... before the vault opens"; the not-me
+    // page says "Every device will ask for a new master password at its next
+    // unlock." A PIN, biometrics, or a passkey (PRF) unlock reaches here
+    // without the master password. Review RW2-1: the server marks the account
+    // only where the person knows its current master password (a sign-in, or
+    // a lost second step's recovery, set none), never after a recovery that
+    // set one, so asking here never asks for a master password they never
+    // knew.
+    it("asks for a new master password after a PIN or biometric unlock too", async () => {
+      await (component as any).continueAfterSettingUserKey();
+
+      assertUnlocked();
+      expect(mockKeykeeperMustChangePassword.askIfMarked).toHaveBeenCalledWith(userId, true);
+    });
+
+    it("asks before going on to the vault after an unlock without the master password", async () => {
+      component.clientType = ClientType.Web;
+      mockActivatedRoute.snapshot.paramMap.get.mockReturnValue(null);
+      mockKeykeeperMustChangePassword.askIfMarked.mockImplementation(async () => {
+        expect(mockRouter.navigate).not.toHaveBeenCalled();
+        return true;
+      });
+
+      await (component as any).continueAfterSettingUserKey();
+
+      expect(mockKeykeeperMustChangePassword.askIfMarked).toHaveBeenCalledTimes(1);
+      expect(mockRouter.navigate).toHaveBeenCalledWith(["vault"]);
+    });
+
     function assertUnlocked(): void {
       expect(mockDeviceTrustService.trustDeviceIfRequired).toHaveBeenCalledWith(
         component.activeAccount!.id,
@@ -409,6 +505,79 @@ describe("LockComponent", () => {
 
       await expect(component.onPrfUnlockSuccess(mockUserKey)).rejects.toThrow("No active user.");
       expect(mockUnlockService.unlockWithDecryptedUserKey).not.toHaveBeenCalled();
+    });
+  });
+
+  // Keykeeper: "Forgot your master password?" asks first, signs out on yes,
+  // then opens its page with the account's email (DESIGN.md, "The recovery
+  // code (D47.1)", "Using it", step 1).
+  describe("Forgot your master password?", () => {
+    beforeEach(async () => {
+      component.activeAccount = await firstValueFrom(mockAccountService.activeAccount$);
+      mockKeykeeperEnvironment.getWebVaultUrl.mockReturnValue("https://vault.example.test");
+      mockDialogService.openSimpleDialog.mockResolvedValue(true);
+    });
+
+    // Review RW-R7: upstream's Log out on this screen asks first; this link
+    // signed out (the extension loses its PIN and biometric unlock) on one
+    // click.
+    it("asks before signing the extension out, naming what's lost here", async () => {
+      mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Browser);
+      mockDialogService.openSimpleDialog.mockResolvedValue(false);
+
+      await (component as any).keykeeperForgotMasterPassword();
+
+      expect(mockDialogService.openSimpleDialog).toHaveBeenCalledWith({
+        title: { key: "keykeeperForgotMasterPassword" },
+        content: { key: "keykeeperForgotSignsOutHere" },
+        acceptButtonText: { key: "logOut" },
+        type: "warning",
+      });
+      expect(mockLogoutService.logout).not.toHaveBeenCalled();
+      expect(mockPlatformUtilsService.launchUri).not.toHaveBeenCalled();
+    });
+
+    it("asks before signing the web vault out, and stays on no", async () => {
+      mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Web);
+      mockDialogService.openSimpleDialog.mockResolvedValue(false);
+
+      await (component as any).keykeeperForgotMasterPassword();
+
+      expect(mockDialogService.openSimpleDialog).toHaveBeenCalledWith(
+        expect.objectContaining({ content: { key: "keykeeperForgotSignsOutWeb" } }),
+      );
+      expect(mockRouter.navigate).not.toHaveBeenCalled();
+      expect(mockMessagingService.send).not.toHaveBeenCalledWith("logout", expect.anything());
+    });
+
+    it("in the web vault, on yes, opens the page, then signs out so the reload lands on it", async () => {
+      mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Web);
+      mockRouter.navigate.mockResolvedValue(true);
+
+      await (component as any).keykeeperForgotMasterPassword();
+
+      expect(mockRouter.navigate).toHaveBeenCalledWith(["/keykeeper-recovery"], {
+        queryParams: { email: component.activeAccount!.email },
+      });
+      expect(mockMessagingService.send).toHaveBeenCalledWith("logout", {
+        userId,
+        logoutReason: "userInitiated",
+        redirect: false,
+      });
+      expect(mockDialogService.openSimpleDialog).toHaveBeenCalledTimes(1);
+    });
+
+    it("in the extension, on yes, signs out, then opens the web vault's page", async () => {
+      mockPlatformUtilsService.getClientType.mockReturnValue(ClientType.Browser);
+
+      await (component as any).keykeeperForgotMasterPassword();
+
+      expect(mockLogoutService.logout).toHaveBeenCalledWith(userId, "userInitiated");
+      expect(mockPlatformUtilsService.launchUri).toHaveBeenCalledWith(
+        `https://vault.example.test/#/keykeeper-recovery?email=${encodeURIComponent(
+          component.activeAccount!.email,
+        )}`,
+      );
     });
   });
 

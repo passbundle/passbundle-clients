@@ -219,6 +219,99 @@ describe("DefaultRegistrationFinishService", () => {
       expect(accountApiService.registerFinish).toHaveBeenCalled();
       expect(postKeysForUserPasswordRegistration).not.toHaveBeenCalled(); // sdk is not called when ff is off
     });
+
+    it("omits Keykeeper recovery code and Strict fields when no Keykeeper option is given", async () => {
+      legacyCompatKeyService.makeUserKey.mockResolvedValue([userKey, userKeyEncString]);
+      legacyCompatKeyService.makeKeyPair.mockResolvedValue(userKeyPair);
+      accountApiService.registerFinish.mockResolvedValue();
+
+      await service.finishRegistration(email, passwordInputResult, emailVerificationToken);
+
+      const registerCall = accountApiService.registerFinish.mock.calls[0][0];
+      expect("keykeeperRecoveryCodeProofHash" in registerCall).toBe(false);
+      expect("keykeeperRecoveryCodeWrap" in registerCall).toBe(false);
+      expect("keykeeperStrict" in registerCall).toBe(false);
+    });
+
+    it("uses the given user key and encrypted user key and sends proof hash and wrap when a recovery code is given", async () => {
+      const givenBytes = new Uint8Array(64).fill(7);
+      const givenUserKey = new SymmetricCryptoKey(givenBytes) as UserKey;
+      const givenEncryptedUserKey = new EncString("2.givenIv|givenCiphertext|givenMac");
+      legacyCompatKeyService.makeKeyPair.mockResolvedValue(userKeyPair);
+      accountApiService.registerFinish.mockResolvedValue();
+      // Even when the SDK v2 registration flag is on, a given user key uses RegisterFinishRequest.
+      configService.getFeatureFlag.mockImplementation((flag) =>
+        Promise.resolve(flag === FeatureFlag.EnableAccountEncryptionV2UserPasswordRegistration),
+      );
+
+      await service.finishRegistration(
+        email,
+        passwordInputResult,
+        emailVerificationToken,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          recoveryCode: {
+            userKey: givenUserKey,
+            encryptedUserKey: givenEncryptedUserKey,
+            proofHash: "proofHashBase64=",
+            wrap: "2.wrapIv==|wrapData==|wrapMac==",
+          },
+        },
+      );
+
+      expect(legacyCompatKeyService.makeMasterKey).not.toHaveBeenCalled();
+      expect(legacyCompatKeyService.makeUserKey).not.toHaveBeenCalled();
+      // The given user key, under the master key as upstream wraps it.
+      expect(masterPasswordService.makeMasterPasswordUnlockData).toHaveBeenCalledWith(
+        passwordInputResult.newPassword,
+        passwordInputResult.kdfConfig,
+        passwordInputResult.salt,
+        givenUserKey,
+      );
+      expect(legacyCompatKeyService.makeKeyPair).toHaveBeenCalledWith(givenUserKey);
+      expect(encryptService.encryptBytes).toHaveBeenCalledWith(
+        expect.any(Uint8Array),
+        givenUserKey,
+      );
+
+      const registerCall = accountApiService.registerFinish.mock.calls[0][0];
+      expect(registerCall.masterPasswordUnlock).toBe(masterPasswordUnlock);
+      expect(registerCall.keykeeperRecoveryCodeProofHash).toBe("proofHashBase64=");
+      expect(registerCall.keykeeperRecoveryCodeWrap).toBe("2.wrapIv==|wrapData==|wrapMac==");
+      expect("keykeeperStrict" in registerCall).toBe(false);
+    });
+
+    it("sends keykeeperStrict: true with no recovery code fields when Strict is chosen", async () => {
+      legacyCompatKeyService.makeUserKey.mockResolvedValue([userKey, userKeyEncString]);
+      legacyCompatKeyService.makeKeyPair.mockResolvedValue(userKeyPair);
+      accountApiService.registerFinish.mockResolvedValue();
+      configService.getFeatureFlag.mockImplementation((flag) =>
+        Promise.resolve(flag === FeatureFlag.EnableAccountEncryptionV2UserPasswordRegistration),
+      );
+
+      await service.finishRegistration(
+        email,
+        passwordInputResult,
+        emailVerificationToken,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { strict: true },
+      );
+
+      const registerCall = accountApiService.registerFinish.mock.calls[0][0];
+      expect(registerCall.keykeeperStrict).toBe(true);
+      expect("keykeeperRecoveryCodeProofHash" in registerCall).toBe(false);
+      expect("keykeeperRecoveryCodeWrap" in registerCall).toBe(false);
+    });
   });
 
   // SDK-based registration flow. This block is fully self-contained so it can stand alone once the

@@ -16,6 +16,7 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
+import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { EventUploadService } from "@bitwarden/common/dirt/event-logs";
 import { ProcessReloadServiceAbstraction } from "@bitwarden/common/key-management/process-reload";
@@ -46,6 +47,8 @@ const IdleTimeout = 60000 * 10; // 10 minutes
 export class AppComponent implements OnDestroy, OnInit {
   // Keykeeper: signing out forgets the tab's reload key first.
   private readonly keykeeperReloadKey = inject(KeykeeperReloadKeyService);
+  // Keykeeper: signing out forgets a recovery kept for the account's email.
+  private readonly keykeeperKeptRecoveries = inject(KeykeeperKeptRecoveries);
   private lastActivity: Date = null;
   private idleTimer: number = null;
   private isIdle = false;
@@ -230,6 +233,13 @@ export class AppComponent implements OnDestroy, OnInit {
     const userId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
     // Keykeeper: while the session's token is still there to ask with.
     await this.keykeeperReloadKey.forget(userId);
+    // Keykeeper: while the account's email is still known, a recovery kept
+    // for it here goes, with anything its release gave.
+    try {
+      await this.keykeeperKeptRecoveries.forgetAccount(userId);
+    } catch {
+      // The next recovery page or app start sweeps it by its end.
+    }
 
     const logoutPromise = firstValueFrom(
       this.authService.authStatusFor$(userId).pipe(

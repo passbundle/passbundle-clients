@@ -31,6 +31,7 @@ import {
   AccountWarning,
   BusinessWelcome,
   DomainIcon,
+  EmailCodeSentIcon,
 } from "@bitwarden/assets/svg";
 import {
   RegistrationFinishComponent,
@@ -46,6 +47,12 @@ import {
   TwoFactorAuthComponent,
   TwoFactorAuthGuard,
   KeykeeperNewDeviceCheckComponent,
+  KeykeeperForgotMasterPasswordComponent,
+  KeykeeperLostSecondStepComponent,
+  KeykeeperRecoveryCodeComponent,
+  KeykeeperRecoveryEmailCodeComponent,
+  KeykeeperRecoveryFinishComponent,
+  KeykeeperRecoveryWaitingComponent,
 } from "@bitwarden/auth/angular";
 import { canAccessEmergencyAccess } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { PolicyType } from "@bitwarden/common/admin-console/enums";
@@ -462,6 +469,26 @@ const routes: Routes = [
         ],
       },
       {
+        // Keykeeper: "Add a second step" at personal sign-up, after the account
+        // is made and signed in, or opened from the extension's sign-up
+        // (DESIGN.md, "Two-step login at sign-up (D47.2)").
+        path: "keykeeper/second-step",
+        canActivate: [deepLinkGuard(), authGuard],
+        data: {
+          titleId: "keykeeperSecondStepTitle",
+          pageIcon: SecurityKeyIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [
+          {
+            path: "",
+            loadComponent: () =>
+              import("./keykeeper/second-step/second-step.component").then(
+                (mod) => mod.KeykeeperSecondStepComponent,
+              ),
+          },
+        ],
+      },
+      {
         path: AuthRoute.TwoFactor,
         component: TwoFactorAuthComponent,
         canActivate: [unauthGuardFn(), TwoFactorAuthGuard],
@@ -565,6 +592,127 @@ const routes: Routes = [
             key: "keykeeperNewDeviceSubtitle",
           },
         } satisfies RouteDataProperties & AnonLayoutWrapperData,
+      },
+      // Keykeeper: getting back into an account (DESIGN.md, "The recovery code
+      // (D47.1)", "Using it", and "A lost second step (D47.4)"), one page each.
+      {
+        path: "keykeeper-recovery/code",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperRecoveryCodeTitle" },
+          titleId: "keykeeperRecoveryCodeTitle",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryCodeComponent }],
+      },
+      {
+        path: "keykeeper-recovery/email-code",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperRecoveryEmailCodeTitle" },
+          titleId: "keykeeperRecoveryEmailCodeTitle",
+          pageIcon: EmailCodeSentIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryEmailCodeComponent }],
+      },
+      {
+        path: "keykeeper-recovery/waiting",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperRecoveryWaitingTitle" },
+          titleId: "keykeeperRecoveryWaitingTitle",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryWaitingComponent }],
+      },
+      {
+        // After the wait: the words again, a new master password and recovery
+        // code, and finishing. Only the web vault has it; the extension opens
+        // this page for the recovery code.
+        path: "keykeeper-recovery/finish",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperRecoveryCodeTitle" },
+          titleId: "keykeeperRecoveryCodeTitle",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperRecoveryFinishComponent }],
+      },
+      {
+        path: "keykeeper-recovery/lost-second-step",
+        canActivate: [unauthGuardFn()],
+        data: {
+          pageTitle: { key: "keykeeperLostSecondStep" },
+          titleId: "keykeeperLostSecondStep",
+          pageIcon: TwoFactorAuthAuthenticatorIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperLostSecondStepComponent }],
+      },
+      {
+        // No guard: the lock screen opens it before signing out, so the
+        // reload that follows signing out lands on it, signed out.
+        path: "keykeeper-recovery",
+        data: {
+          pageTitle: { key: "keykeeperForgotMasterPassword" },
+          titleId: "keykeeperForgotMasterPassword",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [{ path: "", component: KeykeeperForgotMasterPasswordComponent }],
+      },
+      // Keykeeper: the pages an email's links open (DESIGN.md, "Notices and
+      // Cancel", "Cancel", and "Sign-in history and 'This wasn't me'"). No
+      // guard: they need no session, and work signed in or not. The token is
+      // after the "#", and goes to the server only in a request's body.
+      {
+        path: "recovery-cancel",
+        data: {
+          pageTitle: { key: "keykeeperRecoveryThisWasntMe" },
+          titleId: "keykeeperRecoveryThisWasntMe",
+          pageIcon: LockIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [
+          {
+            path: "",
+            loadComponent: () =>
+              import("./keykeeper/email-links/recovery-cancel-link.component").then(
+                (mod) => mod.KeykeeperRecoveryCancelLinkComponent,
+              ),
+          },
+        ],
+      },
+      {
+        path: "recovery-sign-out",
+        data: {
+          pageTitle: { key: "keykeeperThatWasntMe" },
+          titleId: "keykeeperThatWasntMe",
+          pageIcon: DevicesIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [
+          {
+            path: "",
+            loadComponent: () =>
+              import("./keykeeper/email-links/recovery-sign-out-link.component").then(
+                (mod) => mod.KeykeeperRecoverySignOutLinkComponent,
+              ),
+          },
+        ],
+      },
+      {
+        path: "not-me",
+        data: {
+          pageTitle: { key: "keykeeperRecoveryThisWasntMe" },
+          titleId: "keykeeperRecoveryThisWasntMe",
+          pageIcon: DevicesIcon,
+        } satisfies RouteDataProperties & AnonLayoutWrapperData,
+        children: [
+          {
+            path: "",
+            loadComponent: () =>
+              import("./keykeeper/email-links/not-me-link.component").then(
+                (mod) => mod.KeykeeperNotMeLinkComponent,
+              ),
+          },
+        ],
       },
       {
         path: AuthWebRoute.AcceptEmergencyAccessInvite,

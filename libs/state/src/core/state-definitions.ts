@@ -367,3 +367,11 @@ export const KEYKEEPER_MASTER_PASSWORD_DISK = new StateDefinition(
   "disk",
   { web: "disk-local" },
 );
+/**
+ * Per-account device state kept across browser sessions, such as when two-step
+ * login at sign-up was skipped on this device (DESIGN.md, "Two-step login at
+ * sign-up (D47.2)").
+ */
+export const KEYKEEPER_DISK = new StateDefinition("keykeeper", "disk", {
+  web: "disk-local",
+});

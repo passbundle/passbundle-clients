@@ -131,6 +131,8 @@ import {
   DeepLinkRedirectService,
   NoopDeepLinkRedirectService,
 } from "@bitwarden/common/auth/deep-link-redirect";
+import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import {
   NoopOrganizationInviteService,
   OrganizationInviteService,
@@ -387,6 +389,7 @@ import {
   DefaultKeyService,
   DefaultUserAsymmetricKeysRegenerationService,
   KdfConfigService,
+  KeykeeperSigningKeyCheck,
   KeyService,
   UserAsymmetricKeysRegenerationService,
 } from "@bitwarden/key-management";
@@ -2053,6 +2056,42 @@ const safeProviders: SafeProvider[] = [
     useClass: KeykeeperMasterPasswordRecheck,
     deps: [StateProvider, AuditServiceAbstraction, AccountServiceAbstraction, EnvironmentService],
   }),
+  // Keykeeper: registers the user key's signing key at the first unlock with
+  // the master password, and compares it with the stored one at every later
+  // unlock with it (DESIGN.md, "The user key's signing key").
+  safeProvider({
+    provide: KeykeeperSigningKeyCheck,
+    useClass: KeykeeperSigningKeyCheck,
+    deps: [
+      ApiServiceAbstraction,
+      KeyService,
+      MasterPasswordServiceAbstraction,
+      KdfConfigService,
+      LogService,
+    ],
+  }),
+  // Keykeeper: after "This wasn't me", the next unlock or sign-in with the
+  // master password asks for a new one before the vault opens (DESIGN.md,
+  // "Sign-in history and 'This wasn't me'").
+  safeProvider({
+    provide: KeykeeperMustChangePassword,
+    useClass: KeykeeperMustChangePassword,
+    deps: [
+      ApiServiceAbstraction,
+      StateProvider,
+      InternalMasterPasswordServiceAbstraction,
+      LogService,
+    ],
+  }),
+  // Keykeeper: what this device keeps of an account recovery it's following,
+  // swept and forgotten outside the recovery pages: at a sign-in to that
+  // account, its sign-out, and app start (DESIGN.md, "The recovery code
+  // (D47.1)", "Using it", step 5).
+  safeProvider({
+    provide: KeykeeperKeptRecoveries,
+    useClass: KeykeeperKeptRecoveries,
+    deps: [GlobalStateProvider, EnvironmentService, AccountServiceAbstraction],
+  }),
   safeProvider({
     provide: LoginSuccessHandlerService,
     useClass: DefaultLoginSuccessHandlerService,
@@ -2063,6 +2102,9 @@ const safeProviders: SafeProvider[] = [
       UserAsymmetricKeysRegenerationService,
       EncryptedMigrator,
       KeykeeperMasterPasswordRecheck,
+      KeykeeperSigningKeyCheck,
+      KeykeeperMustChangePassword,
+      KeykeeperKeptRecoveries,
     ],
   }),
   safeProvider({

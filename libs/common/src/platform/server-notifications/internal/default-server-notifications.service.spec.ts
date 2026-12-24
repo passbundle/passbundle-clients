@@ -612,5 +612,22 @@ describe("NotificationsService", () => {
         expect(syncService.fullSync).not.toHaveBeenCalled();
       });
     });
+
+    describe("NotificationType.SyncSettings", () => {
+      it("sends keykeeperSyncSettings and triggers a sync", async () => {
+        const notification = new NotificationResponse({
+          type: NotificationType.SyncSettings,
+          payload: { UserId: mockUser1 },
+          contextId: "different-app-id",
+        });
+
+        await sut["processNotification"](notification, mockUser1);
+
+        expect(messagingService.send).toHaveBeenCalledWith("keykeeperSyncSettings", {
+          userId: mockUser1,
+        });
+        expect(syncService.fullSync).toHaveBeenCalledWith(false);
+      });
+    });
   });
 });

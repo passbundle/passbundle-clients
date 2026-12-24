@@ -6,6 +6,7 @@ import { PolicyService } from "@bitwarden/common/admin-console/abstractions/poli
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { AuthenticationType } from "@bitwarden/common/auth/enums/authentication-type";
 import { TwoFactorProviderType } from "@bitwarden/common/auth/enums/two-factor-provider-type";
+import { KEYKEEPER_PENDING_RECOVERED } from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
 import { IdentityTokenResponse } from "@bitwarden/common/auth/models/response/identity-token.response";
@@ -57,8 +58,10 @@ import {
 } from "../../abstractions";
 import { LoginStrategyCacheService } from "../../abstractions/login-strategy-cache.service";
 import { LoginStrategySessionTimeoutService } from "../../abstractions/login-strategy-session-timeout.service";
+import { KeykeeperRecoveryCodeLoginStrategy } from "../../login-strategies/keykeeper-recovery-code-login.strategy";
 import {
   AuthRequestLoginCredentials,
+  KeykeeperRecoveryCodeLoginCredentials,
   PasswordLoginCredentials,
   SsoLoginCredentials,
 } from "../../models";
@@ -610,6 +613,207 @@ describe("LoginStrategyService", () => {
       expect(await sut.getEmail()).toBeUndefined();
       expect(await sut.getAccessCode()).toBeUndefined();
       expect(await sut.getAuthRequestId()).toBeUndefined();
+    });
+  });
+
+  // Keykeeper: account recovery's steps on the token endpoint (DESIGN.md, "The
+  // recovery code (D47.1)" and "A lost second step (D47.4)"). The sign-in's
+  // data stays while a further step needs it, and goes once the wait starts.
+  describe("Keykeeper: account recovery", () => {
+    const ID = "6f1c2a9e-1b2c-4d5e-8f90-1234567890ab";
+    const TOKEN = "Qm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg";
+    const stage = (KeykeeperRecovery: Record<string, unknown>) =>
+      new ErrorResponse({ error: "invalid_grant", KeykeeperRecovery }, 400, true);
+    const emailStage = (kind = "code") =>
+      stage({ id: ID, token: TOKEN, kind, stage: "email", emailTo: "an**@example.test" });
+    const waitingStage = (kind = "code") =>
+      stage({
+        id: ID,
+        kind,
+        stage: "waiting",
+        endsAt: "2026-12-29T10:42:00.000000Z",
+        endsTwoStep: kind === "second-step",
+      });
+    const twoFactorRequired = () =>
+      new IdentityTwoFactorResponse({
+        TwoFactorProviders: ["0", "7"],
+        TwoFactorProviders2: { 0: null, 7: { challenge: "c" } },
+        error: "invalid_grant",
+        error_description: "Two factor required.",
+        KeykeeperRecovery: { stage: "second-step", lostSecondStep: true },
+      });
+
+    beforeEach(() => {
+      appIdService.getAppId.mockResolvedValue("DEVICE_ID");
+      passwordPreloginService.getPreloginData$.mockReturnValue(of(argon2PreloginData));
+    });
+
+    it("builds the recovery code's strategy and keeps its data for the code by email", async () => {
+      apiService.postIdentityToken.mockRejectedValueOnce(emailStage());
+
+      const result = await sut.logIn(
+        new KeykeeperRecoveryCodeLoginCredentials("ana@x.test", "PROOF"),
+      );
+
+      expect(result.keykeeperRecovery?.stage).toBe("email");
+      expect(await firstValueFrom(sut.currentAuthType$)).toBe(
+        AuthenticationType.KeykeeperRecoveryCode,
+      );
+      expect(await sut.getEmail()).toBe("ana@x.test");
+      expect(loginStrategySessionTimeoutService.startSessionTimeout).toHaveBeenCalled();
+
+      apiService.postIdentityToken.mockRejectedValueOnce(waitingStage());
+      const waiting = await sut.logInKeykeeperRecovery({ emailCode: "12345678" });
+
+      expect(waiting.keykeeperRecovery?.stage).toBe("waiting");
+      const form = (apiService.postIdentityToken.mock.lastCall![0] as any).toIdentityToken("web");
+      expect(form).toMatchObject({
+        grant_type: "keykeeper_recovery_code",
+        keykeeperRecoveryId: ID,
+        keykeeperRecoveryToken: TOKEN,
+        keykeeperRecoveryEmailCode: "12345678",
+      });
+      // The wait needs nothing more from this sign-in: its data, the proof with it, is gone.
+      expect(await firstValueFrom(sut.currentAuthType$)).toBeNull();
+    });
+
+    it("keeps the data through the second step, and after it for the code by email", async () => {
+      apiService.postIdentityToken.mockResolvedValueOnce(twoFactorRequired());
+      const first = await sut.logIn(
+        new KeykeeperRecoveryCodeLoginCredentials("ana@x.test", "PROOF"),
+      );
+      expect(first.requiresTwoFactor).toBe(true);
+
+      apiService.postIdentityToken.mockRejectedValueOnce(emailStage());
+      const result = await sut.logInTwoFactor(
+        new TokenTwoFactorRequest(TwoFactorProviderType.Authenticator, "123456", false),
+      );
+
+      expect(result.keykeeperRecovery?.stage).toBe("email");
+      expect(await firstValueFrom(sut.currentAuthType$)).toBe(
+        AuthenticationType.KeykeeperRecoveryCode,
+      );
+    });
+
+    it("keeps the data after a wrong email code, to try again", async () => {
+      apiService.postIdentityToken.mockRejectedValueOnce(emailStage());
+      await sut.logIn(new KeykeeperRecoveryCodeLoginCredentials("ana@x.test", "PROOF"));
+
+      const wrong = new ErrorResponse(
+        { message: "That code didn't work. Check the email and try again." },
+        400,
+        true,
+      );
+      apiService.postIdentityToken.mockRejectedValueOnce(wrong);
+
+      await expect(sut.logInKeykeeperRecovery({ emailCode: "00000000" })).rejects.toBe(wrong);
+      expect(await firstValueFrom(sut.currentAuthType$)).toBe(
+        AuthenticationType.KeykeeperRecoveryCode,
+      );
+    });
+
+    it("starts a password sign-in's lost second step and keeps its data for the code", async () => {
+      apiService.postIdentityToken.mockResolvedValueOnce(twoFactorRequired());
+      await sut.logIn(new PasswordLoginCredentials("ana@x.test", "MASTER_PASSWORD"));
+
+      apiService.postIdentityToken.mockRejectedValueOnce(emailStage("second-step"));
+      const result = await sut.logInKeykeeperRecovery({ lostSecondStep: true });
+
+      expect(result.keykeeperRecovery).toMatchObject({ stage: "email", kind: "second-step" });
+      const form = (apiService.postIdentityToken.mock.lastCall![0] as any).toIdentityToken("web");
+      expect(form).toMatchObject({
+        grant_type: "password",
+        username: "ana@x.test",
+        keykeeperLostSecondStep: "start",
+      });
+      expect(form).not.toHaveProperty("twoFactorToken");
+      expect(await firstValueFrom(sut.currentAuthType$)).toBe(AuthenticationType.Password);
+    });
+
+    it("refuses a step without a sign-in in progress", async () => {
+      await expect(sut.logInKeykeeperRecovery({ emailCode: "12345678" })).rejects.toThrow();
+      expect(apiService.postIdentityToken).not.toHaveBeenCalled();
+    });
+
+    // Keykeeper: finishing after the wait (DESIGN.md, "Finishing"), through the
+    // recovery code's strategy, which these tests stand in for; nothing of it
+    // stays in the login cache, whatever it answers.
+    describe("finishing", () => {
+      const finish = {
+        email: "ana@x.test",
+        masterPassword: "seven owls hum softly at dawn",
+        recovery: { id: ID, token: TOKEN },
+        proof: "PROOF",
+        session: { token: "SESSION", expiresIn: 900, challenge: "CHALLENGE" },
+        values: {
+          masterPasswordHash: "HASH",
+          key: "2.a|b|c",
+          kdf: { kdfType: 0, iterations: 600000 },
+          recoveryCodeProofHash: "PROOF_HASH",
+          recoveryCodeWrap: "2.d|e|f",
+        },
+        sign: async () => "SIGNATURE",
+      };
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it("finishes through the recovery code's strategy and keeps nothing after", async () => {
+        const signedIn = new AuthResult();
+        signedIn.userId = "user-1" as UserId;
+        const finishing = jest
+          .spyOn(KeykeeperRecoveryCodeLoginStrategy.prototype, "finishKeykeeperRecovery")
+          .mockImplementation(async function (this: KeykeeperRecoveryCodeLoginStrategy) {
+            expect(this).toBeInstanceOf(KeykeeperRecoveryCodeLoginStrategy);
+            return signedIn;
+          });
+
+        const result = await sut.logInKeykeeperRecoveryFinish(finish);
+
+        expect(result).toBe(signedIn);
+        expect(finishing).toHaveBeenCalledWith(finish);
+        expect(loginStrategyCacheService.setCacheData).not.toHaveBeenCalled();
+        expect(await firstValueFrom(sut.currentAuthType$)).toBeNull();
+      });
+
+      it("keeps nothing after a refusal either", async () => {
+        const refusal = new ErrorResponse(
+          { message: "This request has ended. Start again." },
+          400,
+          true,
+        );
+        jest
+          .spyOn(KeykeeperRecoveryCodeLoginStrategy.prototype, "finishKeykeeperRecovery")
+          .mockRejectedValue(refusal);
+
+        await expect(sut.logInKeykeeperRecoveryFinish(finish)).rejects.toBe(refusal);
+        expect(loginStrategyCacheService.setCacheData).not.toHaveBeenCalled();
+        expect(await firstValueFrom(sut.currentAuthType$)).toBeNull();
+      });
+
+      it("persists KeykeeperRecovered on disk only when another device recovered", async () => {
+        appIdService.getAppId.mockResolvedValue("this-device");
+        const otherSignedIn = new AuthResult();
+        otherSignedIn.userId = "user-1" as UserId;
+        otherSignedIn.keykeeperRecovered = {
+          id: "rec-other",
+          kind: "code",
+          device: "An app on Android",
+          deviceIdentifier: "other-device",
+          at: "2026-12-25T10:45:00.000000Z",
+        };
+        jest
+          .spyOn(KeykeeperRecoveryCodeLoginStrategy.prototype, "finishKeykeeperRecovery")
+          .mockResolvedValueOnce(otherSignedIn);
+
+        await sut.logInKeykeeperRecoveryFinish(finish);
+        expect(await firstValueFrom(stateProvider.get(KEYKEEPER_PENDING_RECOVERED).state$)).toEqual(
+          {
+            "user-1": otherSignedIn.keykeeperRecovered,
+          },
+        );
+      });
     });
   });
 });

@@ -12,6 +12,7 @@ import { PolicyService } from "@bitwarden/common/admin-console/abstractions/poli
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { AuthenticationType } from "@bitwarden/common/auth/enums/authentication-type";
+import { KEYKEEPER_PENDING_RECOVERED } from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
 import { PasswordPreloginService } from "@bitwarden/common/auth/password-prelogin";
@@ -42,6 +43,11 @@ import { LoginStrategyCacheService } from "../../abstractions/login-strategy-cac
 import { LoginStrategySessionTimeoutService } from "../../abstractions/login-strategy-session-timeout.service";
 import { InternalUserDecryptionOptionsServiceAbstraction } from "../../abstractions/user-decryption-options.service.abstraction";
 import { AuthRequestLoginStrategy } from "../../login-strategies/auth-request-login.strategy";
+import {
+  KeykeeperRecoveryCodeLoginStrategy,
+  KeykeeperRecoveryFinish,
+} from "../../login-strategies/keykeeper-recovery-code-login.strategy";
+import { KeykeeperRecoveryStep } from "../../login-strategies/keykeeper-recovery-step";
 import { LoginStrategy } from "../../login-strategies/login.strategy";
 import { PasswordLoginStrategy } from "../../login-strategies/password-login.strategy";
 import { SsoLoginStrategy } from "../../login-strategies/sso-login.strategy";
@@ -53,6 +59,7 @@ import {
   SsoLoginCredentials,
   AuthRequestLoginCredentials,
   WebAuthnLoginCredentials,
+  KeykeeperRecoveryCodeLoginCredentials,
 } from "../../models";
 
 import { AUTH_REQUEST_PUSH_NOTIFICATION_KEY, CacheData } from "./login-strategy.state";
@@ -66,6 +73,7 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
     | SsoLoginStrategy
     | AuthRequestLoginStrategy
     | WebAuthnLoginStrategy
+    | KeykeeperRecoveryCodeLoginStrategy
     | null
   >;
 
@@ -167,7 +175,8 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
       | PasswordLoginCredentials
       | SsoLoginCredentials
       | AuthRequestLoginCredentials
-      | WebAuthnLoginCredentials,
+      | WebAuthnLoginCredentials
+      | KeykeeperRecoveryCodeLoginCredentials,
   ): Promise<AuthResult> {
     await this.clearCache();
 
@@ -192,7 +201,13 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
       throw e;
     }
 
-    if (result != null && !result.requiresTwoFactor && !result.requiresDeviceVerification) {
+    if (
+      result != null &&
+      !result.requiresTwoFactor &&
+      !result.requiresDeviceVerification &&
+      // Keykeeper: an account recovery's code by email still needs this sign-in's data.
+      result.keykeeperRecovery?.stage !== "email"
+    ) {
       await this.clearCache();
     } else {
       // Cache the strategy data so we can attempt again later with 2fa or device verification
@@ -203,6 +218,7 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
     if (!result) {
       throw new Error("No auth result returned");
     }
+    await this.keykeeperKeepPendingRecovered(result);
     return result;
   }
 
@@ -219,9 +235,17 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
     try {
       const result = await strategy.logInTwoFactor(twoFactor);
 
+      // Keykeeper: past the second step, an account recovery's code by email
+      // still needs this sign-in's data, with the request's id and token.
+      if (result?.keykeeperRecovery?.stage === "email") {
+        await this.keykeeperKeepCache(strategy);
+        return result;
+      }
+
       // Only clear cache if 2FA token has been accepted, otherwise we need to be able to try again
       if (result != null && !result.requiresTwoFactor) {
         await this.clearCache();
+        await this.keykeeperKeepPendingRecovered(result);
       }
       return result;
     } catch (e) {
@@ -259,6 +283,7 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
       // Only clear cache if device verification succeeds
       if (result !== null && !result.requiresDeviceVerification) {
         await this.clearCache();
+        await this.keykeeperKeepPendingRecovered(result);
       } else if (result?.requiresDeviceVerification) {
         // Keykeeper: still waiting, keep what changed (the new-device check's
         // token) for a popup opened again.
@@ -272,6 +297,95 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
       }
       throw e;
     }
+  }
+
+  /**
+   * Keykeeper: the next step of an account recovery from the sign-in in
+   * progress (DESIGN.md, "The recovery code (D47.1)" and "A lost second step
+   * (D47.4)").
+   */
+  async logInKeykeeperRecovery(step: KeykeeperRecoveryStep): Promise<AuthResult> {
+    if (!(await this.isSessionValid())) {
+      throw new Error(this.i18nService.t("sessionTimeout"));
+    }
+
+    const strategy = await firstValueFrom(this.loginStrategy$);
+    if (strategy == null || !("logInKeykeeperRecovery" in strategy)) {
+      throw new Error("This sign-in has no account recovery to go on with.");
+    }
+
+    try {
+      const result = await strategy.logInKeykeeperRecovery(step);
+      // The second step or the code by email still need this sign-in's data;
+      // the wait and a sign-in don't.
+      if (result.requiresTwoFactor || result.keykeeperRecovery?.stage === "email") {
+        await this.keykeeperKeepCache(strategy);
+      } else {
+        await this.clearCache();
+        await this.keykeeperKeepPendingRecovered(result);
+      }
+      return result;
+    } catch (e) {
+      // A refusal (a wrong code) keeps the sign-in's data to try again.
+      if (!(e instanceof ErrorResponse)) {
+        await this.clearCache();
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Keykeeper: finishing an account recovery with the recovery code (DESIGN.md,
+   * "The recovery code (D47.1)", "Finishing"): the recovery code's strategy
+   * sends it and finishes the sign-in it answers. Nothing of it is cached:
+   * the new master password and the recovery session stay in this call.
+   */
+  async logInKeykeeperRecoveryFinish(finish: KeykeeperRecoveryFinish): Promise<AuthResult> {
+    await this.clearCache();
+    await this.loginStrategyCacheService.setCurrentAuthType(
+      AuthenticationType.KeykeeperRecoveryCode,
+    );
+    const strategy = await firstValueFrom(this.loginStrategy$);
+    try {
+      if (!(strategy instanceof KeykeeperRecoveryCodeLoginStrategy)) {
+        throw new Error("This sign-in can't finish an account recovery.");
+      }
+      const result = await strategy.finishKeykeeperRecovery(finish);
+      await this.keykeeperKeepPendingRecovered(result);
+      return result;
+    } finally {
+      await this.clearCache();
+    }
+  }
+
+  /**
+   * Keykeeper: keeps `KeykeeperRecovered` on disk when another device recovered
+   * the account, so single sign-on (which opens the lock screen before the
+   * vault) still shows it once the vault opens.
+   */
+  private async keykeeperKeepPendingRecovered(result: AuthResult): Promise<void> {
+    const recovered = result.keykeeperRecovered;
+    if (!result.userId || recovered == null) {
+      return;
+    }
+    try {
+      const appId = await this.appIdService.getAppId();
+      if (recovered.deviceIdentifier != null && recovered.deviceIdentifier === appId) {
+        return;
+      }
+      await this.stateProvider.get(KEYKEEPER_PENDING_RECOVERED).update((current) => ({
+        ...(current ?? {}),
+        [result.userId]: recovered,
+      }));
+    } catch {
+      // In-memory handoff in LoginStrategy still carries it for this session.
+    }
+  }
+
+  /** Keykeeper: keeps what the step changed (the request's id and token) for the next step. */
+  private async keykeeperKeepCache(strategy: { exportCache(): CacheData }): Promise<void> {
+    await this.loginStrategyCacheService.setCacheData(strategy.exportCache());
+    await this.loginStrategySessionTimeoutService.startSessionTimeout();
   }
 
   private async clearCache(): Promise<void> {
@@ -355,6 +469,13 @@ export class LoginStrategyService implements LoginStrategyServiceAbstraction {
             );
           case AuthenticationType.WebAuthn:
             return new WebAuthnLoginStrategy(data?.webAuthn, this.unlockService, ...sharedDeps);
+          // Keykeeper: the recovery code's grant.
+          case AuthenticationType.KeykeeperRecoveryCode:
+            return new KeykeeperRecoveryCodeLoginStrategy(
+              data?.keykeeperRecoveryCode,
+              this.unlockService,
+              ...sharedDeps,
+            );
         }
       }),
     );

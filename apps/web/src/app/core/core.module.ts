@@ -34,6 +34,7 @@ import {
 } from "@bitwarden/angular/services/injection-tokens";
 import { JslibServicesModule } from "@bitwarden/angular/services/jslib-services.module";
 import {
+  KeykeeperSecondStepHandoff,
   LoginComponentService,
   LoginDecryptionOptionsService,
   RegistrationFinishService as RegistrationFinishServiceAbstraction,
@@ -143,6 +144,7 @@ import {
   DefaultWebAuthnPrfUnlockService,
   SessionTimeoutSettingsComponentService,
   KeyManagementUiModule,
+  KeykeeperPlainKeyChange,
 } from "@bitwarden/key-management-ui";
 // eslint-disable-next-line no-restricted-imports
 import {
@@ -205,6 +207,8 @@ import { WebLockComponentService } from "../key-management/lock/services/web-loc
 import { WebProcessReloadService } from "../key-management/services/web-process-reload.service";
 import { WebSessionTimeoutTypeService } from "../key-management/session-timeout/services/web-session-timeout-type.service";
 import { WebBiometricsService } from "../key-management/web-biometric.service";
+import { KeykeeperWebPlainKeyChange } from "../keykeeper/key-change/plain-key-change.service";
+import { KeykeeperSecondStepHandoffService } from "../keykeeper/second-step/second-step-handoff.service";
 import { WebIpcService } from "../platform/ipc/web-ipc.service";
 import { WebEnvironmentService } from "../platform/web-environment.service";
 import { WebMigrationRunner } from "../platform/web-migration-runner";
@@ -261,6 +265,21 @@ const safeProviders: SafeProvider[] = [
     provide: KeykeeperPickedIconsService,
     useClass: KeykeeperPickedIconsService,
     deps: [AccountService, CipherService],
+  }),
+  // Keykeeper: personal sign-up's in-memory handoff to /keykeeper/second-step
+  // (DESIGN.md, "Two-step login at sign-up (D47.2)").
+  safeProvider({
+    provide: KeykeeperSecondStepHandoff,
+    useExisting: KeykeeperSecondStepHandoffService,
+    deps: [],
+  }),
+  // Keykeeper: the key change dialog changes the key here, not through the
+  // SDK, so it carries a new recovery code and signing key (DESIGN.md, "A key
+  // change makes a new code").
+  safeProvider({
+    provide: KeykeeperPlainKeyChange,
+    useExisting: KeykeeperWebPlainKeyChange,
+    deps: [],
   }),
   safeProvider({
     provide: POLICY_EDIT_REGISTER,

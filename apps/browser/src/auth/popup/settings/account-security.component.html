@@ -178,6 +178,34 @@
             <bit-icon slot="end" name="bwi-external-link"></bit-icon>
           </button>
         </bit-item>
+        <!-- Keykeeper: getting back in (the recovery code, waits, and Strict), in the web vault. -->
+        <bit-item>
+          <button
+            id="account-security_button_getting-back-in"
+            data-testid="keykeeper-getting-back-in"
+            bit-item-content
+            type="button"
+            appStopClick
+            (click)="gettingBackIn()"
+          >
+            {{ "keykeeperGettingBackIn" | i18n }}
+            <bit-icon slot="end" name="bwi-external-link"></bit-icon>
+          </button>
+        </bit-item>
+        <!-- Keykeeper: the devices signed in now and the sign-ins of the last 90 days, in the web vault. -->
+        <bit-item>
+          <button
+            id="account-security_button_sign-in-history"
+            data-testid="keykeeper-sign-in-history"
+            bit-item-content
+            type="button"
+            appStopClick
+            (click)="signInHistory()"
+          >
+            {{ "keykeeperSignInHistory" | i18n }}
+            <bit-icon slot="end" name="bwi-external-link"></bit-icon>
+          </button>
+        </bit-item>
         @if (showChangeMasterPass) {
           <bit-item>
             <button bit-item-content type="button" appStopClick (click)="changePassword()">

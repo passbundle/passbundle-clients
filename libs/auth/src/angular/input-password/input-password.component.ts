@@ -110,6 +110,18 @@ export enum InputPasswordFlow {
    * Note: this flow does not receive an active account `userId` or `email` as `@Input`s
    */
   ChangePasswordDelegation,
+  /**
+   * Keykeeper: the end of an account recovery (DESIGN.md, "The recovery code
+   * (D47.1)", "Using it", step 8): the person's own new master password, by
+   * the rules and with the guide as changing it has them, with no current
+   * password and nobody signed in yet.
+   *
+   * Form Fields: `[newPassword, newPasswordConfirm]`
+   *
+   * Note: this flow receives the account's `email` and its KDF settings
+   * (`keykeeperKdfConfig`, which stay the account's) as `@Input`s, and no `userId`
+   */
+  KeykeeperRecovery,
 }
 
 interface InputPasswordForm {
@@ -195,6 +207,12 @@ export class InputPasswordComponent implements OnInit, OnChanges {
   // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
   // eslint-disable-next-line @angular-eslint/prefer-signals
   @Input() keykeeperAccount?: MasterPasswordAccount;
+
+  // Keykeeper: the account's own KDF settings, in the flow that ends a
+  // recovery, where nobody is signed in to read them from.
+  // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
+  // eslint-disable-next-line @angular-eslint/prefer-signals
+  @Input() keykeeperKdfConfig?: KdfConfig;
 
   protected InputPasswordFlow = InputPasswordFlow;
   private kdfConfig: KdfConfig | null = null;
@@ -508,6 +526,9 @@ export class InputPasswordComponent implements OnInit, OnChanges {
         // Keykeeper: a new account is made with Argon2id at 64 MiB, 6 passes,
         // 4 lanes, not upstream's PBKDF2 (DESIGN.md, "Password KDFs").
         this.kdfConfig = NEW_ACCOUNT_KDF_CONFIG;
+      } else if (this.flow === InputPasswordFlow.KeykeeperRecovery) {
+        // Keykeeper: the end of a recovery keeps the account's KDF settings.
+        this.kdfConfig = this.keykeeperKdfConfig ?? null;
       } else {
         if (!this.userId) {
           throw new Error("userId not found.");
@@ -594,7 +615,9 @@ export class InputPasswordComponent implements OnInit, OnChanges {
     // These flows require that an active account userId must NOT be passed down
     if (
       this.flow === InputPasswordFlow.SetInitialPasswordAccountRegistration ||
-      this.flow === InputPasswordFlow.ChangePasswordDelegation
+      this.flow === InputPasswordFlow.ChangePasswordDelegation ||
+      // Keykeeper: nobody is signed in at the end of a recovery.
+      this.flow === InputPasswordFlow.KeykeeperRecovery
     ) {
       if (this.userId) {
         throw new Error("There should be no active account userId passed down in a this flow.");
@@ -604,7 +627,8 @@ export class InputPasswordComponent implements OnInit, OnChanges {
     // All other flows require that an active account userId MUST be passed down
     if (
       this.flow !== InputPasswordFlow.SetInitialPasswordAccountRegistration &&
-      this.flow !== InputPasswordFlow.ChangePasswordDelegation
+      this.flow !== InputPasswordFlow.ChangePasswordDelegation &&
+      this.flow !== InputPasswordFlow.KeykeeperRecovery
     ) {
       if (!this.userId) {
         throw new Error("This flow requires that an active account userId be passed down.");

@@ -80,6 +80,8 @@ import { UserVerificationApiServiceAbstraction } from "@bitwarden/common/auth/ab
 import { UserVerificationService as UserVerificationServiceAbstraction } from "@bitwarden/common/auth/abstractions/user-verification/user-verification.service.abstraction";
 import { AuthServerNotificationTags } from "@bitwarden/common/auth/enums/auth-server-notification-tags";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
+import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { AccountServiceImplementation } from "@bitwarden/common/auth/services/account.service";
 import { PendingAuthRequestsStateService } from "@bitwarden/common/auth/services/auth-request-answering/pending-auth-requests.state";
 import { AuthService } from "@bitwarden/common/auth/services/auth.service";
@@ -428,6 +430,10 @@ import { KeykeeperEnrollment } from "../keykeeper/enrollment";
 import { KeykeeperExpirationReminders } from "../keykeeper/expiration-reminders";
 import { startMspWork } from "../keykeeper/msp-work";
 import { extensionRecoveryAtUnlock } from "../keykeeper/recovery-at-unlock";
+import {
+  KEYKEEPER_RECOVERY_NOTIFICATION_TAG,
+  KeykeeperRecoveryNoticesBackground,
+} from "../keykeeper/recovery-notices.background";
 import { BrowserActionsService } from "../platform/actions/browser-actions.service";
 import { DefaultBadgeBrowserApi } from "../platform/badge/badge-browser-api";
 import { BadgeService } from "../platform/badge/badge.service";
@@ -647,6 +653,9 @@ export default class MainBackground {
   private overlayNotificationsBackground: OverlayNotificationsBackgroundInterface;
   // Keykeeper
   keykeeperExpirationReminders: KeykeeperExpirationReminders;
+  keykeeperRecoveryNotices: KeykeeperRecoveryNoticesBackground;
+  keykeeperKeptRecoveries: KeykeeperKeptRecoveries;
+  keykeeperMustChangePassword: KeykeeperMustChangePassword;
   keykeeperSiteFixes: KeykeeperSiteFixes;
   keykeeperSiteRules: KeykeeperSiteRules;
   keykeeperSiteNeverFill: KeykeeperSiteNeverFill;
@@ -1931,6 +1940,31 @@ export default class MainBackground {
       this.webPushConnectionService.start();
     }
 
+    // Keykeeper: OS notifications while locked or closed for waiting recovery requests.
+    this.keykeeperRecoveryNotices = new KeykeeperRecoveryNoticesBackground(
+      this.apiService,
+      this.accountService,
+      this.authService,
+      this.tokenService,
+      this.platformUtilsService,
+      this.systemNotificationService,
+      this.actionsService,
+      this.environmentService,
+      this.stateProvider,
+      this.i18nService,
+      this.logService,
+      this.messageListener,
+    );
+
+    // Keykeeper: after "This wasn't me", the never-lock key's unlock at
+    // startup asks for a new master password too (KeykeeperMustChangePassword).
+    this.keykeeperMustChangePassword = new KeykeeperMustChangePassword(
+      this.apiService,
+      this.stateProvider,
+      this.masterPasswordService,
+      this.logService,
+    );
+
     // Putting this here so that all other services are initialized prior to trying to hook up
     // subscriptions to the notification chrome events.
     this.initNotificationSubscriptions();
@@ -1956,7 +1990,14 @@ export default class MainBackground {
 
     for (const userId of userIds) {
       try {
-        await this.unlockService.unlockWithAutoUnlockKey(userId);
+        if (await this.unlockService.unlockWithAutoUnlockKey(userId)) {
+          // Keykeeper: the never-lock key opened the vault with no lock
+          // screen, so an account "This wasn't me" marked is asked for a new
+          // master password here, before the popup shows the vault. What this
+          // device last heard applies now; the server's answer follows
+          // without holding the start up.
+          await this.keykeeperMustChangePassword.askAfterNeverLockUnlock(userId);
+        }
       } catch (e) {
         this.logService.error("Failed to auto-unlock user on bootstrap", e);
       }
@@ -1986,6 +2027,15 @@ export default class MainBackground {
       this.stateProvider,
     );
     this.keykeeperExpirationReminders.init();
+    this.keykeeperRecoveryNotices.init();
+    // Keykeeper: what a recovery's release gave never stays past its request's
+    // end, and a sign-out forgets a recovery kept for the account's email.
+    this.keykeeperKeptRecoveries = new KeykeeperKeptRecoveries(
+      this.globalStateProvider,
+      this.environmentService,
+      this.accountService,
+    );
+    void this.keykeeperKeptRecoveries.sweep().catch(() => {});
     // Keykeeper: an unpacked test build reloads itself when a newer one replaces its files.
     void new KeykeeperDevReload().init();
     // Keykeeper: site fixes for autofill, and sharing the ones people make.
@@ -2442,6 +2492,9 @@ export default class MainBackground {
     //Needs to be checked before state is cleaned
     const needStorageReseed = await this.needsStorageReseed(userBeingLoggedOut);
 
+    // Keykeeper: while the account's email is still known.
+    await this.keykeeperKeptRecoveries?.forgetAccount(userBeingLoggedOut).catch(() => {});
+
     await this.stateService.clean({ userId: userBeingLoggedOut });
     await this.tokenService.clearTokens(userBeingLoggedOut);
     await this.accountService.clean(userBeingLoggedOut);
@@ -2601,6 +2654,9 @@ export default class MainBackground {
     // ======= Register All System Notification Handlers Here =======
     register(AuthServerNotificationTags.AuthRequest, (event) =>
       this.authRequestAnsweringService.handleAuthRequestNotificationClicked(event),
+    );
+    register(KEYKEEPER_RECOVERY_NOTIFICATION_TAG, (event) =>
+      this.keykeeperRecoveryNotices.handleNotificationClicked(event),
     );
     // ======= End Register All System Notification Handlers =======
 

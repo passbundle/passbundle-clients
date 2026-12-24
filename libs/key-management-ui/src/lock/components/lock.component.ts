@@ -15,11 +15,13 @@ import {
   tap,
 } from "rxjs";
 
+import { keykeeperForgotMasterPasswordFromLock } from "@bitwarden/angular/auth/keykeeper/forgot-master-password";
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { LogoutService } from "@bitwarden/auth/common";
 import { InternalPolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { ClientType, DeviceType } from "@bitwarden/common/enums";
@@ -28,6 +30,7 @@ import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-mi
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { BroadcasterService } from "@bitwarden/common/platform/abstractions/broadcaster.service";
+import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { MessagingService } from "@bitwarden/common/platform/abstractions/messaging.service";
@@ -44,6 +47,7 @@ import {
   DialogService,
   FormFieldModule,
   IconButtonModule,
+  LinkModule,
   ToastService,
 } from "@bitwarden/components";
 import {
@@ -51,6 +55,7 @@ import {
   BiometricStateService,
   BiometricsService,
   BiometricsStatus,
+  KeykeeperSigningKeyCheck,
   UserAsymmetricKeysRegenerationService,
 } from "@bitwarden/key-management";
 import { measured, PerfTrackGroup } from "@bitwarden/logging";
@@ -109,6 +114,8 @@ const BIOMETRIC_UNLOCK_TEMPORARY_UNAVAILABLE_STATUSES = [
     UnlockViaPrfComponent,
     MasterPasswordLockComponent,
     TooltipDirective,
+    // Keykeeper: "Forgot your master password?"
+    LinkModule,
   ],
 })
 export class LockComponent implements OnInit, OnDestroy {
@@ -160,6 +167,20 @@ export class LockComponent implements OnInit, OnDestroy {
   // Keykeeper: asks again about a master password the breach check couldn't
   // reach when it was set (DESIGN.md, "Master password rules (D47.3)").
   private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
+
+  // Keykeeper: registers or compares the user key's signing key at every
+  // unlock with the master password (DESIGN.md, "The user key's signing key").
+  private readonly keykeeperSigningKeyCheck = inject(KeykeeperSigningKeyCheck, { optional: true });
+
+  // Keykeeper: for "Forgot your master password?", which opens the web vault's page.
+  private readonly keykeeperEnvironmentService = inject(EnvironmentService, { optional: true });
+
+  // Keykeeper: after "This wasn't me", every unlock asks for a new master
+  // password before the vault opens (DESIGN.md, "Sign-in history and 'This
+  // wasn't me'").
+  private readonly keykeeperMustChangePassword = inject(KeykeeperMustChangePassword, {
+    optional: true,
+  });
 
   constructor(
     private accountService: AccountService,
@@ -436,6 +457,45 @@ export class LockComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Keykeeper: "Forgot your master password?" (DESIGN.md, "The recovery code
+   * (D47.1)", "Using it", step 1): asks first, as Log out does, saying what
+   * signing out loses on this device; on yes, signs out, then opens its page
+   * with the account's email.
+   */
+  protected async keykeeperForgotMasterPassword(): Promise<void> {
+    const account = this.activeAccount;
+    if (account == null || this.keykeeperEnvironmentService == null) {
+      return;
+    }
+    const clientType = this.platformUtilsService.getClientType();
+    const confirmed = await this.dialogService.openSimpleDialog({
+      title: { key: "keykeeperForgotMasterPassword" },
+      content: {
+        key:
+          clientType === ClientType.Web
+            ? "keykeeperForgotSignsOutWeb"
+            : "keykeeperForgotSignsOutHere",
+      },
+      acceptButtonText: { key: "logOut" },
+      type: "warning",
+    });
+    if (!confirmed) {
+      return;
+    }
+    await keykeeperForgotMasterPasswordFromLock(
+      { id: account.id, email: account.email },
+      {
+        clientType,
+        router: this.router,
+        platformUtilsService: this.platformUtilsService,
+        environmentService: this.keykeeperEnvironmentService,
+        messagingService: this.messagingService,
+        logOut: (userId) => this.logoutService.logout(userId, "userInitiated"),
+      },
+    );
+  }
+
   async unlockViaBiometrics(): Promise<void> {
     if (this.unlockingViaBiometrics) {
       return;
@@ -599,6 +659,13 @@ export class LockComponent implements OnInit, OnDestroy {
         afterUnlockActions.passwordEvaluation.masterPassword,
       );
 
+      // Keykeeper: registers the user key's signing key at the first unlock
+      // with the master password, and compares it with the stored one at every
+      // later unlock with it (DESIGN.md, "The user key's signing key").
+      void this.keykeeperSigningKeyCheck
+        ?.check(userId, afterUnlockActions.passwordEvaluation.masterPassword)
+        ?.catch(() => {});
+
       try {
         // If we do not have any saved policies, attempt to load them from the service
         if (this.enforcedMasterPasswordOptions == undefined) {
@@ -621,6 +688,13 @@ export class LockComponent implements OnInit, OnDestroy {
         this.logService.error(e);
       }
     }
+
+    // Keykeeper: an account "This wasn't me" marked goes to the change
+    // password page before the vault opens, whatever unlocked it: the master
+    // password, a PIN, biometrics, or a passkey. That page asks for the
+    // current master password itself. It asks the server, since the last sync
+    // may be from before (KeykeeperMustChangePassword).
+    await this.keykeeperMustChangePassword?.askIfMarked(this.activeAccount.id, true);
 
     if (this.platformUtilsService.getClientType() == ClientType.Web) {
       // Web does not cache vault data and would be in a unusable state when unlocked.

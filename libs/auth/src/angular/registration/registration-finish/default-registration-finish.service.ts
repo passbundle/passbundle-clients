@@ -22,7 +22,10 @@ import {
 
 import { PasswordInputResult } from "../../input-password/password-input-result";
 
-import { RegistrationFinishService } from "./registration-finish.service";
+import {
+  KeykeeperRegistrationFinishOptions,
+  RegistrationFinishService,
+} from "./registration-finish.service";
 
 export class DefaultRegistrationFinishService implements RegistrationFinishService {
   constructor(
@@ -44,15 +47,22 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
     providerInviteToken?: string,
     providerUserId?: string,
     salesAssistedToken?: string,
+    // Keykeeper: personal sign-up's recovery code (with the user key it wraps) or Strict.
+    keykeeper?: KeykeeperRegistrationFinishOptions,
   ): Promise<void> {
     const ctx = "Could not finish registration.";
     assertTruthy(passwordInputResult.newPassword, "newPassword", ctx);
     assertNonNullish(passwordInputResult.kdfConfig, "kdfConfig", ctx);
     assertTruthy(passwordInputResult.salt, "salt", ctx);
 
-    const useV2RegistrationViaSdk = await this.configService.getFeatureFlag(
-      FeatureFlag.EnableAccountEncryptionV2UserPasswordRegistration,
-    );
+    // Keykeeper: the SDK registration path (EnableAccountEncryptionV2UserPasswordRegistration)
+    // cannot take a given user key or send the recovery code or Strict fields, so when a
+    // Keykeeper sign-up option is given we use the RegisterFinishRequest path below.
+    const useV2RegistrationViaSdk =
+      keykeeper == null &&
+      (await this.configService.getFeatureFlag(
+        FeatureFlag.EnableAccountEncryptionV2UserPasswordRegistration,
+      ));
 
     if (useV2RegistrationViaSdk) {
       const sdkClient = await firstValueFrom(this.sdkService.client$);
@@ -88,13 +98,23 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
       return;
     }
 
-    const newMasterKey = await this.legacyCompatKeyService.makeMasterKey(
-      passwordInputResult.newPassword,
-      passwordInputResult.salt,
-      passwordInputResult.kdfConfig,
-    );
+    // Keykeeper: when the person kept a recovery code, step B already made the
+    // account's user key and encrypted it under the master key so the sheet's
+    // code wraps the very user key the account is registered with.
+    let newUserKey: UserKey;
+    let newEncUserKey: EncString;
+    if (keykeeper != null && "recoveryCode" in keykeeper) {
+      newUserKey = keykeeper.recoveryCode.userKey;
+      newEncUserKey = keykeeper.recoveryCode.encryptedUserKey;
+    } else {
+      const newMasterKey = await this.legacyCompatKeyService.makeMasterKey(
+        passwordInputResult.newPassword,
+        passwordInputResult.salt,
+        passwordInputResult.kdfConfig,
+      );
 
-    const [newUserKey, newEncUserKey] = await this.legacyCompatKeyService.makeUserKey(newMasterKey);
+      [newUserKey, newEncUserKey] = await this.legacyCompatKeyService.makeUserKey(newMasterKey);
+    }
 
     if (!newUserKey || !newEncUserKey) {
       throw new Error("User key could not be created");
@@ -113,6 +133,7 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
       providerInviteToken,
       providerUserId,
       salesAssistedToken,
+      keykeeper,
     );
 
     return await this.accountApiService.registerFinish(registerRequest);
@@ -163,6 +184,8 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
     providerInviteToken?: string, // web only
     providerUserId?: string, // web only
     salesAssistedToken?: string, // web only
+    // Keykeeper: personal sign-up's recovery code or Strict choice.
+    keykeeper?: KeykeeperRegistrationFinishOptions,
   ): Promise<RegisterFinishRequest> {
     const userAsymmetricKeysRequest = new KeysRequest(
       userAsymmetricKeys[0],
@@ -203,6 +226,16 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
     );
     registerFinishRequest.keykeeperKemPublicKey = hybrid.keykeeperKemPublicKey;
     registerFinishRequest.keykeeperKemPrivateKey = hybrid.keykeeperKemPrivateKey;
+
+    // Keykeeper: personal sign-up sends either the recovery code's proof hash
+    // and wrapped user key, or keykeeperStrict with neither (DESIGN.md,
+    // "Strict: no way back (D54)" and "The recovery code (D47.1)").
+    if (keykeeper != null && "recoveryCode" in keykeeper) {
+      registerFinishRequest.keykeeperRecoveryCodeProofHash = keykeeper.recoveryCode.proofHash;
+      registerFinishRequest.keykeeperRecoveryCodeWrap = keykeeper.recoveryCode.wrap;
+    } else if (keykeeper != null && "strict" in keykeeper && keykeeper.strict) {
+      registerFinishRequest.keykeeperStrict = true;
+    }
 
     return registerFinishRequest;
   }

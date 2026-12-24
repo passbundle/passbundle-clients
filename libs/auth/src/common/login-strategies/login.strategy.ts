@@ -5,9 +5,14 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { TwoFactorProviderType } from "@bitwarden/common/auth/enums/two-factor-provider-type";
 import { keykeeperRememberNewDeviceCheck } from "@bitwarden/common/auth/keykeeper/new-device-check";
+import {
+  keykeeperRememberOwnRecovery,
+  keykeeperRememberRecovered,
+} from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { DeviceRequest } from "@bitwarden/common/auth/models/request/identity-token/device.request";
+import { KeykeeperRecoveryCodeTokenRequest } from "@bitwarden/common/auth/models/request/identity-token/keykeeper-recovery-code-token.request";
 import { PasswordTokenRequest } from "@bitwarden/common/auth/models/request/identity-token/password-token.request";
 import { SsoTokenRequest } from "@bitwarden/common/auth/models/request/identity-token/sso-token.request";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
@@ -38,6 +43,7 @@ import { KeyService, KdfConfigService } from "@bitwarden/key-management";
 import { EncryptService } from "@bitwarden/legacy-crypto";
 
 import { InternalUserDecryptionOptionsServiceAbstraction } from "../abstractions/user-decryption-options.service.abstraction";
+import { KeykeeperRecoveryCodeLoginCredentials } from "../models/domain/keykeeper-recovery-code-login-credentials";
 import {
   UserApiLoginCredentials,
   PasswordLoginCredentials,
@@ -57,7 +63,12 @@ type IdentityResponse =
 
 export abstract class LoginStrategyData {
   abstract readonly tokenRequest:
-    UserApiTokenRequest | PasswordTokenRequest | SsoTokenRequest | WebAuthnLoginTokenRequest;
+    | UserApiTokenRequest
+    | PasswordTokenRequest
+    | SsoTokenRequest
+    | WebAuthnLoginTokenRequest
+    // Keykeeper: the recovery code's grant.
+    | KeykeeperRecoveryCodeTokenRequest;
 
   /** User's entered email obtained pre-login. */
   abstract readonly userEnteredEmail?: string;
@@ -98,7 +109,9 @@ export abstract class LoginStrategy<TData extends LoginStrategyData = LoginStrat
       | PasswordLoginCredentials
       | SsoLoginCredentials
       | AuthRequestLoginCredentials
-      | WebAuthnLoginCredentials,
+      | WebAuthnLoginCredentials
+      // Keykeeper: the recovery code's grant.
+      | KeykeeperRecoveryCodeLoginCredentials,
   ): Promise<AuthResult>;
 
   async logInTwoFactor(twoFactor: TokenTwoFactorRequest): Promise<AuthResult> {
@@ -260,6 +273,21 @@ export abstract class LoginStrategy<TData extends LoginStrategyData = LoginStrat
     // Must come before setting keys, user key needs email to update additional keys.
     const userId = await this.saveAccountInformation(response);
     result.userId = userId;
+    // Keykeeper: the account's latest finished recovery, carried on sign-in
+    // answers for 90 days (DESIGN.md, "Notices and Cancel"). Shown once after
+    // the vault opens when another device recovered the account.
+    if (response.keykeeperRecovered != null) {
+      result.keykeeperRecovered = response.keykeeperRecovered;
+      const appId = await this.appIdService.getAppId();
+      if (
+        response.keykeeperRecovered.deviceIdentifier != null &&
+        response.keykeeperRecovered.deviceIdentifier === appId
+      ) {
+        keykeeperRememberOwnRecovery(userId, response.keykeeperRecovered.id);
+      } else {
+        keykeeperRememberRecovered(userId, response.keykeeperRecovered);
+      }
+    }
 
     if (response.twoFactorToken != null) {
       // Keykeeper: the email from this answer's own access token, not read

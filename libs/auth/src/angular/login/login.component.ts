@@ -16,6 +16,7 @@ import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from "@angu
 import { ActivatedRoute, Params, Router, RouterModule } from "@angular/router";
 import { firstValueFrom, Subject, take, takeUntil, skip, combineLatest, startWith } from "rxjs";
 
+import { keykeeperOpenForgotMasterPassword } from "@bitwarden/angular/auth/keykeeper/forgot-master-password";
 import { KeykeeperVaultLocationComponent } from "@bitwarden/angular/auth/keykeeper/vault-location.component";
 import { selfHostedAddressHost } from "@bitwarden/angular/auth/self-hosted-env-config-dialog";
 import { JslibModule } from "@bitwarden/angular/jslib.module";
@@ -62,6 +63,7 @@ import {
   TooltipDirective,
 } from "@bitwarden/components";
 
+import { KeykeeperRecoveryBannerComponent } from "../keykeeper-recovery/keykeeper-recovery-banner.component";
 import { keykeeperStartSsoLink } from "../sso/keykeeper-sso-link";
 import { keykeeperStartTwoStepSetup } from "../two-step/keykeeper-two-step-setup";
 
@@ -87,6 +89,7 @@ export enum LoginUiState {
     ButtonModule,
     CheckboxModule,
     KeykeeperVaultLocationComponent,
+    KeykeeperRecoveryBannerComponent,
     CommonModule,
     FormFieldModule,
     IconButtonModule,
@@ -588,6 +591,19 @@ export class LoginComponent implements OnInit, OnDestroy {
       this.logService.error(e);
       return false;
     }
+  }
+
+  /**
+   * Keykeeper: "Forgot your master password?" (DESIGN.md, "The recovery code
+   * (D47.1)", "Using it", step 1): its page with the email, in the web vault.
+   */
+  protected async keykeeperForgotMasterPassword(): Promise<void> {
+    await keykeeperOpenForgotMasterPassword(this.emailFormControl.value, {
+      clientType: this.clientType,
+      router: this.router,
+      platformUtilsService: this.platformUtilsService,
+      environmentService: this.environmentService,
+    });
   }
 
   protected async startAuthRequestLogin(): Promise<void> {

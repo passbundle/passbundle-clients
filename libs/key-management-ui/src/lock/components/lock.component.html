@@ -138,5 +138,17 @@
       (prfUnlockSuccess)="onPrfUnlockSuccess($event)"
       (logOut)="logOut()"
     ></bit-master-password-lock>
+    <!-- Keykeeper: "Forgot your master password?" (DESIGN.md, "The recovery code (D47.1)", "Using it") -->
+    <div class="tw-mt-3 tw-text-center">
+      <button
+        type="button"
+        bitLink
+        linkType="primary"
+        data-testid="keykeeper-forgot-master-password"
+        (click)="keykeeperForgotMasterPassword()"
+      >
+        {{ "keykeeperForgotMasterPassword" | i18n }}
+      </button>
+    </div>
   }
 </ng-container>

@@ -4,6 +4,7 @@ import { AuthenticationType } from "@bitwarden/common/auth/enums/authentication-
 import { KeyDefinition, LOGIN_STRATEGY_MEMORY } from "@bitwarden/common/platform/state";
 
 import { AuthRequestLoginStrategyData } from "../../login-strategies/auth-request-login.strategy";
+import { KeykeeperRecoveryCodeLoginStrategyData } from "../../login-strategies/keykeeper-recovery-code-login.strategy";
 import { PasswordLoginStrategyData } from "../../login-strategies/password-login.strategy";
 import { SsoLoginStrategyData } from "../../login-strategies/sso-login.strategy";
 import { UserApiLoginStrategyData } from "../../login-strategies/user-api-login.strategy";
@@ -52,6 +53,8 @@ export type CacheData = {
   userApiKey?: UserApiLoginStrategyData;
   authRequest?: AuthRequestLoginStrategyData;
   webAuthn?: WebAuthnLoginStrategyData;
+  /** Keykeeper: the recovery code's grant, in memory only, like the rest. */
+  keykeeperRecoveryCode?: KeykeeperRecoveryCodeLoginStrategyData;
 };
 
 /**
@@ -76,6 +79,9 @@ export const CACHE_KEY = new KeyDefinition<CacheData | null>(
           ? AuthRequestLoginStrategyData.fromJSON(data.authRequest)
           : undefined,
         webAuthn: data.webAuthn ? WebAuthnLoginStrategyData.fromJSON(data.webAuthn) : undefined,
+        keykeeperRecoveryCode: data.keykeeperRecoveryCode
+          ? KeykeeperRecoveryCodeLoginStrategyData.fromJSON(data.keykeeperRecoveryCode)
+          : undefined,
       };
     },
   },

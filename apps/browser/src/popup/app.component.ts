@@ -26,6 +26,7 @@ import {
 
 import { KeykeeperMasterPasswordLeakedNoticeService } from "@bitwarden/angular/auth/keykeeper/master-password-leaked/master-password-leaked-notice.service";
 import { KeykeeperNewDeviceApprovalsService } from "@bitwarden/angular/auth/keykeeper/new-device-approval/new-device-approvals.service";
+import { KeykeeperRecoveryNoticesService } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-notices.service";
 import { LoginApprovalDialogComponent } from "@bitwarden/angular/auth/login-approval/login-approval-dialog.component";
 import { DeviceTrustToastService } from "@bitwarden/angular/auth/services/device-trust-toast.service.abstraction";
 import { DocumentLangSetter } from "@bitwarden/angular/platform/i18n";
@@ -60,6 +61,7 @@ import {
 import { BiometricsService, BiometricStateService, KeyService } from "@bitwarden/key-management";
 
 import { keykeeperChangeMasterPassword } from "../keykeeper/popup/change-master-password";
+import { keykeeperExtensionRecoveryNoticeActions } from "../keykeeper/popup/recovery-notice-actions";
 import BrowserPopupUtils from "../platform/browser/browser-popup-utils";
 import { PopupCompactModeService } from "../platform/popup/layout/popup-compact-mode.service";
 import { PopupSizeService } from "../platform/popup/layout/popup-size.service";
@@ -80,6 +82,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private compactModeService = inject(PopupCompactModeService);
   private sdkService = inject(SdkService);
   private keykeeperNewDeviceApprovals = inject(KeykeeperNewDeviceApprovalsService);
+  private keykeeperRecoveryNotices = inject(KeykeeperRecoveryNoticesService);
   // Keykeeper: says when a check at an unlock found the master password in a
   // list of leaked passwords, with Change it.
   private keykeeperLeakedNotice = inject(KeykeeperMasterPasswordLeakedNoticeService);
@@ -151,6 +154,10 @@ export class AppComponent implements OnInit, OnDestroy {
     // Keykeeper: prompts for the account's sign-ins on new devices, while
     // the popup is open and unlocked (DESIGN.md, "New-device check").
     this.keykeeperNewDeviceApprovals.start();
+    // Keykeeper: prompts and notices for requests waiting to get into the account.
+    this.keykeeperRecoveryNotices.start(
+      keykeeperExtensionRecoveryNoticeActions(this.keykeeperInjector),
+    );
     // Keykeeper: the master password in a list of leaked passwords
     // (DESIGN.md, "Master password rules (D47.3)").
     this.keykeeperLeakedNotice.start((userId) =>

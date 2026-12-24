@@ -98,15 +98,20 @@
         <span> {{ "selectAnotherMethod" | i18n }} </span>
       </button>
 
+      <!-- Keykeeper: not on the recovery code's path, whose server takes only an authenticator app or a security key -->
       <button
         type="button"
         buttonType="secondary"
         bitButton
         bitFormButton
+        *ngIf="!keykeeperRecoveryCode"
         (click)="use2faRecoveryCode()"
       >
         <span> {{ "useYourRecoveryCode" | i18n }} </span>
       </button>
+
+      <!-- Keykeeper: "I lost my second step" (DESIGN.md, "A lost second step (D47.4)"), or "too" on the recovery code's path -->
+      <auth-keykeeper-two-step-recovery-ways class="tw-grid" />
     </div>
   </form>
 </ng-container>

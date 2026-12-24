@@ -16,6 +16,7 @@ import { UserId } from "@bitwarden/user-core";
 import { UserKeyRotationServiceAbstraction } from "@bitwarden/user-crypto-management";
 
 import { KeyRotationDialogService } from "./key-rotation-dialog.service";
+import { KeykeeperPlainKeyChange } from "./keykeeper-plain-key-change";
 
 describe("KeyRotationDialogService", () => {
   let sut: KeyRotationDialogService;
@@ -112,6 +113,52 @@ describe("KeyRotationDialogService", () => {
       expect(mockToastService.showToast).not.toHaveBeenCalled();
       expect(mockLogoutService.logout).not.toHaveBeenCalled();
       expect(result).toBe(false);
+    });
+  });
+
+  // Keykeeper: an app that changes the key itself does, once the master
+  // password checks out, so its request can carry the new recovery code.
+  describe("rotateKeys with the app's own key change", () => {
+    let changeKey: jest.Mock;
+
+    beforeEach(() => {
+      changeKey = jest.fn(async () => true);
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: CipherService, useValue: mockCipherService },
+          { provide: UserKeyRotationServiceAbstraction, useValue: mockUserKeyRotationService },
+          { provide: ToastService, useValue: mockToastService },
+          { provide: I18nService, useValue: mockI18nService },
+          { provide: LogoutService, useValue: mockLogoutService },
+          { provide: MasterPasswordUnlockService, useValue: mockMasterPasswordUnlockService },
+          {
+            provide: UserDecryptionOptionsServiceAbstraction,
+            useValue: mockUserDecryptionOptionsService,
+          },
+          { provide: DeviceTrustServiceAbstraction, useValue: mockDeviceTrustService },
+          { provide: KeykeeperPlainKeyChange, useValue: { changeKey } },
+        ],
+      });
+      sut = TestBed.inject(KeyRotationDialogService);
+    });
+
+    it("changes the key there, not through the SDK, and passes on whether to close", async () => {
+      mockMasterPasswordUnlockService.proofOfDecryption.mockResolvedValue(true);
+
+      await expect(sut.rotateKeys(masterPassword, mockUserId)).resolves.toBe(true);
+      expect(changeKey).toHaveBeenCalledWith(masterPassword, mockUserId);
+      expect(mockUserKeyRotationService.rotateUserKey).not.toHaveBeenCalled();
+
+      changeKey.mockResolvedValue(false);
+      await expect(sut.rotateKeys(masterPassword, mockUserId)).resolves.toBe(false);
+    });
+
+    it("asks nothing of it when the master password is wrong", async () => {
+      mockMasterPasswordUnlockService.proofOfDecryption.mockResolvedValue(false);
+
+      await expect(sut.rotateKeys(masterPassword, mockUserId)).resolves.toBe(false);
+      expect(changeKey).not.toHaveBeenCalled();
     });
   });
 

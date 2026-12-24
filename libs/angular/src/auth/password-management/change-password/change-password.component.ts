@@ -16,12 +16,19 @@ import {
 import { LogoutService } from "@bitwarden/auth/common";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
+import {
+  KeykeeperKeyChangeStoppedError,
+  KeykeeperNewSheetNotSavedError,
+  keykeeperNewSheetSurelyNotSaved,
+} from "@bitwarden/common/auth/keykeeper/new-sheet";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
+import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { UserId } from "@bitwarden/common/types/guid";
 import {
   AnonLayoutWrapperDataService,
@@ -71,6 +78,11 @@ export class ChangePasswordComponent implements OnInit {
   protected readonly ForceSetPasswordReason = ForceSetPasswordReason;
   // Keykeeper: the breach check's result, kept once the password is saved.
   private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
+  // Keykeeper: after "This wasn't me", the page says why it asks (DESIGN.md,
+  // "Sign-in history and 'This wasn't me'").
+  private readonly keykeeperMustChangePassword = inject(KeykeeperMustChangePassword, {
+    optional: true,
+  });
 
   /**
    * Keykeeper: the server has the new master password: this device keeps
@@ -131,10 +143,18 @@ export class ChangePasswordComponent implements OnInit {
         pageSubtitle: { key: "accountRecoveryUpdateMasterPasswordSubtitle" },
       });
     } else if (this.forceSetPasswordReason === ForceSetPasswordReason.WeakMasterPassword) {
+      // Keykeeper: an account "This wasn't me" marked comes here by this path
+      // (KeykeeperMustChangePassword), and the page says so in place of the
+      // organization's rules.
+      const keykeeperNotMe =
+        this.keykeeperMustChangePassword != null &&
+        (await firstValueFrom(this.keykeeperMustChangePassword.marked$(this.userId)));
       this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
         pageIcon: LockIcon,
         pageTitle: { key: "updateMasterPassword" },
-        pageSubtitle: { key: "updateMasterPasswordSubtitle" },
+        pageSubtitle: {
+          key: keykeeperNotMe ? "keykeeperMustChangePasswordLine" : "updateMasterPasswordSubtitle",
+        },
         maxWidth: "lg",
       });
     }
@@ -226,7 +246,19 @@ export class ChangePasswordComponent implements OnInit {
       } else {
         this.toastService.showToast({
           variant: "error",
-          message: this.i18nService.t("errorOccurred"),
+          // Keykeeper: a key change says what stopped it: the server's refusal
+          // in its words, or a new recovery code that wasn't saved (DESIGN.md,
+          // "A key change makes a new code"). Closing the new code's sheet
+          // stops the master password's change too, which this page says.
+          // The server refusing it after the new code's sheet stops the
+          // master password's change too, in the same request (review RW-R8).
+          message: passwordInputResult.rotateUserKey
+            ? error instanceof KeykeeperKeyChangeStoppedError ||
+              (error instanceof KeykeeperNewSheetNotSavedError &&
+                keykeeperNewSheetSurelyNotSaved(error.reason, true))
+              ? `${plainErrorMessage(error)} ${this.i18nService.t("keykeeperKeyChangeMasterPasswordNotChanged")}`
+              : plainErrorMessage(error)
+            : this.i18nService.t("errorOccurred"),
         });
       }
     } finally {

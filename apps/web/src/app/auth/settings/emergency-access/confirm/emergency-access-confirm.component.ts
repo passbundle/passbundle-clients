@@ -6,8 +6,7 @@ import { FormBuilder } from "@angular/forms";
 import { OrganizationManagementPreferencesService } from "@bitwarden/common/admin-console/abstractions/organization-management-preferences/organization-management-preferences.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { DialogConfig, DialogRef, DIALOG_DATA, DialogService } from "@bitwarden/components";
-// eslint-disable-next-line no-restricted-imports
-import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
+import { hybridFingerprintPhrase } from "@bitwarden/key-management";
 
 import { SharedModule } from "../../../../shared";
 
@@ -23,7 +22,10 @@ type EmergencyAccessConfirmDialogData = {
   userId: string;
   /** traces a unique emergency request  */
   emergencyAccessId: string;
-  /** user public key */
+  /**
+   * Keykeeper: their account's quantum-safe public key, which the grantor's
+   * user key is wrapped to (DESIGN.md, "Legacy contacts", "On the hybrid wrap").
+   */
   publicKey: Uint8Array;
 };
 // FIXME(https://bitwarden.atlassian.net/browse/CL-764): Migrate to OnPush
@@ -35,14 +37,14 @@ type EmergencyAccessConfirmDialogData = {
 export class EmergencyAccessConfirmComponent implements OnInit {
   loading = true;
   fingerprint: string;
-  confirmForm = this.formBuilder.group({
-    dontAskAgain: [false],
-  });
+  // Keykeeper: no "Don't ask again" here: a legacy contact's phrase always
+  // shows (DESIGN.md, "Legacy contacts", "On the hybrid wrap"). Upstream's
+  // box set the setting organization members' confirms share.
+  confirmForm = this.formBuilder.group({});
 
   constructor(
     @Inject(DIALOG_DATA) protected params: EmergencyAccessConfirmDialogData,
     private formBuilder: FormBuilder,
-    private legacyCompatKeyService: LegacyCompatKeyService,
     protected organizationManagementPreferencesService: OrganizationManagementPreferencesService,
     private logService: LogService,
     private dialogRef: DialogRef<EmergencyAccessConfirmDialogResult>,
@@ -50,10 +52,9 @@ export class EmergencyAccessConfirmComponent implements OnInit {
 
   async ngOnInit() {
     try {
-      const fingerprint = await this.legacyCompatKeyService.getFingerprint(
-        this.params.userId,
-        this.params.publicKey,
-      );
+      // Keykeeper: the phrase of the quantum-safe key the grantor's user key is
+      // wrapped to, 8 words (DESIGN.md, "Quantum-safe encryption", Q8).
+      const fingerprint = await hybridFingerprintPhrase(this.params.userId, this.params.publicKey);
       if (fingerprint != null) {
         this.fingerprint = fingerprint.join("-");
       }
@@ -66,10 +67,6 @@ export class EmergencyAccessConfirmComponent implements OnInit {
   submit = async () => {
     if (this.loading) {
       return;
-    }
-
-    if (this.confirmForm.get("dontAskAgain").value) {
-      await this.organizationManagementPreferencesService.autoConfirmFingerPrints.set(true);
     }
 
     try {

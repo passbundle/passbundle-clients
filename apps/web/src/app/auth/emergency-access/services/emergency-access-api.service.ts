@@ -13,6 +13,7 @@ import {
   EmergencyAccessGranteeDetailsResponse,
   EmergencyAccessGrantorDetailsResponse,
   EmergencyAccessTakeoverResponse,
+  EmergencyAccessViewResponse,
 } from "../response/emergency-access.response";
 
 @Injectable()
@@ -102,6 +103,21 @@ export class EmergencyAccessApiService {
       true,
     );
     return new EmergencyAccessTakeoverResponse(r);
+  }
+
+  /**
+   * Keykeeper: the grantor's items and the wrapped key, for the contact's own
+   * View (upstream's goes through the SDK, which opens only RSA).
+   */
+  async postEmergencyAccessView(id: string): Promise<EmergencyAccessViewResponse> {
+    const r = await this.apiService.send(
+      "POST",
+      "/emergency-access/" + id + "/view",
+      null,
+      true,
+      true,
+    );
+    return new EmergencyAccessViewResponse(r);
   }
 
   async postEmergencyAccessPassword(

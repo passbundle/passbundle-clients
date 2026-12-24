@@ -24,11 +24,7 @@
     <p bitTypography="body1">
       <code>{{ fingerprint }}</code>
     </p>
-
-    <bit-form-control>
-      <input type="checkbox" bitCheckbox formControlName="dontAskAgain" />
-      <bit-label> {{ "dontAskFingerprintAgain" | i18n }}</bit-label>
-    </bit-form-control>
+    <!-- Keykeeper: no "Don't ask again": a legacy contact's phrase always shows. -->
   </div>
   <ng-container bitDialogFooter>
     <button type="submit" buttonType="primary" bitButton bitFormButton>

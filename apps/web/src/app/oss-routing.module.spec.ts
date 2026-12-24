@@ -60,3 +60,17 @@ describe("web import routes", () => {
     expect(whenOn).toBe(true);
   });
 });
+
+// Keykeeper: no master password hint (DESIGN.md, "No master password hint (D64)").
+describe("web password hint route", () => {
+  it("goes to sign-in", () => {
+    TestBed.configureTestingModule({
+      imports: [OssRoutingModule],
+      providers: [{ provide: ConfigService, useValue: { getFeatureFlag$: jest.fn() } }],
+    });
+    const hint = findRoute(TestBed.inject(Router).config, "hint");
+    expect(hint).toHaveLength(1);
+    expect(hint[0].redirectTo).toBe("/login");
+    expect(hint[0].component).toBeUndefined();
+  });
+});

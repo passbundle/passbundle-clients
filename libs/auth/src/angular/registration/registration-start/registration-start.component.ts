@@ -42,6 +42,7 @@ import {
 } from "@bitwarden/components";
 
 import { LoginEmailService } from "../../../common";
+import { rememberSignUpName } from "../keykeeper-sign-up-name";
 import { RegistrationEnvSelectorComponent } from "../registration-env-selector/registration-env-selector.component";
 
 // FIXME: update to use a const object instead of a typescript enum
@@ -238,6 +239,8 @@ export class RegistrationStartComponent implements OnInit, OnDestroy {
 
     // The app expects null for name and not empty string.
     const sanitizedName = this.name.value === "" ? null : this.name.value;
+    // Keykeeper: for the master password rules where signing up ends.
+    rememberSignUpName(this.email.value, sanitizedName);
 
     const openOrgInviteRequest = await this.buildOpenOrgInviteRequestIfPresent(this.email.value);
     const request = new RegisterSendVerificationEmailRequest(

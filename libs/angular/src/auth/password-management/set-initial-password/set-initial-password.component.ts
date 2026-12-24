@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { Component, inject, OnInit } from "@angular/core";
 import { ActivatedRoute, Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
@@ -23,6 +23,7 @@ import { SsoLoginServiceAbstraction } from "@bitwarden/common/auth/abstractions/
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { assertNonNullish, assertTruthy } from "@bitwarden/common/auth/utils";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
+import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
@@ -79,6 +80,8 @@ export class SetInitialPasswordComponent implements OnInit {
   protected userId?: UserId;
   protected userType?: SetInitialPasswordUserType;
   protected SetInitialPasswordUserType = SetInitialPasswordUserType;
+  // Keykeeper: the breach check's result, kept once the password is saved.
+  private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
 
   constructor(
     private accountService: AccountService,
@@ -307,6 +310,7 @@ export class SetInitialPasswordComponent implements OnInit {
         this.userId,
       );
 
+      await this.keykeeperCommitted(passwordInputResult);
       this.showSuccessToastByUserType();
 
       this.submitting = false;
@@ -354,6 +358,7 @@ export class SetInitialPasswordComponent implements OnInit {
         this.userId,
       );
 
+      await this.keykeeperCommitted(passwordInputResult);
       this.showSuccessToastByUserType();
 
       this.submitting = false;
@@ -394,6 +399,7 @@ export class SetInitialPasswordComponent implements OnInit {
         this.userId,
       );
 
+      await this.keykeeperCommitted(passwordInputResult);
       this.showSuccessToastByUserType();
 
       this.submitting = false;
@@ -426,6 +432,7 @@ export class SetInitialPasswordComponent implements OnInit {
         this.userId,
       );
 
+      await this.keykeeperCommitted(passwordInputResult);
       this.showSuccessToastByUserType();
 
       // TODO: investigate refactoring logout and follow-up routing in https://bitwarden.atlassian.net/browse/PM-32660
@@ -437,6 +444,26 @@ export class SetInitialPasswordComponent implements OnInit {
       this.validationService.showError(e);
     } finally {
       this.submitting = false;
+    }
+  }
+
+  /**
+   * Keykeeper: the server has the new master password: this device keeps
+   * whether its breach check was made, for it and not an earlier one
+   * (KeykeeperMasterPasswordRecheck). A password that wasn't saved leaves what
+   * was kept as it was. Never stops what follows.
+   */
+  private async keykeeperCommitted(passwordInputResult: PasswordInputResult): Promise<void> {
+    if (this.userId == null) {
+      return;
+    }
+    try {
+      await this.keykeeperRecheck?.committed(
+        this.userId,
+        passwordInputResult.keykeeperBreachUnchecked === true,
+      );
+    } catch (e) {
+      this.logService.error("Keykeeper: couldn't keep the master password's check", e);
     }
   }
 

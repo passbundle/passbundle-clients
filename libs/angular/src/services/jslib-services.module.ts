@@ -218,6 +218,7 @@ import { KeyConnectorApiService } from "@bitwarden/common/key-management/key-con
 import { KeyConnectorService as KeyConnectorServiceAbstraction } from "@bitwarden/common/key-management/key-connector/abstractions/key-connector.service";
 import { DefaultKeyConnectorApiService } from "@bitwarden/common/key-management/key-connector/services/default-key-connector-api.service";
 import { KeyConnectorService } from "@bitwarden/common/key-management/key-connector/services/key-connector.service";
+import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { RotateableKeySetService } from "@bitwarden/common/key-management/keys/services/abstractions/rotateable-key-set.service";
 import { DefaultRotateableKeySetService } from "@bitwarden/common/key-management/keys/services/default-rotateable-key-set.service";
 import { MasterPasswordUnlockService } from "@bitwarden/common/key-management/master-password/abstractions/master-password-unlock.service";
@@ -2044,6 +2045,14 @@ const safeProviders: SafeProvider[] = [
     useClass: DefaultUserAsymmetricKeysRegenerationService,
     deps: [KeyService, LogService, SdkService, ConfigService],
   }),
+  // Keykeeper: a master password the breach check couldn't reach as it was
+  // set, asked about again at the next unlock (DESIGN.md, "Master password
+  // rules (D47.3)").
+  safeProvider({
+    provide: KeykeeperMasterPasswordRecheck,
+    useClass: KeykeeperMasterPasswordRecheck,
+    deps: [StateProvider, AuditServiceAbstraction, AccountServiceAbstraction, EnvironmentService],
+  }),
   safeProvider({
     provide: LoginSuccessHandlerService,
     useClass: DefaultLoginSuccessHandlerService,
@@ -2053,6 +2062,7 @@ const safeProviders: SafeProvider[] = [
       SyncService,
       UserAsymmetricKeysRegenerationService,
       EncryptedMigrator,
+      KeykeeperMasterPasswordRecheck,
     ],
   }),
   safeProvider({

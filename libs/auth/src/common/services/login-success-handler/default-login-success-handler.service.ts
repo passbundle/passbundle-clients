@@ -1,5 +1,6 @@
 import { SsoLoginServiceAbstraction } from "@bitwarden/common/auth/abstractions/sso-login.service.abstraction";
 import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-migrator/encrypted-migrator.abstraction";
+import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { UserId } from "@bitwarden/common/types/guid";
 import { UserAsymmetricKeysRegenerationService } from "@bitwarden/key-management";
@@ -14,6 +15,9 @@ export class DefaultLoginSuccessHandlerService implements LoginSuccessHandlerSer
     private syncService: SyncService,
     private userAsymmetricKeysRegenerationService: UserAsymmetricKeysRegenerationService,
     private encryptedMigrator: EncryptedMigrator,
+    // Keykeeper: asks again about a master password the breach check couldn't
+    // reach when it was set (DESIGN.md, "Master password rules (D47.3)").
+    private keykeeperRecheck?: KeykeeperMasterPasswordRecheck,
   ) {}
 
   async run(userId: UserId, masterPassword: string | null): Promise<void> {
@@ -30,6 +34,15 @@ export class DefaultLoginSuccessHandlerService implements LoginSuccessHandlerSer
     if (ssoLoginEmail) {
       await this.ssoLoginService.updateSsoRequiredCache(ssoLoginEmail, userId);
       await this.ssoLoginService.clearSsoEmail();
+    }
+
+    // Keykeeper: a sign-in with the master password is an unlock with it. A
+    // password set here that the breach check couldn't reach is asked about
+    // again now, without holding the sign-in up; a match leaves the vault a
+    // notice (KeykeeperMasterPasswordLeakedNoticeService). Any sign-in, two-step
+    // login's too, first takes over a new account's mark made on this device.
+    if (this.keykeeperRecheck != null) {
+      void this.keykeeperRecheck.recheck(userId, masterPassword);
     }
   }
 }

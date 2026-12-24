@@ -689,10 +689,6 @@ export class LoginComponent implements OnInit, OnDestroy {
     return host ? this.i18nService.t("keykeeperEmailAtServer", email ?? "", host) : email;
   }
 
-  protected async goToHint(): Promise<void> {
-    await this.router.navigateByUrl("/hint");
-  }
-
   /**
    * Continue button clicked (or enter key pressed).
    * Adds the login url to the browser's history so that the back button can be used to go back to the email entry state.

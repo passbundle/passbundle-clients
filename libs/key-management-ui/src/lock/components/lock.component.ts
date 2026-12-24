@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, NgZone, OnDestroy, OnInit } from "@angular/core";
+import { Component, inject, NgZone, OnDestroy, OnInit } from "@angular/core";
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from "@angular/forms";
 import { Router, ActivatedRoute } from "@angular/router";
 import {
@@ -25,6 +25,7 @@ import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { ClientType, DeviceType } from "@bitwarden/common/enums";
 import { DeviceTrustServiceAbstraction } from "@bitwarden/common/key-management/device-trust/abstractions/device-trust.service.abstraction";
 import { EncryptedMigrator } from "@bitwarden/common/key-management/encrypted-migrator/encrypted-migrator.abstraction";
+import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { BroadcasterService } from "@bitwarden/common/platform/abstractions/broadcaster.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
@@ -155,6 +156,10 @@ export class LockComponent implements OnInit, OnDestroy {
   defaultUnlockOptionSetForUser = false;
 
   unlockingViaBiometrics = false;
+
+  // Keykeeper: asks again about a master password the breach check couldn't
+  // reach when it was set (DESIGN.md, "Master password rules (D47.3)").
+  private readonly keykeeperRecheck = inject(KeykeeperMasterPasswordRecheck, { optional: true });
 
   constructor(
     private accountService: AccountService,
@@ -585,6 +590,14 @@ export class LockComponent implements OnInit, OnDestroy {
       if (userId == null) {
         throw new Error("No active user.");
       }
+
+      // Keykeeper: an unlock with the master password asks again, without
+      // waiting for the answer, about one the breach check couldn't reach as
+      // it was set here; a match leaves the vault a notice.
+      void this.keykeeperRecheck?.recheck(
+        userId,
+        afterUnlockActions.passwordEvaluation.masterPassword,
+      );
 
       try {
         // If we do not have any saved policies, attempt to load them from the service

@@ -12,11 +12,10 @@ import { StateProvider } from "@bitwarden/common/platform/state";
 import { UserId } from "@bitwarden/common/types/guid";
 import { UserKey } from "@bitwarden/common/types/key";
 import { newGuid } from "@bitwarden/guid";
-import { KeyService } from "@bitwarden/key-management";
+import { HybridKeyPair, HybridPurpose, KeyService, wrapHybrid } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
   EncryptService,
-  EncString,
   LegacyCompatKeyService,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
@@ -98,9 +97,6 @@ describe("AuthRequestService", () => {
 
   describe("approveOrDenyAuthRequest", () => {
     beforeEach(() => {
-      encryptService.encapsulateKeyUnsigned.mockResolvedValue({
-        encryptedString: "ENCRYPTED_STRING",
-      } as EncString);
       appIdService.getAppId.mockResolvedValue("APP_ID");
     });
     it("should throw if auth request is missing id or key", async () => {
@@ -117,21 +113,46 @@ describe("AuthRequestService", () => {
       );
     });
 
-    it("should use the user key if the master key and hash do not exist", async () => {
+    // Keykeeper: the user key goes to the request's quantum-safe key with the
+    // hybrid wrap, purpose 4, for that request and the account's email
+    // (DESIGN.md, "Quantum-safe requests"; keykeeper-sign-in-approval.spec.ts
+    // checks it against the vectors). Upstream wrapped it with RSA.
+    it("should wrap the user key to the request's quantum-safe key", async () => {
       accountService.activeAccount$ = of({ id: mockUserId } as any);
+      accountService.accounts$ = of({ [mockUserId]: { email: "Test@Email.com" } } as any);
       keyService.userKey$.mockReturnValue(
         of(new SymmetricCryptoKey(new Uint8Array(64)) as UserKey),
       );
+      const request = await HybridKeyPair.generate();
 
       await sut.approveOrDenyAuthRequest(
         true,
+        new AuthRequestResponse({ id: "123", publicKey: request.publicKeyBase64() }),
+      );
+
+      const [id, sent] = apiService.putAuthRequest.mock.calls[0];
+      expect(id).toBe("123");
+      expect(sent.requestApproved).toBe(true);
+      expect(
+        Array.from(
+          await request.open(sent.key, HybridPurpose.SignInApproval, ["123", "test@email.com"]),
+        ),
+      ).toEqual(Array.from(new Uint8Array(64)));
+      expect(encryptService.encapsulateKeyUnsigned).not.toHaveBeenCalled();
+    });
+
+    it("should send no key to deny", async () => {
+      accountService.activeAccount$ = of({ id: mockUserId } as any);
+
+      await sut.approveOrDenyAuthRequest(
+        false,
         new AuthRequestResponse({ id: "123", publicKey: "KEY" }),
       );
 
-      expect(encryptService.encapsulateKeyUnsigned).toHaveBeenCalledWith(
-        new SymmetricCryptoKey(new Uint8Array(64)),
-        expect.anything(),
-      );
+      const [, sent] = apiService.putAuthRequest.mock.calls[0];
+      expect(sent.requestApproved).toBe(false);
+      expect(sent.key).toBeUndefined();
+      expect(keyService.userKey$).not.toHaveBeenCalled();
     });
   });
 
@@ -139,8 +160,11 @@ describe("AuthRequestService", () => {
     it("decrypts and sets user key when given valid auth request response and private key", async () => {
       // Arrange
       const mockAuthReqResponse = {
+        id: "request-1",
         key: "authReqPublicKeyEncryptedUserKey",
       } as AuthRequestResponse;
+      // Keykeeper: the approval is bound to the request and the account's email.
+      accountService.accounts$ = of({ [mockUserId]: { email: "test@email.com" } } as any);
 
       const mockDecryptedUserKey = {} as UserKey;
       jest.spyOn(sut, "decryptPubKeyEncryptedUserKey").mockResolvedValueOnce(mockDecryptedUserKey);
@@ -158,6 +182,8 @@ describe("AuthRequestService", () => {
       expect(sut.decryptPubKeyEncryptedUserKey).toHaveBeenCalledWith(
         mockAuthReqResponse.key,
         mockPrivateKey,
+        "request-1",
+        "test@email.com",
       );
       expect(unlockService.unlockWithDecryptedUserKey).toHaveBeenCalledWith(
         mockUserId,
@@ -167,28 +193,40 @@ describe("AuthRequestService", () => {
   });
 
   describe("decryptAuthReqPubKeyEncryptedUserKey", () => {
+    // Keykeeper: the approval is the hybrid wrap to the request's quantum-safe
+    // key, whose private form is the "private key" (DESIGN.md, "Quantum-safe
+    // requests"). Upstream opened an RSA wrap.
     it("returns a decrypted user key when given valid public key encrypted user key and an auth req private key", async () => {
       // Arrange
-      const mockPubKeyEncryptedUserKey = "pubKeyEncryptedUserKey";
-      const mockDecryptedUserKeyBytes = new Uint8Array(64);
+      const request = await HybridKeyPair.generate();
+      const mockDecryptedUserKeyBytes = new Uint8Array(64).fill(7);
       const mockDecryptedUserKey = new SymmetricCryptoKey(mockDecryptedUserKeyBytes) as UserKey;
-
-      encryptService.decapsulateKeyUnsigned.mockResolvedValueOnce(
-        new SymmetricCryptoKey(mockDecryptedUserKeyBytes),
+      const mockPubKeyEncryptedUserKey = await wrapHybrid(
+        request.publicKey,
+        HybridPurpose.SignInApproval,
+        ["request-1", "test@email.com"],
+        mockDecryptedUserKeyBytes,
       );
 
       // Act
       const result = await sut.decryptPubKeyEncryptedUserKey(
         mockPubKeyEncryptedUserKey,
-        mockPrivateKey,
+        request.privateForm(),
+        "request-1",
+        "Test@Email.com",
       );
 
       // Assert
-      expect(encryptService.decapsulateKeyUnsigned).toHaveBeenCalledWith(
-        new EncString(mockPubKeyEncryptedUserKey),
-        mockPrivateKey,
-      );
+      expect(encryptService.decapsulateKeyUnsigned).not.toHaveBeenCalled();
       expect(result).toEqual(mockDecryptedUserKey);
+      await expect(
+        sut.decryptPubKeyEncryptedUserKey(
+          mockPubKeyEncryptedUserKey,
+          request.privateForm(),
+          "request-2",
+          "test@email.com",
+        ),
+      ).rejects.toThrow();
     });
   });
 

@@ -12,10 +12,9 @@ import { UserVerificationService } from "@bitwarden/common/auth/abstractions/use
 import { VerificationWithSecret } from "@bitwarden/common/auth/types/verification";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { SyncService } from "@bitwarden/common/vault/abstractions/sync/sync.service.abstraction";
 import { DialogService, ToastService } from "@bitwarden/components";
-import { KeyService } from "@bitwarden/key-management";
+import { KeyService, organizationRecoveryKey } from "@bitwarden/key-management";
 import { AccountRecoveryTrustComponent } from "@bitwarden/key-management-ui";
 
 import { OrganizationUserResetPasswordService } from "../members/services/organization-user-reset-password/organization-user-reset-password.service";
@@ -56,8 +55,11 @@ export class EnrollMasterPasswordReset {
           }
           const activeUserId = activeAccount.id;
 
-          const publicKey = Utils.fromB64ToArray(
-            (await organizationApiService.getKeys(data.organization.id)).publicKey,
+          // Keykeeper: the organization's quantum-safe key, which the person
+          // trusts by its 8-word phrase and their user key is wrapped to
+          // (DESIGN.md in the meta repo, "Account recovery (piece 2)").
+          const publicKey = organizationRecoveryKey(
+            await organizationApiService.getKeys(data.organization.id),
           );
 
           const request =
@@ -84,6 +86,7 @@ export class EnrollMasterPasswordReset {
             data.organization.id,
             userKey,
             trustedOrgPublicKeys,
+            activeUserId,
           );
 
           // Process the enrollment request, which is an endpoint that is

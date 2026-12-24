@@ -315,11 +315,58 @@ export function hybridPurposeName(purpose: HybridPurpose): string {
   return PURPOSE_NAMES[purpose];
 }
 
+/** ML-KEM's modulus, q. */
+const ML_KEM_Q = 3329;
+/** ML-KEM-1024's encoded vector t (k = 4 polynomials of 256 12-bit coefficients); rho follows. */
+const ML_KEM_T_LENGTH = 1536;
+/** P-384 (FIPS 186-5, SEC 2): the field's prime and the curve's b; a is -3. */
+const P384_P = BigInt(
+  "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff",
+);
+const P384_B = BigInt(
+  "0xb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef",
+);
+
+/** FIPS 203's modulus check (7.2): every coefficient of ML-KEM-1024's t is below q. */
+function mlKemCoefficientsBelowQ(encapsulationKey: Uint8Array): boolean {
+  for (let i = 0; i < ML_KEM_T_LENGTH; i += 3) {
+    const b0 = encapsulationKey[i];
+    const b1 = encapsulationKey[i + 1];
+    const b2 = encapsulationKey[i + 2];
+    if ((b0 | ((b1 & 0x0f) << 8)) >= ML_KEM_Q || ((b1 >> 4) | (b2 << 4)) >= ML_KEM_Q) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function bigIntOf(bytes: Uint8Array): bigint {
+  let n = BigInt(0);
+  for (const b of bytes) {
+    n = (n << BigInt(8)) | BigInt(b);
+  }
+  return n;
+}
+
+/** An uncompressed P-384 point (97 bytes) whose coordinates are in the field and on the curve. */
+function onP384(point: Uint8Array): boolean {
+  if (point.length !== 97 || point[0] !== 0x04) {
+    return false;
+  }
+  const x = bigIntOf(point.subarray(1, 49));
+  const y = bigIntOf(point.subarray(49, 97));
+  if (x >= P384_P || y >= P384_P) {
+    return false;
+  }
+  const right = ((((x * x - BigInt(3)) * x + P384_B) % P384_P) + P384_P) % P384_P;
+  return (y * y) % P384_P === right;
+}
+
 /**
  * Checks a hybrid public key's form (1,668 bytes, format 1, MLKEM1024-P384), and
- * that both halves are keys (noble checks ML-KEM's encapsulation key and the
- * P-384 point when it encapsulates). A format or KEM this version doesn't know
- * was made by a newer app.
+ * that both halves are keys, as the core and Go check them: ML-KEM-1024's
+ * modulus check (every coefficient below q) and a P-384 point on the curve. A
+ * format or KEM this version doesn't know was made by a newer app.
  */
 export function checkHybridPublicKey(publicKey: Uint8Array): void {
   if (
@@ -328,7 +375,11 @@ export function checkHybridPublicKey(publicKey: Uint8Array): void {
   ) {
     throw new HybridRefusal("key", true);
   }
-  if (publicKey.length !== HYBRID_PUBLIC_KEY_LENGTH || publicKey[3 + 1568] !== 0x04) {
+  if (
+    publicKey.length !== HYBRID_PUBLIC_KEY_LENGTH ||
+    !mlKemCoefficientsBelowQ(publicKey.subarray(3, 3 + 1568)) ||
+    !onP384(publicKey.subarray(3 + 1568))
+  ) {
     throw new HybridRefusal("key");
   }
 }

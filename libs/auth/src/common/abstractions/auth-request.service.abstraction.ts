@@ -79,11 +79,16 @@ export abstract class AuthRequestServiceAbstraction {
    * Decrypts a `UserKey` from a public key encrypted `UserKey`.
    * @param pubKeyEncryptedUserKey The public key encrypted `UserKey`.
    * @param privateKey The private key corresponding to the public key used to encrypt the `UserKey`.
+   * Keykeeper: the request's hybrid private form, and the approval is bound to
+   * @param requestId the request's id and
+   * @param email the account's email (DESIGN.md, "Quantum-safe requests").
    * @returns The decrypted `UserKey`.
    */
   abstract decryptPubKeyEncryptedUserKey(
     pubKeyEncryptedUserKey: string,
     privateKey: Uint8Array,
+    requestId: string,
+    email: string,
   ): Promise<UserKey>;
 
   /**

@@ -13,7 +13,6 @@ import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-
 import { ListResponse } from "@bitwarden/common/models/response/list.response";
 import { AuthRequestPushNotification } from "@bitwarden/common/models/response/notification.response";
 import { AppIdService } from "@bitwarden/common/platform/abstractions/app-id.service";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import {
   AUTH_REQUEST_DISK_LOCAL,
   StateProvider,
@@ -23,11 +22,17 @@ import { UserId } from "@bitwarden/common/types/guid";
 import { UserKey } from "@bitwarden/common/types/key";
 import { KeyService } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
-import { EncryptService, EncString, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
+import {
+  EncryptService,
+  LegacyCompatKeyService,
+  SymmetricCryptoKey,
+} from "@bitwarden/legacy-crypto";
 import { UnlockService } from "@bitwarden/unlock";
 
 import { AuthRequestApiServiceAbstraction } from "../../abstractions/auth-request-api.service";
 import { AuthRequestServiceAbstraction } from "../../abstractions/auth-request.service.abstraction";
+
+import { openSignInApproval, wrapUserKeyForSignInRequest } from "./keykeeper-sign-in-approval";
 
 /**
  * Disk-local to maintain consistency between tabs. We don't want to
@@ -140,12 +145,24 @@ export class AuthRequestService implements AuthRequestServiceAbstraction {
     if (activeUserId == null) {
       throw new Error("User ID is required");
     }
-    const pubKey = Utils.fromB64ToArray(authRequest.publicKey);
-    const keyToEncrypt = await firstValueFrom(this.keyService.userKey$(activeUserId));
-    const encryptedKey = await this.encryptService.encapsulateKeyUnsigned(keyToEncrypt, pubKey);
+    // Keykeeper: approving wraps the user key to the request's quantum-safe
+    // key, purpose 4, for this request and the account's email (DESIGN.md,
+    // "Quantum-safe requests"); a request whose key isn't one gets nothing.
+    // Denying sends no key at all: it hands nothing out.
+    let encryptedKey: string | undefined = undefined;
+    if (approve) {
+      const email = await this.emailOf(activeUserId);
+      const keyToEncrypt = await firstValueFrom(this.keyService.userKey$(activeUserId));
+      encryptedKey = await wrapUserKeyForSignInRequest(
+        authRequest.publicKey,
+        authRequest.id,
+        email,
+        keyToEncrypt.toEncoded(),
+      );
+    }
 
     const response = new PasswordlessAuthRequest(
-      encryptedKey.encryptedString,
+      encryptedKey,
       undefined,
       await this.appIdService.getAppId(),
       approve,
@@ -153,14 +170,27 @@ export class AuthRequestService implements AuthRequestServiceAbstraction {
     return await this.apiService.putAuthRequest(authRequest.id, response);
   }
 
+  /** Keykeeper: an account's email, as an approval's context names it. */
+  private async emailOf(userId: UserId): Promise<string> {
+    const accounts = await firstValueFrom(this.accountService.accounts$);
+    const email = accounts?.[userId]?.email;
+    if (email == null || email === "") {
+      throw new Error("The account's email is required");
+    }
+    return email;
+  }
+
   async setUserKeyAfterDecryptingSharedUserKey(
     authReqResponse: AuthRequestResponse,
     authReqPrivateKey: Uint8Array,
     userId: UserId,
   ) {
+    // Keykeeper: the approval is bound to its request and the account's email.
     const userKey = await this.decryptPubKeyEncryptedUserKey(
       authReqResponse.key,
       authReqPrivateKey,
+      authReqResponse.id,
+      await this.emailOf(userId),
     );
     await this.unlockService.unlockWithDecryptedUserKey(userId, userKey);
   }
@@ -169,13 +199,15 @@ export class AuthRequestService implements AuthRequestServiceAbstraction {
   async decryptPubKeyEncryptedUserKey(
     pubKeyEncryptedUserKey: string,
     privateKey: Uint8Array,
+    requestId: string,
+    email: string,
   ): Promise<UserKey> {
-    const decryptedUserKey = await this.encryptService.decapsulateKeyUnsigned(
-      new EncString(pubKeyEncryptedUserKey),
-      privateKey,
-    );
-
-    return decryptedUserKey as UserKey;
+    // Keykeeper: the approval is the quantum-safe wrap, opened with the
+    // request's own key (its private form, in place of upstream's RSA private
+    // key) as purpose 4, for this request and the account's email (DESIGN.md,
+    // "Quantum-safe requests"). Anything else, an RSA wrap included, is refused.
+    const opened = await openSignInApproval(privateKey, pubKeyEncryptedUserKey, requestId, email);
+    return new SymmetricCryptoKey(opened) as UserKey;
   }
 
   sendAuthRequestPushNotification(notification: AuthRequestPushNotification): void {

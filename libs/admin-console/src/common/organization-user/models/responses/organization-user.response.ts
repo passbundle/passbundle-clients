@@ -102,9 +102,19 @@ export class OrganizationUserResetPasswordDetailsResponse extends BaseResponse {
   masterPasswordSalt: string | undefined;
   resetPasswordKey: string;
   encryptedPrivateKey: string;
+  /**
+   * Keykeeper: the organization's quantum-safe private form (type 2 under the
+   * organization's key), which opens `resetPasswordKey`, and the member's user
+   * id, which the key is bound to (DESIGN.md in the meta repo, "Account
+   * recovery (piece 2)").
+   */
+  keykeeperKemPrivateKey: string | null;
+  keykeeperUserId: string | null;
 
   constructor(response: any) {
     super(response);
+    this.keykeeperKemPrivateKey = this.getResponseProperty("KeykeeperKemPrivateKey") ?? null;
+    this.keykeeperUserId = this.getResponseProperty("KeykeeperUserId") ?? null;
     this.organizationUserId = this.getResponseProperty("OrganizationUserId");
     this.kdf = this.getResponseProperty("Kdf");
     this.kdfIterations = this.getResponseProperty("KdfIterations");

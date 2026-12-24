@@ -7,16 +7,17 @@
 // organization's key pair itself), and would get the user key of everyone
 // who unlocks. So the extension enrolls only when the key the server serves
 // hashes to the install command's `orgKeyFingerprint` (browser policy: the
-// SHA-256 of the organization's public key, SPKI, base64url without padding,
-// which an owner's or admin's browser made from the organization's private
-// key). Any other key is refused and said in the log; without a fingerprint
+// SHA-256 of the organization's quantum-safe public key, all 1,668 bytes,
+// base64url without padding, which an owner's or admin's browser made from the
+// organization's private form). Only `keykeeperKemPublicKey` is read, never the
+// RSA key. Any other key is refused and said in the log; without a fingerprint
 // nothing is sent. The enrollment itself is upstream's
-// (PasswordResetEnrollmentServiceImplementation), given a key source that
-// checks the key it hands out, so the key checked is the key encrypted to.
-// See DESIGN.md, "Enrolling at unlock".
+// (PasswordResetEnrollmentServiceImplementation, whose Keykeeper block wraps
+// to that same key with purpose 2), given a key source that checks the key it
+// hands out, so the key checked is the key wrapped to. See DESIGN.md,
+// "Enrolling at unlock" and "Account recovery (piece 2)".
 
 import {
-  KeykeeperJoinSeals,
   KeykeeperRecoveryAtUnlock,
   OrganizationUserApiService,
   RecoveryKeyPin,
@@ -32,10 +33,9 @@ import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { PasswordResetEnrollmentServiceImplementation } from "@bitwarden/common/auth/services/password-reset-enrollment.service.implementation";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { StateProvider } from "@bitwarden/common/platform/state";
 import { SyncService } from "@bitwarden/common/platform/sync";
-import { KeyService } from "@bitwarden/key-management";
+import { KeyService, pinnedRecoveryKey } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService } from "@bitwarden/legacy-crypto";
 
@@ -45,15 +45,15 @@ export const NOT_THE_PINNED_KEY =
 
 /**
  * Upstream's organization API, except that an organization's keys are handed
- * out only when its public key is the pinned one. Used only for enrolling at
- * unlock, so upstream's enrollment encrypts the user key to nothing else.
+ * out only when its quantum-safe public key is the pinned one. Used only for
+ * enrolling at unlock, so upstream's enrollment wraps the user key to nothing
+ * else.
  */
 export class KeykeeperPinnedOrganizationApiService extends OrganizationApiService {
   constructor(
     apiService: ApiService,
     syncService: SyncService,
     private readonly pin: RecoveryKeyPin,
-    private readonly seals = new KeykeeperJoinSeals(),
   ) {
     super(apiService, syncService);
   }
@@ -64,11 +64,7 @@ export class KeykeeperPinnedOrganizationApiService extends OrganizationApiServic
       throw new RecoveryKeyRefused(NOT_THE_PINNED_KEY);
     }
     const keys = await super.getKeys(id);
-    const fingerprint =
-      keys?.publicKey == null || keys.publicKey === ""
-        ? null
-        : await this.seals.fingerprint(Utils.fromB64ToArray(keys.publicKey));
-    if (fingerprint !== pin) {
+    if ((await pinnedRecoveryKey(keys, pin)) == null) {
       throw new RecoveryKeyRefused(NOT_THE_PINNED_KEY);
     }
     return keys;
@@ -91,17 +87,11 @@ export function extensionRecoveryAtUnlock(services: {
   logService: LogService;
   /** The install command's `orgKeyFingerprint`, from browser policy (KeykeeperEnrollment.recoveryPin). */
   pin: () => Promise<string | null>;
-  seals?: KeykeeperJoinSeals;
   settleMs?: number;
 }): KeykeeperRecoveryAtUnlock {
   const pin: RecoveryKeyPin = { pin: services.pin };
   const enrollment = new PasswordResetEnrollmentServiceImplementation(
-    new KeykeeperPinnedOrganizationApiService(
-      services.apiService,
-      services.syncService,
-      pin,
-      services.seals,
-    ),
+    new KeykeeperPinnedOrganizationApiService(services.apiService, services.syncService, pin),
     services.accountService,
     services.keyService,
     services.encryptService,

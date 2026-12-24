@@ -7,8 +7,9 @@
 // Account recovery administration policy is on with automatic enrollment,
 // this enrolls them with upstream's own enrollment
 // (PasswordResetEnrollmentServiceImplementation.enroll): their user key,
-// encrypted to the organization's public key as the server serves it, as
-// accepting an invitation does. It says nothing: joining disclosed it, the
+// wrapped to the organization's quantum-safe key as the server serves it
+// (purpose 2; DESIGN.md, "Account recovery (piece 2)"), as accepting an
+// invitation does. It says nothing: joining disclosed it, the
 // organization's event log records it, and the organization's options show it
 // as they do today. An organization gets at most one try per unlock,
 // whatever happens: a refusal (an MSP's staff) or a failure (offline) waits

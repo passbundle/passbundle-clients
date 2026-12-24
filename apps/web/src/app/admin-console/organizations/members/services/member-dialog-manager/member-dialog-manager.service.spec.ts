@@ -79,6 +79,7 @@ describe("MemberDialogManagerService", () => {
 
     mockUser = {
       id: "user-id",
+      userId: "account-id",
       email: "test@example.com",
       name: "Test User",
       type: OrganizationUserType.User,
@@ -240,6 +241,8 @@ describe("MemberDialogManagerService", () => {
       email: "test@example.com",
       organizationId: "org-id",
       organizationUserId: "user-id",
+      // Keykeeper: the member's own user id, which Recover account checks.
+      userId: "account-id",
       organizationUserType: OrganizationUserType.User,
       twoFactorEnabled: false,
     };

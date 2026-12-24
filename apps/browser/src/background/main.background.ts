@@ -1696,7 +1696,6 @@ export default class MainBackground {
     );
     this.nativeMessagingBackground = new NativeMessagingBackground(
       this.encryptService,
-      this.cryptoFunctionService,
       this.appIdService,
       this.platformUtilsService,
       this.logService,

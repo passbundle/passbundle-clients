@@ -2,7 +2,7 @@
 // @ts-strict-ignore
 import { Component, OnInit } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { lastValueFrom, firstValueFrom, map } from "rxjs";
+import { lastValueFrom, firstValueFrom } from "rxjs";
 
 import { UserNamePipe } from "@bitwarden/angular/pipes/user-name.pipe";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
@@ -17,8 +17,8 @@ import { LogService } from "@bitwarden/common/platform/abstractions/log.service"
 import { MessagingService } from "@bitwarden/common/platform/abstractions/messaging.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { StateService } from "@bitwarden/common/platform/abstractions/state.service";
-import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { BreadcrumbsModule, DialogService, ToastService } from "@bitwarden/components";
+import { legacyContactPublicKey } from "@bitwarden/key-management";
 
 import { HeaderModule } from "../../../layouts/header/header.module";
 import { SharedModule } from "../../../shared/shared.module";
@@ -141,60 +141,48 @@ export class EmergencyAccessComponent implements OnInit {
       return;
     }
 
+    // Keykeeper: the contact's quantum-safe key, which the grantor reads the
+    // 8-word phrase of and wraps the user key to (DESIGN.md, "Legacy contacts",
+    // "On the hybrid wrap"). A contact without one isn't confirmed.
     const publicKeyResponse = await this.apiService.getUserPublicKey(contact.granteeId);
-    const publicKey = Utils.fromB64ToArray(publicKeyResponse.publicKey);
-
-    const autoConfirm = await firstValueFrom(
-      this.organizationManagementPreferencesService.autoConfirmFingerPrints.state$,
-    );
-    if (autoConfirm == null || !autoConfirm) {
-      const dialogRef = EmergencyAccessConfirmComponent.open(this.dialogService, {
-        data: {
-          name: this.userNamePipe.transform(contact),
-          emergencyAccessId: contact.id,
-          userId: contact?.granteeId,
-          publicKey,
-        },
-      });
-      const result = await lastValueFrom(dialogRef.closed);
-      if (result === EmergencyAccessConfirmDialogResult.Confirmed) {
-        const activeUserId = await firstValueFrom(
-          this.accountService.activeAccount$.pipe(getUserId),
-        );
-        await this.emergencyAccessService.confirm(
-          contact.id,
-          contact.granteeId,
-          publicKey,
-          activeUserId,
-        );
-        updateUser();
-        this.toastService.showToast({
-          variant: "success",
-          title: null,
-          message: this.i18nService.t("hasBeenConfirmed", this.userNamePipe.transform(contact)),
-        });
-      }
+    let publicKey: Uint8Array;
+    try {
+      publicKey = legacyContactPublicKey(publicKeyResponse.keykeeperKemPublicKey);
+    } catch (e) {
+      this.toastService.showToast({ variant: "error", title: null, message: (e as Error).message });
       return;
     }
 
-    const activeUserId = await firstValueFrom(
-      this.accountService.activeAccount$.pipe(map((a) => a?.id)),
-    );
-    this.actionPromise = this.emergencyAccessService.confirm(
+    // Keykeeper: the phrase always shows for a legacy contact: upstream's
+    // "Don't ask again" (autoConfirmFingerPrints, which organization members'
+    // confirms share) doesn't skip it here, since a takeover contact gets the
+    // whole vault and the phrase is the only check on the key the server
+    // serves (DESIGN.md, "Legacy contacts", "On the hybrid wrap").
+    const dialogRef = EmergencyAccessConfirmComponent.open(this.dialogService, {
+      data: {
+        name: this.userNamePipe.transform(contact),
+        emergencyAccessId: contact.id,
+        userId: contact?.granteeId,
+        publicKey,
+      },
+    });
+    const result = await lastValueFrom(dialogRef.closed);
+    if (result !== EmergencyAccessConfirmDialogResult.Confirmed) {
+      return;
+    }
+    const activeUserId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
+    await this.emergencyAccessService.confirm(
       contact.id,
       contact.granteeId,
       publicKey,
       activeUserId,
     );
-    await this.actionPromise;
     updateUser();
-
     this.toastService.showToast({
       variant: "success",
       title: null,
       message: this.i18nService.t("hasBeenConfirmed", this.userNamePipe.transform(contact)),
     });
-    this.actionPromise = null;
   }
 
   async remove(details: GranteeEmergencyAccess | GrantorEmergencyAccess) {

@@ -7,9 +7,11 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
+import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { EmergencyAccessId } from "@bitwarden/common/types/guid";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
-import { BreadcrumbsModule, DialogService } from "@bitwarden/components";
+import { BreadcrumbsModule, DialogService, ToastService } from "@bitwarden/components";
 import {
   CipherFormConfigService,
   DefaultCipherFormConfigService,
@@ -46,6 +48,9 @@ export class EmergencyAccessViewComponent implements OnInit {
     private dialogService: DialogService,
     private accountService: AccountService,
     private configService: ConfigService,
+    private toastService: ToastService,
+    private i18nService: I18nService,
+    private logService: LogService,
   ) {}
 
   async ngOnInit() {
@@ -57,7 +62,19 @@ export class EmergencyAccessViewComponent implements OnInit {
 
     this.id = qParams.id;
     const userId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
-    this.ciphers = await this.emergencyAccessService.getViewOnlyCiphers(qParams.id, userId);
+    // Keykeeper: the grantor's key opens only here, with this account's own
+    // quantum-safe key; when it doesn't, say why instead of loading forever
+    // (DESIGN.md, "Legacy contacts", "On the hybrid wrap").
+    try {
+      this.ciphers = await this.emergencyAccessService.getViewOnlyCiphers(qParams.id, userId);
+    } catch (e) {
+      this.logService.error(e);
+      this.toastService.showToast({
+        variant: "error",
+        title: this.i18nService.t("errorOccurred"),
+        message: e instanceof Error ? e.message : this.i18nService.t("unexpectedError"),
+      });
+    }
     this.loaded = true;
   }
 

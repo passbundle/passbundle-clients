@@ -15,15 +15,17 @@ import {
   LinkModule,
   TypographyModule,
 } from "@bitwarden/components";
-// eslint-disable-next-line no-restricted-imports
-import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
+import { hybridFingerprintPhrase } from "@bitwarden/key-management";
 
 type EmergencyAccessTrustDialogData = {
   /** display name of the user */
   name: string;
   /** userid  of the user */
   userId: string;
-  /** user public key */
+  /**
+   * Keykeeper: their account's quantum-safe public key, which the new user key
+   * is wrapped to (DESIGN.md, "Legacy contacts", "On the hybrid wrap").
+   */
   publicKey: Uint8Array;
 };
 // FIXME(https://bitwarden.atlassian.net/browse/CL-764): Migrate to OnPush
@@ -53,17 +55,16 @@ export class EmergencyAccessTrustComponent implements OnInit {
   constructor(
     @Inject(DIALOG_DATA) protected params: EmergencyAccessTrustDialogData,
     private formBuilder: FormBuilder,
-    private legacyCompatKeyService: LegacyCompatKeyService,
     private logService: LogService,
     private dialogRef: DialogRef<boolean, EmergencyAccessTrustComponent>,
   ) {}
 
   async ngOnInit() {
     try {
-      const fingerprint = await this.legacyCompatKeyService.getFingerprint(
-        this.params.userId,
-        this.params.publicKey,
-      );
+      // Keykeeper: the phrase of the contact's quantum-safe key, 8 words, the
+      // one the grantor read when confirming them (DESIGN.md, "Quantum-safe
+      // encryption", Q8).
+      const fingerprint = await hybridFingerprintPhrase(this.params.userId, this.params.publicKey);
       if (fingerprint != null) {
         this.fingerprint = fingerprint.join("-");
       }

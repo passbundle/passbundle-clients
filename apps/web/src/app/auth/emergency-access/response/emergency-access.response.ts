@@ -1,4 +1,5 @@
 import { BaseResponse } from "@bitwarden/common/models/response/base.response";
+import { CipherResponse } from "@bitwarden/common/vault/models/response/cipher.response";
 // eslint-disable-next-line no-restricted-imports
 import { KdfType } from "@bitwarden/legacy-crypto";
 
@@ -72,5 +73,24 @@ export class EmergencyAccessTakeoverResponse extends BaseResponse {
     this.kdfMemory = this.getResponseProperty("KdfMemory");
     this.kdfParallelism = this.getResponseProperty("KdfParallelism");
     this.salt = this.getResponseProperty("Salt");
+  }
+}
+
+/**
+ * Keykeeper: the grantor's items for a View contact, and the grantor's user key
+ * wrapped to the contact (`pq1.`, DESIGN.md, "Legacy contacts", "On the hybrid
+ * wrap"), which the contact's web vault opens itself.
+ */
+export class EmergencyAccessViewResponse extends BaseResponse {
+  keyEncrypted: string;
+  ciphers: CipherResponse[] = [];
+
+  constructor(response: any) {
+    super(response);
+    this.keyEncrypted = this.getResponseProperty("KeyEncrypted");
+    const ciphers = this.getResponseProperty("Ciphers");
+    if (ciphers != null) {
+      this.ciphers = ciphers.map((c: any) => new CipherResponse(c));
+    }
   }
 }

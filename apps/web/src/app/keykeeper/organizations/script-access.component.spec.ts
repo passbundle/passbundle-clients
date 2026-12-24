@@ -3,6 +3,7 @@ import { mock } from "jest-mock-extended";
 import { of } from "rxjs";
 
 import { ScriptSpec } from "@bitwarden/admin-console/common";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
@@ -34,7 +35,7 @@ const item = Object.assign(new CipherView(), {
 });
 const spec: ScriptSpec = { v: 1, username: true, password: true, totp: false, fields: [] };
 
-function setUp() {
+function setUp(usePolicies = true) {
   const prompt = confirmChangeStandIn();
   const api = mock<KeykeeperMspApiService>();
   api.scriptTokens.mockResolvedValue([]);
@@ -46,6 +47,8 @@ function setUp() {
     of({ [ORG]: new SymmetricCryptoKey(new Uint8Array(64).fill(7)) }) as any,
   );
   const accountService = { activeAccount$: of({ id: "user" }) } as unknown as AccountService;
+  const organizationService = mock<OrganizationService>();
+  organizationService.organizations$.mockReturnValue(of([{ id: ORG, usePolicies }]) as any);
   const encryptService = mock<EncryptService>();
   encryptService.encryptString.mockResolvedValue(new EncString("2.aXY=|ZGF0YQ==|bWFj"));
   const toastService = mock<ToastService>();
@@ -66,12 +69,15 @@ function setUp() {
         cipherService,
         keyService,
         accountService,
-        mock<EnvironmentService>(),
+        {
+          environment$: of({ getWebVaultUrl: () => "https://vault.example.test" }),
+        } as unknown as EnvironmentService,
         mock<PlatformUtilsService>(),
         dialogService,
         toastService,
         mock<SyncService>(),
         prompt.service,
+        organizationService,
         encryptService,
       ),
   );
@@ -126,5 +132,24 @@ describe("making a script token", () => {
       tokenString: TOKEN_STRING,
       firstItem: { id: ITEM, name: "Domain admin" },
     });
+  });
+});
+
+describe("who sees the section", () => {
+  const token = { id: TOKEN, name: "Join domain", grants: [] } as any;
+
+  it.each([
+    ["an organization with no tokens yet", true, [], true],
+    ["an organization with a token", true, [token], true],
+    // The server refuses a family new tokens, and still revokes what it has.
+    ["a family with no tokens", false, [], false],
+    ["a family with a token from before", false, [token], true],
+  ])("%s", async (_who, usePolicies, tokens, shown) => {
+    const { api, page } = setUp(usePolicies);
+    api.scriptTokens.mockResolvedValue(tokens);
+
+    await page["load"](ORG);
+
+    expect(page["tokens"]()).toEqual(shown ? tokens : null);
   });
 });

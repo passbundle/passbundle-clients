@@ -368,6 +368,32 @@ describe("OrganizationUserResetPasswordService", () => {
         setupPasswordResetMocks(/* useServerSalt */ false);
       });
 
+      it("makes no new master password with the member's KDF settings when they're under what an account can have", async () => {
+        organizationUserApiService.getOrganizationUserResetPasswordDetails.mockResolvedValue(
+          new OrganizationUserResetPasswordDetailsResponse({
+            organizationUserId: orgUserId,
+            kdf: 0,
+            kdfIterations: 100_000,
+            resetPasswordKey: memberRecoveryKey,
+            encryptedPrivateKey: "test-encrypted-private-key",
+            keykeeperKemPrivateKey: "2.organization-private-form",
+            keykeeperUserId: MEMBER_USER_ID,
+          }),
+        );
+        await expect(
+          sut.recoverAccount({
+            organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
+            organizationId: orgId,
+            resetMasterPassword: true,
+            resetTwoFactor: false,
+            newMasterPassword,
+            email,
+          }),
+        ).rejects.toThrow("This account's security settings are weaker than PassBundle allows");
+        expect(organizationUserApiService.putOrganizationUserRecoverAccount).not.toHaveBeenCalled();
+      });
+
       it("should call putOrganizationUserRecoverAccount with resetMasterPassword: true and resetTwoFactor: false", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,

@@ -37,6 +37,7 @@ import {
   EncryptService,
   KdfConfig,
   KdfType,
+  keykeeperCheckServerKdf,
   LegacyCompatKeyService,
   PBKDF2KdfConfig,
   SymmetricCryptoKey,
@@ -411,6 +412,9 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
         );
         break;
     }
+    // Keykeeper: the grantor's KDF settings come from the server; the new
+    // master password is never made with weaker ones than an account can have.
+    keykeeperCheckServerKdf(config!);
 
     // Prefer server-provided salt from the takeover response.
     // Falls back to email-derived salt for backward compatibility with servers

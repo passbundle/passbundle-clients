@@ -195,6 +195,19 @@ describe("IdentityTokenResponse", () => {
       expect(argon2Config.parallelism).toEqual(4);
     });
 
+    it("refuses KDF settings an account can't have: a server that sent them would get a hash quick to guess from", () => {
+      for (const kdf of [
+        { Kdf: KdfType.PBKDF2_SHA256, KdfIterations: 100_000 },
+        { Kdf: KdfType.Argon2id, KdfIterations: 1, KdfMemory: 64, KdfParallelism: 4 },
+        { Kdf: KdfType.Argon2id, KdfIterations: 3, KdfMemory: 8, KdfParallelism: 4 },
+      ]) {
+        expect(
+          () =>
+            new IdentityTokenResponse({ access_token: accessToken, token_type: tokenType, ...kdf }),
+        ).toThrow("This account's security settings are weaker than PassBundle allows");
+      }
+    });
+
     it("should throw when Kdf is absent or unrecognized", () => {
       const response = {
         access_token: accessToken,

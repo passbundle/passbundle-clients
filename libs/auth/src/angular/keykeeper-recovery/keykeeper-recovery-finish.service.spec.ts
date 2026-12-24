@@ -580,6 +580,15 @@ describe("KeykeeperRecoveryFinishService", () => {
     });
   });
 
+  it("refuses a release's KDF settings an account can't have: no new master password is made with them", () => {
+    expect(() => keykeeperRecoveryKdfConfig({ kdfType: 0, iterations: 5_000 })).toThrow(
+      "This account's security settings are weaker than PassBundle allows (PBKDF2 needs at least 600,000 iterations).",
+    );
+    expect(() =>
+      keykeeperRecoveryKdfConfig({ kdfType: 1, iterations: 1, memory: 64, parallelism: 4 }),
+    ).toThrow("(Argon2id needs 2 to 10 iterations)");
+  });
+
   it("gives the account's KDF settings as upstream's", () => {
     expect(keykeeperRecoveryKdfConfig({ kdfType: 0, iterations: 600000 })).toEqual(
       new PBKDF2KdfConfig(600000),

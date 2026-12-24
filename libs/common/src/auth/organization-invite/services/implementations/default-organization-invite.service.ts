@@ -12,7 +12,11 @@ import {
 import { LogoutService } from "@bitwarden/auth/common";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
-import { KeyService } from "@bitwarden/key-management";
+import {
+  KeyService,
+  organizationRecoveryKey,
+  wrapUserKeyForRecovery,
+} from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import { EncryptService, LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
 // @bitwarden/organization-invite-link imports back from @bitwarden/common (BaseResponse,
@@ -50,7 +54,6 @@ import { ConfigService } from "../../../../platform/abstractions/config/config.s
 import { I18nService } from "../../../../platform/abstractions/i18n.service";
 import { LogService } from "../../../../platform/abstractions/log.service";
 import { asUuid, SdkService } from "../../../../platform/abstractions/sdk/sdk.service";
-import { Utils } from "../../../../platform/misc/utils";
 import { GlobalState, GlobalStateProvider } from "../../../../platform/state";
 import { OrgKey } from "../../../../types/key";
 import { DeepLinkRedirectService } from "../../../deep-link-redirect";
@@ -695,22 +698,21 @@ export class DefaultOrganizationInviteService implements OrganizationInviteServi
         throw new Error(this.i18nService.t("resetPasswordOrgKeysError"));
       }
 
-      const orgPublicKey = Utils.fromB64ToArray(orgKeysResponse.publicKey);
+      // Keykeeper: the organization's quantum-safe key, never its RSA key
+      // (DESIGN.md in the meta repo, "Account recovery (piece 2)").
+      const orgPublicKey = organizationRecoveryKey(orgKeysResponse);
 
       const userKey = await firstValueFrom(this.keyService.userKey$(userId));
       if (userKey == null) {
         throw new Error("User key is required to enroll in password reset.");
       }
 
-      const orgPublicKeyEncryptedUserKey = await this.encryptService.encapsulateKeyUnsigned(
+      request.resetPasswordKey = await wrapUserKeyForRecovery(
         userKey,
+        invite.organizationId,
+        userId,
         orgPublicKey,
       );
-      if (orgPublicKeyEncryptedUserKey.encryptedString == null) {
-        throw new Error("Failed to encrypt user key for password reset enrollment.");
-      }
-
-      request.resetPasswordKey = orgPublicKeyEncryptedUserKey.encryptedString;
     }
     return request;
   }

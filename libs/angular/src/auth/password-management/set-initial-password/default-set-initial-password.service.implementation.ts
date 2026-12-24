@@ -28,13 +28,16 @@ import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.servic
 import { RegisterSdkService } from "@bitwarden/common/platform/abstractions/sdk/register-sdk.service";
 import { asUuid } from "@bitwarden/common/platform/abstractions/sdk/sdk.service";
 import { Utils } from "@bitwarden/common/platform/misc/utils";
-import { UserId } from "@bitwarden/common/types/guid";
+import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { MasterKey, UserKey } from "@bitwarden/common/types/key";
 import {
   KdfConfigService,
   KeyService,
   KeykeeperAccountHybridKeys,
+  checkOrganizationKeyPair,
   newAccountHybridKeys,
+  organizationRecoveryKey,
+  wrapUserKeyForRecovery,
 } from "@bitwarden/key-management";
 // eslint-disable-next-line no-restricted-imports
 import {
@@ -207,6 +210,13 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
       request.keykeeperKemPrivateKey = hybridKeys.keykeeperKemPrivateKey;
     }
 
+    // Keykeeper: the organization's quantum-safe key, read and checked before
+    // the first password is set, so an organization without one stops nothing
+    // half done (DESIGN.md in the meta repo, "Account recovery (piece 2)").
+    const recoveryKey = resetPasswordAutoEnroll
+      ? await this.organizationRecoveryKeyOf(orgId, userId)
+      : null;
+
     await this.masterPasswordApiService.setPassword(request);
 
     // Clear force set password reason to allow navigation back to vault.
@@ -252,8 +262,13 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
     // out of state, so it has to run after this.
     await this.unlockService.unlockWithDecryptedUserKey(userId, masterKeyEncryptedUserKey[0]);
 
-    if (resetPasswordAutoEnroll) {
-      await this.handleResetPasswordAutoEnrollOld(newServerMasterKeyHash, orgId, userId);
+    if (recoveryKey != null) {
+      await this.handleResetPasswordAutoEnrollOld(
+        newServerMasterKeyHash,
+        orgId,
+        userId,
+        recoveryKey,
+      );
     }
   }
 
@@ -457,6 +472,13 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
       null, // no KeysRequest for TDE user because they already have a key pair
     );
 
+    // Keykeeper: the organization's quantum-safe key, read and checked before
+    // the first password is set (DESIGN.md in the meta repo, "Account recovery
+    // (piece 2)").
+    const recoveryKey = resetPasswordAutoEnroll
+      ? await this.organizationRecoveryKeyOf(orgId, userId)
+      : null;
+
     await this.masterPasswordApiService.setPassword(request);
 
     // Clear force set password reason to allow navigation back to vault.
@@ -466,12 +488,13 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
     await this.masterPasswordService.setMasterPasswordUnlockData(unlockData, userId);
     await this.updateLegacyState(unlockData.kdf, userId);
 
-    if (resetPasswordAutoEnroll) {
+    if (recoveryKey != null) {
       await this.handleResetPasswordAutoEnroll(
         authenticationData.masterPasswordAuthenticationHash,
         orgId,
         userId,
         userKey,
+        recoveryKey,
       );
     }
   }
@@ -572,37 +595,22 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
     masterKeyHash: string,
     orgId: string,
     userId: UserId,
+    orgPublicKey: Uint8Array,
   ) {
-    const organizationKeys = await this.organizationApiService.getKeys(orgId);
-
-    if (organizationKeys == null) {
-      throw new Error(
-        "Organization keys response is null. Could not handle reset password auto enroll.",
-      );
-    }
-
-    const orgPublicKey = Utils.fromB64ToArray(organizationKeys.publicKey);
     const userKey = await firstValueFrom(this.keyService.userKey$(userId));
 
     if (userKey == null) {
       throw new Error("userKey not found. Could not handle reset password auto enroll.");
     }
 
-    // RSA encrypt user key with organization public key
-    const orgPublicKeyEncryptedUserKey = await this.encryptService.encapsulateKeyUnsigned(
-      userKey,
-      orgPublicKey,
-    );
-
-    if (orgPublicKeyEncryptedUserKey == null || !orgPublicKeyEncryptedUserKey.encryptedString) {
-      throw new Error(
-        "orgPublicKeyEncryptedUserKey not found. Could not handle reset password auto enroll.",
-      );
-    }
-
     const enrollmentRequest = new OrganizationUserResetPasswordEnrollmentRequest();
     enrollmentRequest.masterPasswordHash = masterKeyHash;
-    enrollmentRequest.resetPasswordKey = orgPublicKeyEncryptedUserKey.encryptedString;
+    enrollmentRequest.resetPasswordKey = await wrapUserKeyForRecovery(
+      userKey,
+      orgId,
+      userId,
+      orgPublicKey,
+    );
 
     await this.organizationUserApiService.putOrganizationUserResetPasswordEnrollment(
       orgId,
@@ -616,7 +624,30 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
     orgId: string,
     userId: UserId,
     userKey: UserKey,
+    orgPublicKey: Uint8Array,
   ) {
+    const enrollmentRequest = new OrganizationUserResetPasswordEnrollmentRequest();
+    enrollmentRequest.masterPasswordHash = masterKeyHash;
+    enrollmentRequest.resetPasswordKey = await wrapUserKeyForRecovery(
+      userKey,
+      orgId,
+      userId,
+      orgPublicKey,
+    );
+
+    await this.organizationUserApiService.putOrganizationUserResetPasswordEnrollment(
+      orgId,
+      userId,
+      enrollmentRequest,
+    );
+  }
+
+  /**
+   * Keykeeper: the organization's quantum-safe key that the user key is
+   * wrapped to, never its RSA key (DESIGN.md in the meta repo, "Account
+   * recovery (piece 2)").
+   */
+  private async organizationRecoveryKeyOf(orgId: string, userId: UserId): Promise<Uint8Array> {
     const organizationKeys = await this.organizationApiService.getKeys(orgId);
 
     if (organizationKeys == null) {
@@ -625,28 +656,18 @@ export class DefaultSetInitialPasswordService implements SetInitialPasswordServi
       );
     }
 
-    const orgPublicKey = Utils.fromB64ToArray(organizationKeys.publicKey);
-
-    // RSA encrypt user key with organization public key
-    const orgPublicKeyEncryptedUserKey = await this.encryptService.encapsulateKeyUnsigned(
-      userKey,
-      orgPublicKey,
-    );
-
-    if (orgPublicKeyEncryptedUserKey == null || !orgPublicKeyEncryptedUserKey.encryptedString) {
-      throw new Error(
-        "orgPublicKeyEncryptedUserKey not found. Could not handle reset password auto enroll.",
+    const recoveryKey = organizationRecoveryKey(organizationKeys);
+    // Where this account holds the organization key (a confirmed owner or
+    // admin, to whom the server gives the private form), that key must be the
+    // one the private form makes.
+    const orgKey = (await firstValueFrom(this.keyService.orgKeys$(userId)))?.[
+      orgId as OrganizationId
+    ];
+    if (orgKey != null) {
+      await checkOrganizationKeyPair(organizationKeys, (sealed) =>
+        this.encryptService.decryptBytes(new EncString(sealed), orgKey),
       );
     }
-
-    const enrollmentRequest = new OrganizationUserResetPasswordEnrollmentRequest();
-    enrollmentRequest.masterPasswordHash = masterKeyHash;
-    enrollmentRequest.resetPasswordKey = orgPublicKeyEncryptedUserKey.encryptedString;
-
-    await this.organizationUserApiService.putOrganizationUserResetPasswordEnrollment(
-      orgId,
-      userId,
-      enrollmentRequest,
-    );
+    return recoveryKey;
   }
 }

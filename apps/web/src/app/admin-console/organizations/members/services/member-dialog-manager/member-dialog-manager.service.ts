@@ -104,6 +104,7 @@ export class MemberDialogManagerService {
         email: user.email,
         organizationId: organization.id as OrganizationId,
         organizationUserId: user.id,
+        userId: user.userId,
         organizationUserType: user.type,
         twoFactorEnabled: user.twoFactorEnabled,
       },

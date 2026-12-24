@@ -47,6 +47,12 @@ export type AccountRecoveryDialogData = {
   organizationUserId: string;
 
   /**
+   * Keykeeper: the member's own user id, which Recover account checks the
+   * server's details against.
+   */
+  userId?: string | null;
+
+  /**
    * The organization's `organizationId`
    */
   organizationId: OrganizationId;
@@ -174,6 +180,7 @@ export class AccountRecoveryDialogComponent {
 
     await this.resetPasswordService.recoverAccount({
       organizationUserId: this.dialogData.organizationUserId,
+      userId: this.dialogData.userId,
       organizationId: this.dialogData.organizationId,
       resetMasterPassword: resetMasterPassword ?? false,
       resetTwoFactor: resetTwoFactor ?? false,

@@ -158,7 +158,7 @@ describe("KeykeeperNotMeLinkComponent", () => {
       "/keykeeper/not-me/about": about({ how: "recovery", newPasswordSet: true }),
       "/keykeeper/not-me": {
         signedOut: "An app on Android",
-        mustChangePassword: true,
+        mustChangePassword: false,
         newPasswordSet: true,
       },
     });
@@ -166,7 +166,7 @@ describe("KeykeeperNotMeLinkComponent", () => {
     await sayYes();
 
     expect(textOf("not-me-done")).toBe(
-      "An app on Android was signed out. Your master password was changed there, so get back in your own way: from a device that still unlocks, or with your recovery code if you made a new one since.",
+      "An app on Android was signed out. It set a new master password, which you don't know. Set your own from PassBundle's app on a phone or computer of yours that still unlocks: it won't ask for the one that device set.",
     );
     expect(textOf("not-me-change-key")).toBe(
       "Once you're back in, change your encryption key in Settings, Security, Keys.",

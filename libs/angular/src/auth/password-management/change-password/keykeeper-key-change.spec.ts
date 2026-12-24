@@ -10,7 +10,10 @@ import { mock, MockProxy } from "jest-mock-extended";
 // eslint-disable-next-line no-restricted-imports
 import { LogoutService } from "@bitwarden/auth/common";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
-import { KeykeeperKeyChangeStoppedError } from "@bitwarden/common/auth/keykeeper/new-sheet";
+import {
+  KeykeeperKeyChangeStoppedError,
+  KeykeeperNewSheetNotSavedError,
+} from "@bitwarden/common/auth/keykeeper/new-sheet";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
@@ -100,6 +103,44 @@ describe("ChangePasswordComponent, when a key change stops", () => {
       variant: "error",
       message:
         "Your encryption key wasn't changed, because the new recovery code wasn't saved. keykeeperKeyChangeMasterPasswordNotChanged",
+    });
+  });
+
+  // Review RW-R8's gap: the server refused the key change after its sheet was
+  // shown; the master password goes with it in the one request, so it stayed
+  // too. With no answer, that can't be told, so nothing is said of it.
+  it("says the master password wasn't changed either when the server refuses the key change after the sheet", async () => {
+    const refused = new ErrorResponse({ message: "Your session ended." }, 400);
+    changePassword.changePasswordAndRotateUserKey.mockRejectedValue(
+      new KeykeeperNewSheetNotSavedError(
+        "Your session ended. The recovery code you just wrote down wasn't saved. Your old sheet still works: keep it.",
+        refused,
+      ),
+    );
+
+    await submit(true);
+
+    expect(toasts.showToast).toHaveBeenCalledWith({
+      variant: "error",
+      message:
+        "Your session ended. The recovery code you just wrote down wasn't saved. Your old sheet still works: keep it. keykeeperKeyChangeMasterPasswordNotChanged",
+    });
+  });
+
+  it("says nothing of the master password when the key change got no answer", async () => {
+    changePassword.changePasswordAndRotateUserKey.mockRejectedValue(
+      new KeykeeperNewSheetNotSavedError(
+        "The server didn't answer, so we can't tell whether the recovery code you just wrote down was saved. Keep it and your old sheet.",
+        new TypeError("Failed to fetch"),
+      ),
+    );
+
+    await submit(true);
+
+    expect(toasts.showToast).toHaveBeenCalledWith({
+      variant: "error",
+      message:
+        "The server didn't answer, so we can't tell whether the recovery code you just wrote down was saved. Keep it and your old sheet.",
     });
   });
 

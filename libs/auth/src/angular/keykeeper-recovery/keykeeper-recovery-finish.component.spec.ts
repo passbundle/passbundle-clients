@@ -579,6 +579,36 @@ describe("KeykeeperRecoveryFinishComponent", () => {
     expect(byId("keykeeper-recovery-finish-start-again")).not.toBeNull();
   });
 
+  // Review RW2-2: after the finish is saved, what follows it (an
+  // organization's two-step rule and its notice, the sign-in itself) can
+  // still be refused. The request's status says it was done: the new master
+  // password and recovery code are what the server keeps, so the page never
+  // says the new sheet wasn't saved, and sign-in comes next.
+  it("says the new master password and code were saved when what follows the save is refused", async () => {
+    await render();
+    await upToFinishing();
+    stage = status("done", "This request finished.");
+    finishService.finish.mockRejectedValue(
+      refusal("SMTP client error: the mail service refused it"),
+    );
+
+    await finish();
+
+    expect(text("keykeeper-recovery-finish-saved")).toBe(
+      "Your new master password and recovery code were saved, though something after that didn't go through. Keep the new sheet: the old one doesn't work any more. Sign in with your new master password.",
+    );
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain("wasn't saved");
+    expect(byId("keykeeper-recovery-finish-start-again")).toBeNull();
+    expect(byId("keykeeper-recovery-finish-error")).toBeNull();
+    expect(await kept()).toEqual({});
+    expect(finishService.clear).toHaveBeenCalled();
+    (byId("keykeeper-recovery-finish-sign-in") as HTMLButtonElement).click();
+    await settle();
+    expect(router.navigate).toHaveBeenLastCalledWith(["/login"], {
+      queryParams: { email: EMAIL },
+    });
+  });
+
   it("says to keep both sheets when finishing got no answer", async () => {
     await render();
     await upToFinishing();

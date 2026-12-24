@@ -17,7 +17,11 @@ import { LogoutService } from "@bitwarden/auth/common";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
-import { KeykeeperKeyChangeStoppedError } from "@bitwarden/common/auth/keykeeper/new-sheet";
+import {
+  KeykeeperKeyChangeStoppedError,
+  KeykeeperNewSheetNotSavedError,
+  keykeeperNewSheetSurelyNotSaved,
+} from "@bitwarden/common/auth/keykeeper/new-sheet";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
@@ -246,8 +250,12 @@ export class ChangePasswordComponent implements OnInit {
           // in its words, or a new recovery code that wasn't saved (DESIGN.md,
           // "A key change makes a new code"). Closing the new code's sheet
           // stops the master password's change too, which this page says.
+          // The server refusing it after the new code's sheet stops the
+          // master password's change too, in the same request (review RW-R8).
           message: passwordInputResult.rotateUserKey
-            ? error instanceof KeykeeperKeyChangeStoppedError
+            ? error instanceof KeykeeperKeyChangeStoppedError ||
+              (error instanceof KeykeeperNewSheetNotSavedError &&
+                keykeeperNewSheetSurelyNotSaved(error.reason, true))
               ? `${plainErrorMessage(error)} ${this.i18nService.t("keykeeperKeyChangeMasterPasswordNotChanged")}`
               : plainErrorMessage(error)
             : this.i18nService.t("errorOccurred"),

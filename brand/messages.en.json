@@ -3568,6 +3568,9 @@
   "keykeeperRecoveryNewMasterPasswordSet": {
     "message": "Your new master password is set. Sign in with it."
   },
+  "keykeeperRecoveryFinishSavedAfterAll": {
+    "message": "Your new master password and recovery code were saved, though something after that didn't go through. Keep the new sheet: the old one doesn't work any more. Sign in with your new master password."
+  },
   "keykeeperLostSecondStep": {
     "message": "I lost my second step"
   },
@@ -4215,7 +4218,7 @@
     }
   },
   "keykeeperNotMeSignedOutNewPassword": {
-    "message": "$DEVICE$ was signed out. Your master password was changed there, so get back in your own way: from a device that still unlocks, or with your recovery code if you made a new one since.",
+    "message": "$DEVICE$ was signed out. It set a new master password, which you don't know. Set your own from PassBundle's app on a phone or computer of yours that still unlocks: it won't ask for the one that device set.",
     "placeholders": {
       "device": {
         "content": "$1",

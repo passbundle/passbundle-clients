@@ -155,7 +155,12 @@ type FinishPhase = "words" | "password" | "code" | "saved" | "ended";
             </p>
           }
           <bit-callout type="success" [title]="null" data-testid="keykeeper-recovery-finish-saved">
-            {{ "keykeeperRecoveryNewMasterPasswordSet" | i18n }}
+            {{
+              (savedAfterRefusal()
+                ? "keykeeperRecoveryFinishSavedAfterAll"
+                : "keykeeperRecoveryNewMasterPasswordSet"
+              ) | i18n
+            }}
           </bit-callout>
           <button
             type="button"
@@ -250,6 +255,8 @@ export class KeykeeperRecoveryFinishComponent implements OnInit, OnDestroy {
   protected readonly error = signal<string | null>(null);
   protected readonly endedMessage = signal("");
   protected readonly singleSignOn = signal<string | null>(null);
+  /** Saved, though what followed the save was refused (review RW2-2). */
+  protected readonly savedAfterRefusal = signal(false);
   protected readonly submitting = signal(false);
   protected readonly sendsEmail = signal(true);
   protected readonly codeShown = signal(false);
@@ -390,12 +397,15 @@ export class KeykeeperRecoveryFinishComponent implements OnInit, OnDestroy {
   }
 
   /** Saved without signing in: the new master password is set, and signing in comes next. */
-  private async saved(saved: KeykeeperRecoverySaved, password: PasswordInputResult): Promise<void> {
+  private async saved(
+    saved: KeykeeperRecoverySaved,
+    password: PasswordInputResult | null,
+  ): Promise<void> {
     const email = this.email();
     this.letGo();
     await this.recovery.forget();
     // Its first sign-in here asks the breach check again, as a new account's does.
-    if (password.keykeeperBreachUnchecked === true && email !== "") {
+    if (password?.keykeeperBreachUnchecked === true && email !== "") {
       void this.recheck?.newAccountUnchecked(email);
     }
     this.singleSignOn.set(saved.singleSignOn);
@@ -407,9 +417,21 @@ export class KeykeeperRecoveryFinishComponent implements OnInit, OnDestroy {
    * expired, or gone, as its status says), it's forgotten, with Start again.
    * Once the new code's sheet was shown ("A new sheet replaces this one"),
    * it also says the new one wasn't saved and the old one still works, which
-   * Start again needs, or, when no answer came, to keep both.
+   * Start again needs, or, when no answer came, to keep both. When the status
+   * says the request is done, the finish was saved and only what follows it
+   * was refused (an organization's notice, the sign-in itself): the new
+   * master password and recovery code are what the server keeps, so it says
+   * so, with sign-in next (review RW2-2).
    */
   private async refused(e: unknown): Promise<void> {
+    // Where the request stands, asked once: not after too many requests.
+    const where =
+      e instanceof ErrorResponse && e.statusCode !== 429 ? await this.where() : "unknown";
+    if (where === "done" && this.codeShown()) {
+      this.savedAfterRefusal.set(true);
+      await this.saved({ singleSignOn: null }, this.password());
+      return;
+    }
     let text = keykeeperRecoveryErrorText(e);
     if (this.codeShown()) {
       text = keykeeperWithNewSheetSentence(
@@ -419,18 +441,27 @@ export class KeykeeperRecoveryFinishComponent implements OnInit, OnDestroy {
         ),
       );
     }
-    if (e instanceof ErrorResponse && e.statusCode !== 429 && (await this.requestEnded())) {
+    if (where === "done" || where === "ended") {
       await this.end(text);
       return;
     }
     this.error.set(text);
   }
 
-  private async requestEnded(): Promise<boolean> {
+  /**
+   * Where the request stands, by its status: "done" (its finish was saved),
+   * "ended" (canceled, expired, or gone), "open", or "unknown" when the status
+   * can't be had.
+   */
+  private async where(): Promise<"done" | "ended" | "open" | "unknown"> {
     try {
-      return keykeeperRecoveryEnded(await this.recovery.status());
+      const status = await this.recovery.status();
+      if (status.stage === "done") {
+        return "done";
+      }
+      return keykeeperRecoveryEnded(status) ? "ended" : "open";
     } catch (e) {
-      return e instanceof ErrorResponse && e.statusCode === 404;
+      return e instanceof ErrorResponse && e.statusCode === 404 ? "ended" : "unknown";
     }
   }
 

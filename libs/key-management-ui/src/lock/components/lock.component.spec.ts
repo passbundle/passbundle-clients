@@ -448,7 +448,11 @@ describe("LockComponent", () => {
     // asks for a new master password ... before the vault opens"; the not-me
     // page says "Every device will ask for a new master password at its next
     // unlock." A PIN, biometrics, or a passkey (PRF) unlock reaches here
-    // without the master password.
+    // without the master password. Review RW2-1: the server marks the account
+    // only where the person knows its current master password (a sign-in, or
+    // a lost second step's recovery, set none), never after a recovery that
+    // set one, so asking here never asks for a master password they never
+    // knew.
     it("asks for a new master password after a PIN or biometric unlock too", async () => {
       await (component as any).continueAfterSettingUserKey();
 

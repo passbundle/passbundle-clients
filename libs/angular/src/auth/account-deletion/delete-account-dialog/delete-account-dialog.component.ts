@@ -1,16 +1,22 @@
 // FIXME: Update this file to be type safe and remove this and next line
 // @ts-strict-ignore
 import { CommonModule } from "@angular/common";
-import { Component } from "@angular/core";
+import { Component, computed, inject } from "@angular/core";
+import { toSignal } from "@angular/core/rxjs-interop";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
+import { catchError, filter, map, of, switchMap } from "rxjs";
 
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
 import { UserVerificationFormInputComponent } from "@bitwarden/auth/angular";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
+import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { getOptionalUserId } from "@bitwarden/common/auth/services/account.service";
 import { Verification } from "@bitwarden/common/auth/types/verification";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
+import { attachedFiles } from "@bitwarden/common/vault/keykeeper/attached-files";
 import {
   CalloutModule,
   ButtonModule,
@@ -42,6 +48,34 @@ export class DeleteAccountDialogComponent {
     verification: undefined as Verification | undefined,
   });
   invalidSecret: boolean = false;
+
+  private readonly cipherService = inject(CipherService);
+  /**
+   * Keykeeper: how many files are attached to the person's own items, or null
+   * when they couldn't be counted (DESIGN.md, "Attached files and exports").
+   */
+  private readonly attachedFiles = toSignal(
+    inject(AccountService).activeAccount$.pipe(
+      getOptionalUserId,
+      filter((userId) => userId != null),
+      switchMap((userId) => this.cipherService.ciphers$(userId)),
+      map((ciphers) =>
+        attachedFiles(Object.values(ciphers).filter((c) => c.organizationId == null)),
+      ),
+      catchError(() => of(null)),
+    ),
+  );
+  protected readonly filesLost = computed(() => {
+    const files = this.attachedFiles();
+    if (files === undefined || files === 0) {
+      return undefined;
+    }
+    if (files === null) {
+      return { key: "keykeeperFilesLostWithAccountUnknown", files: "" };
+    }
+    const key = files === 1 ? "keykeeperFilesLostWithAccountOne" : "keykeeperFilesLostWithAccount";
+    return { key, files: String(files) };
+  });
 
   constructor(
     private i18nService: I18nService,

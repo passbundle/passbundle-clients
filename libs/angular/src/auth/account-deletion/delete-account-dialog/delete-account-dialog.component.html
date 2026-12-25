@@ -8,6 +8,12 @@
   <ng-container bitDialogContent>
     <p bitTypography="body1">{{ "deleteAccountDesc" | i18n }}</p>
     <bit-callout type="warning">{{ "deleteAccountWarning" | i18n }}</bit-callout>
+    <!-- Keykeeper: the files most exports leave out (DESIGN.md, "Attached files and exports"). -->
+    @if (filesLost(); as lost) {
+      <bit-callout type="warning" [title]="null" data-testid="files-lost">
+        {{ lost.key | i18n: lost.files }}
+      </bit-callout>
+    }
     <app-user-verification-form-input
       formControlName="verification"
       name="verification"

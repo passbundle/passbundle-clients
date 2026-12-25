@@ -1,6 +1,6 @@
 import { Component, Inject, OnDestroy, OnInit } from "@angular/core";
 import { FormBuilder, FormControl, Validators } from "@angular/forms";
-import { combineLatest, firstValueFrom, Subject, takeUntil } from "rxjs";
+import { catchError, combineLatest, firstValueFrom, from, of, Subject, takeUntil } from "rxjs";
 
 import { OrganizationApiServiceAbstraction } from "@bitwarden/common/admin-console/abstractions/organization/organization-api.service.abstraction";
 import {
@@ -13,10 +13,12 @@ import { UserVerificationService } from "@bitwarden/common/auth/abstractions/use
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { Verification } from "@bitwarden/common/auth/types/verification";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { CipherType, toCipherTypeName } from "@bitwarden/common/vault/enums";
+import { attachedFiles } from "@bitwarden/common/vault/keykeeper/attached-files";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import {
   DIALOG_DATA,
@@ -90,6 +92,12 @@ export class DeleteOrganizationDialogComponent implements OnInit, OnDestroy {
   deleteOrganizationRequestType: "InvalidFamiliesForEnterprise" | "RegularDelete" = "RegularDelete";
   organization!: Organization;
   organizationContentSummary: OrganizationContentSummary = new OrganizationContentSummary();
+  /**
+   * Keykeeper: how many files are attached to its items, which an export
+   * leaves out, or null when they couldn't be counted (DESIGN.md, "Attached
+   * files and exports").
+   */
+  protected attachedFiles: number | null = 0;
 
   protected formGroup = this.formBuilder.group({
     secret: new FormControl<Verification | null>(null, [Validators.required]),
@@ -107,6 +115,7 @@ export class DeleteOrganizationDialogComponent implements OnInit, OnDestroy {
     private organizationApiService: OrganizationApiServiceAbstraction,
     private formBuilder: FormBuilder,
     private toastService: ToastService,
+    private logService: LogService,
   ) {}
 
   ngOnDestroy(): void {
@@ -122,12 +131,22 @@ export class DeleteOrganizationDialogComponent implements OnInit, OnDestroy {
       this.organizationService
         .organizations$(userId)
         .pipe(getOrganizationById(this.params.organizationId)),
-      this.cipherService.getAllFromApiForOrganization(this.params.organizationId),
+      // Keykeeper: without its items, the dialog says that it couldn't check.
+      from(this.cipherService.getAllFromApiForOrganization(this.params.organizationId)).pipe(
+        catchError((e: unknown) => {
+          this.logService.error("The organization's items couldn't be read", e);
+          return of(null);
+        }),
+      ),
     ])
       .pipe(takeUntil(this.destroy$))
       .subscribe(([organization, ciphers]) => {
         this.organization = organization!;
-        this.organizationContentSummary = this.buildOrganizationContentSummary(ciphers);
+        this.organizationContentSummary = this.buildOrganizationContentSummary(ciphers ?? []);
+        // The server answers no items to someone its plan closed them to.
+        const plan = this.organization?.keykeeperPlan;
+        const itemsOpen = !plan?.enforced || plan.sharedItemsOpen;
+        this.attachedFiles = ciphers != null && itemsOpen ? attachedFiles(ciphers) : null;
         this.loaded = true;
       });
   }

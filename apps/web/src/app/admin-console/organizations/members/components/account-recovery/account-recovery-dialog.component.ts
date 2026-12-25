@@ -1,7 +1,7 @@
 import { AsyncPipe, NgIf } from "@angular/common";
 import { ChangeDetectionStrategy, Component, Inject, signal, viewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { map, of, switchMap } from "rxjs";
+import { firstValueFrom, map, of, switchMap } from "rxjs";
 
 import { InputPasswordComponent, InputPasswordFlow } from "@bitwarden/auth/angular";
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
@@ -160,6 +160,14 @@ export class AccountRecoveryDialogComponent {
    */
   protected readonly coveredWithoutTwoStep = signal(false);
 
+  /**
+   * Keykeeper: their own membership, where the organization's rule requires
+   * two-step login of them. Resetting their own would leave them without a
+   * method that counts, so it isn't offered: their two-step recovery code
+   * does it, keeping the old method until a new one is set up.
+   */
+  protected readonly ownWhileCovered = signal(false);
+
   constructor(
     @Inject(DIALOG_DATA) protected readonly dialogData: AccountRecoveryDialogData,
     private readonly accountService: AccountService,
@@ -171,17 +179,36 @@ export class AccountRecoveryDialogComponent {
     private readonly toastService: ToastService,
     private readonly keykeeperApi: KeykeeperMspApiService,
   ) {
-    if (!this.dialogData.twoFactorEnabled) {
-      void this.offerResetWhereTheRuleCovers();
-    }
+    void this.offerResetWhereTheRuleCovers();
   }
 
-  /** Keykeeper: offers "Reset two-step login" where the rule covers the member. */
+  /**
+   * Keykeeper: offers "Reset two-step login" where the rule covers a member
+   * with none, and never on your own membership while it covers you.
+   */
   private async offerResetWhereTheRuleCovers() {
+    const me = (await firstValueFrom(this.accountService.activeAccount$))?.id;
+    const own = me != null && me === this.dialogData.userId;
+    if (this.dialogData.twoFactorEnabled && !own) {
+      return;
+    }
     const setting = await this.keykeeperApi
       .getOrgAdminTwoStep(this.dialogData.organizationId)
       .catch((): null => null);
     if (setting == null) {
+      return;
+    }
+    if (own) {
+      const type = this.dialogData.organizationUserType;
+      const covered =
+        setting.everyone === true ||
+        (setting.required &&
+          (type === OrganizationUserType.Owner || type === OrganizationUserType.Admin));
+      if (covered) {
+        this.ownWhileCovered.set(true);
+        this.form.controls.resetTwoFactor.setValue(false);
+        this.form.controls.resetTwoFactor.disable();
+      }
       return;
     }
     const id = this.dialogData.organizationUserId;

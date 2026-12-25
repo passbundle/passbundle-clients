@@ -20,15 +20,25 @@ import { AccountRecoveryDialogComponent } from "./account-recovery-dialog.compon
 // up two-step login").
 describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
   const organizationId = "org-id" as OrganizationId;
-  const member = { id: "member-id", userId: "user-id", email: "erin@example.test", name: "Erin", role: "admin" };
+  const member = {
+    id: "member-id",
+    userId: "user-id",
+    email: "erin@example.test",
+    name: "Erin",
+    role: "admin",
+  };
 
-  async function dialogFor(twoFactorEnabled: boolean, setting: unknown) {
+  async function dialogFor(
+    twoFactorEnabled: boolean,
+    setting: unknown,
+    options: { me?: string; type?: OrganizationUserType } = {},
+  ) {
     const api = mock<KeykeeperMspApiService>();
     api.getOrgAdminTwoStep.mockImplementation(() =>
       setting instanceof Error ? Promise.reject(setting) : Promise.resolve(setting as any),
     );
     const accountService = mock<AccountService>();
-    accountService.activeAccount$ = of(null);
+    accountService.activeAccount$ = of(options.me ? ({ id: options.me } as any) : null);
     await TestBed.configureTestingModule({
       imports: [AccountRecoveryDialogComponent],
       providers: [
@@ -41,7 +51,7 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
             organizationUserId: member.id,
             userId: member.userId,
             organizationId,
-            organizationUserType: OrganizationUserType.Admin,
+            organizationUserType: options.type ?? OrganizationUserType.Admin,
             twoFactorEnabled,
           },
         },
@@ -49,7 +59,10 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
         { provide: DialogRef, useValue: mock<DialogRef>() },
         { provide: I18nService, useValue: mock<I18nService>() },
         { provide: PolicyService, useValue: mock<PolicyService>() },
-        { provide: OrganizationUserResetPasswordService, useValue: mock<OrganizationUserResetPasswordService>() },
+        {
+          provide: OrganizationUserResetPasswordService,
+          useValue: mock<OrganizationUserResetPasswordService>(),
+        },
         { provide: ToastService, useValue: mock<ToastService>() },
         { provide: KeykeeperMspApiService, useValue: api },
       ],
@@ -91,6 +104,29 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
       expect(component.coveredWithoutTwoStep()).toBe(false);
       TestBed.resetTestingModule();
     }
+  });
+
+  it("isn't offered on your own membership while the rule covers you, whatever you have", async () => {
+    for (const twoFactorEnabled of [true, false]) {
+      const { component } = await dialogFor(
+        twoFactorEnabled,
+        { required: true, notSetUp: [], msp: null },
+        { me: member.userId, type: OrganizationUserType.Owner },
+      );
+      expect(component.form.controls.resetTwoFactor.enabled).toBe(false);
+      expect(component.ownWhileCovered()).toBe(true);
+      TestBed.resetTestingModule();
+    }
+  });
+
+  it("is offered on your own membership where no rule covers you, as before", async () => {
+    const { component } = await dialogFor(
+      true,
+      { required: false, notSetUp: [], msp: null },
+      { me: member.userId, type: OrganizationUserType.Owner },
+    );
+    expect(component.form.controls.resetTwoFactor.enabled).toBe(true);
+    expect(component.ownWhileCovered()).toBe(false);
   });
 
   it("is offered as before for a member with two-step login, without asking", async () => {

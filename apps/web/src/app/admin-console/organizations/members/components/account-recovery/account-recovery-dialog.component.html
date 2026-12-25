@@ -20,7 +20,9 @@
       <bit-form-control>
         <input type="checkbox" bitCheckbox formControlName="resetTwoFactor" />
         <bit-label>{{ "resetTwoStepLogin" | i18n }}</bit-label>
-        @if (coveredWithoutTwoStep()) {
+        @if (ownWhileCovered()) {
+          <bit-hint>{{ "keykeeperResetOwnTwoStep" | i18n }}</bit-hint>
+        } @else if (coveredWithoutTwoStep()) {
           <bit-hint>{{ "keykeeperResetTwoStepNoneYet" | i18n }}</bit-hint>
         } @else {
           <bit-hint *ngIf="twoFactorPolicyEnabled$ | async">{{

@@ -1424,15 +1424,13 @@ describe("VaultComponent", () => {
   });
 
   describe("NewExperienceDialog", () => {
-    function initVault() {
-      const fixture = TestBed.createComponent(VaultComponent);
-      void fixture.componentInstance.ngOnInit();
-      tick();
-    }
+    afterEach(() => {
+      nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
+      configSvc.getFeatureFlag$.mockImplementation((_flag: string) => of(false));
+    });
 
-    beforeEach(() => {
-      newExperienceDialogSpy.mockClear();
-      newExperienceDialogSpy.mockResolvedValue(NewExperienceDialogResult.Dismissed);
+    // Keykeeper: upstream announces its own redesign with it, in pictures of its own product.
+    it("never opens, even where upstream's would", fakeAsync(() => {
       nudgesSvc.showNudgeSpotlight$.mockImplementation((type: NudgeType) =>
         of(type === NudgeType.Vfo1NewExperience),
       );
@@ -1441,78 +1439,12 @@ describe("VaultComponent", () => {
       );
       introCarouselState$.next(true);
       serverSettings$.next(new ServerSettings());
-    });
 
-    afterEach(() => {
-      nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
-      configSvc.getFeatureFlag$.mockImplementation((_flag: string) => of(false));
-    });
-
-    it("opens the dialog when the nudge is active and onboarding was already dismissed", fakeAsync(() => {
-      initVault();
-
-      expect(newExperienceDialogSpy).toHaveBeenCalledWith(
-        expect.any(Object),
-        expect.objectContaining({
-          userId: "user-1",
-          lightImgSrc: expect.stringContaining("new-experience.light.png"),
-          darkImgSrc: expect.stringContaining("new-experience.dark.png"),
-        }),
-      );
-    }));
-
-    it("leaves dismissing the nudge to the dialog's actions", fakeAsync(() => {
-      newExperienceDialogSpy.mockReturnValue(new Promise(() => {}));
-
-      initVault();
-
-      expect(nudgesSvc.dismissNudge).not.toHaveBeenCalledWith(
-        NudgeType.Vfo1NewExperience,
-        expect.anything(),
-      );
-    }));
-
-    it("does not open the dialog when the nudge is already dismissed", fakeAsync(() => {
-      nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
-
-      initVault();
+      const fixture = TestBed.createComponent(VaultComponent);
+      void fixture.componentInstance.ngOnInit();
+      tick();
 
       expect(newExperienceDialogSpy).not.toHaveBeenCalled();
-    }));
-
-    it("does not open the dialog for a user who has not dismissed the onboarding welcome", fakeAsync(() => {
-      introCarouselState$.next(false);
-
-      initVault();
-
-      expect(newExperienceDialogSpy).not.toHaveBeenCalled();
-    }));
-
-    it("does not open the dialog when the server suppresses onboarding interstitials", fakeAsync(() => {
-      serverSettings$.next(new ServerSettings({ suppressOnboardingInterstitials: true }));
-
-      initVault();
-
-      expect(newExperienceDialogSpy).not.toHaveBeenCalled();
-    }));
-
-    it("does not open the dialog when the vfo1-foundation flag is off", fakeAsync(() => {
-      configSvc.getFeatureFlag$.mockImplementation((_flag: string) => of(false));
-
-      initVault();
-
-      expect(newExperienceDialogSpy).not.toHaveBeenCalled();
-    }));
-
-    it("leaves the nudge undismissed when the dialog never opens", fakeAsync(() => {
-      introCarouselState$.next(false);
-
-      initVault();
-
-      expect(nudgesSvc.dismissNudge).not.toHaveBeenCalledWith(
-        NudgeType.Vfo1NewExperience,
-        expect.anything(),
-      );
     }));
   });
 });

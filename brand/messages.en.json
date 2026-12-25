@@ -3455,6 +3455,39 @@
   "keykeeperForgotSignsOutHere": {
     "message": "Getting back in with your recovery code starts signed out. Signing out removes your vault from this device, with its PIN and biometric unlock. If either still opens your vault, use it instead."
   },
+  "keykeeperForgotNoCode": {
+    "message": "If you don't have a recovery code"
+  },
+  "keykeeperForgotAskCompany": {
+    "message": "Ask an owner or admin of your company. If its account recovery covers you, they can set a new master password for you."
+  },
+  "keykeeperForgotAskEmergencyContact": {
+    "message": "If you gave someone emergency access, ask them to request it. They can get into your vault once the wait you chose is over."
+  },
+  "keykeeperForgotOtherDevice": {
+    "message": "If one of your devices still opens your vault with a PIN, your fingerprint, or your face, copy your passwords from there before you sign out of it."
+  },
+  "keykeeperForgotNobody": {
+    "message": "If none of these is possible, for example because you're your company's only owner, nobody can open your vault. The people who run PassBundle don't have your master password and can't reset it."
+  },
+  "keykeeperStartOverHelp": {
+    "message": "What we can do is help you start again with an empty vault."
+  },
+  "keykeeperStartOverHelpOwnServer": {
+    "message": "The person who runs this server can help you start again with an empty vault."
+  },
+  "keykeeperOnlyOwnerHelp": {
+    "message": "If you can't sign in to do that, we can help."
+  },
+  "keykeeperOnlyOwnerHelpOwnServer": {
+    "message": "If you can't sign in to do that, ask the person who runs this server."
+  },
+  "keykeeperContactUs": {
+    "message": "Contact us"
+  },
+  "keykeeperBackToSignIn": {
+    "message": "Back to sign in"
+  },
   "keykeeperRecoveryUseMyCode": {
     "message": "Use my recovery code"
   },
@@ -4231,6 +4264,40 @@
   },
   "keykeeperDeleteByEmailStarted": {
     "message": "Your account will be deleted in 7 days. Every device you're signed in on, and your email, can keep it until then."
+  },
+  "keykeeperDeleteCanKeep": {
+    "message": "To cancel this request, use the link in your email, or any device you're signed in on."
+  },
+  "keykeeperDeleteOnlyOwner": {
+    "message": "You're the only owner of $NAME$, so your account won't be deleted unless you first make someone else an owner or delete $NAME$.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperDeleteOnlyOwnerOfSeveral": {
+    "message": "You're the only owner of $NAMES$, so your account won't be deleted unless you first make someone else an owner of each or delete them.",
+    "placeholders": {
+      "names": {
+        "content": "$1",
+        "example": "Harbor Dental and Lopez Family"
+      }
+    }
+  },
+  "keykeeperDeleteOnlyOwnerUntil": {
+    "message": "If you do that before $DATE$ at $TIME$, it will be deleted then.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 31"
+      },
+      "time": {
+        "content": "$2",
+        "example": "6:33 PM"
+      }
+    }
   },
   "keykeeperDeleteByEmailStartedOn": {
     "message": "Your account will be deleted on $DATE$ at $TIME$. Every device you're signed in on, and your email, can keep it until then.",

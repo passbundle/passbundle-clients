@@ -225,7 +225,7 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   // it: a name, which nothing before this page asked for, and for a business
   // member, who could get them back in if they forget their master password.
   private readonly keykeeperApi = inject(ApiService, { optional: true });
-  private keykeeperInvitation: KeykeeperInvitation | null = null;
+  protected keykeeperInvitation: KeykeeperInvitation | null = null;
   private keykeeperInvitationEnded = false;
   /** The server didn't say, so the page offers to ask again and nothing else. */
   private keykeeperInvitationUnknown = false;
@@ -271,6 +271,9 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   }
 
   private async keykeeperOpenForm(qParams: Params): Promise<void> {
+    // Keykeeper: what the last try learned, which says nothing of this one:
+    // the invitation may be gone since, and then nothing is asked.
+    this.keykeeperInvitationUnknown = false;
     const invitePresent = await this.initOrgInviteFlowIfPresent();
     // Keykeeper: until the server has said what the invitation is, nobody
     // chooses a master password: the page couldn't tell whether to offer a way
@@ -754,7 +757,6 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   }
 
   private async keykeeperAskAbout(invite: OrganizationInvite): Promise<void> {
-    this.keykeeperInvitationUnknown = false;
     if (invite.kind !== OrgInviteKind.Direct) {
       return;
     }

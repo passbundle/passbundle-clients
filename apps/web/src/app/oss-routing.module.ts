@@ -99,8 +99,6 @@ import { KeykeeperPersonalPlanComponent } from "./keykeeper/plan/personal-plan.c
 import { keykeeperPersonalPlanGuard } from "./keykeeper/plan/plan-pages";
 import { FrontendLayoutComponent } from "./layouts/frontend-layout.component";
 import { UserLayoutComponent } from "./layouts/user-layout.component";
-import { RequestSMAccessComponent } from "./secrets-manager/secrets-manager-landing/request-sm-access.component";
-import { SMLandingComponent } from "./secrets-manager/secrets-manager-landing/sm-landing.component";
 import { AppearanceComponent } from "./settings/appearance.component";
 import { DomainRulesComponent } from "./settings/domain-rules.component";
 import { CredentialGeneratorComponent } from "./tools/credential-generator/credential-generator.component";
@@ -110,8 +108,6 @@ import { AccessComponent, SendAccessExplainerComponent } from "./tools/send/send
 import { SendComponent } from "./tools/send/send.component";
 import { BrowserExtensionPromptInstallComponent } from "./vault/components/browser-extension-prompt/browser-extension-prompt-install.component";
 import { BrowserExtensionPromptComponent } from "./vault/components/browser-extension-prompt/browser-extension-prompt.component";
-import { SetupExtensionComponent } from "./vault/components/setup-extension/setup-extension.component";
-import { setupExtensionRedirectGuard } from "./vault/guards/setup-extension-redirect.guard";
 import { VaultModule } from "./vault/individual-vault/vault.module";
 import { MyFoldersComponent } from "./vault/my-folders/my-folders.component";
 
@@ -862,20 +858,6 @@ const routes: Routes = [
         } satisfies AnonLayoutWrapperData,
       },
       {
-        path: "setup-extension",
-        data: {
-          hideCardWrapper: true,
-          pageIcon: null,
-          maxWidth: "4xl",
-        } satisfies AnonLayoutWrapperData,
-        children: [
-          {
-            path: "",
-            component: SetupExtensionComponent,
-          },
-        ],
-      },
-      {
         // Keykeeper: just signed up, so an offer to bring passwords over.
         path: "setup-import",
         canActivate: [authGuard],
@@ -918,7 +900,6 @@ const routes: Routes = [
           setUpMspRedirectGuard,
           setupImportRedirectGuard,
           premiumInterestRedirectGuard,
-          setupExtensionRedirectGuard,
         ],
         loadChildren: () => VaultModule,
       },
@@ -952,16 +933,6 @@ const routes: Routes = [
         component: MyFoldersComponent,
         canActivate: [canAccessFeature(FeatureFlag.VFO1Foundation, true, "/vault")],
         data: { titleId: "myFolders" } satisfies RouteDataProperties,
-      },
-      {
-        path: "sm-landing",
-        component: SMLandingComponent,
-        data: { titleId: "moreProductsFromBitwarden" },
-      },
-      {
-        path: "request-sm-access",
-        component: RequestSMAccessComponent,
-        data: { titleId: "requestAccessToSecretsManager" },
       },
       {
         path: "create-organization",

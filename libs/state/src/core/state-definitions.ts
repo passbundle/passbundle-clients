@@ -244,13 +244,6 @@ export const SECURITY_TASKS_DISK = new StateDefinition("securityTasks", "disk");
 export const AT_RISK_PASSWORDS_PAGE_DISK = new StateDefinition("atRiskPasswordsPage", "disk");
 export const NOTIFICATION_DISK = new StateDefinition("notifications", "disk");
 export const NUDGES_DISK = new StateDefinition("nudges", "disk", { web: "disk-local" });
-export const SETUP_EXTENSION_DISMISSED_DISK = new StateDefinition(
-  "setupExtensionDismissed",
-  "disk",
-  {
-    web: "disk-local",
-  },
-);
 export const VAULT_WELCOME_DIALOG_DISK = new StateDefinition("vaultWelcomeDialog", "disk", {
   web: "disk-local",
 });

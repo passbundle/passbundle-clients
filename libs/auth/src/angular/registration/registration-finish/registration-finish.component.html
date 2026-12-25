@@ -59,6 +59,7 @@
       <auth-input-password
         [email]="email"
         [keykeeperAccount]="keykeeperAccount ?? undefined"
+        [keykeeperOrganizationResets]="keykeeperInvitation?.resetBy != null"
         [flow]="inputPasswordFlow"
         [masterPasswordPolicyOptions]="masterPasswordPolicyOptions"
         [loading]="submitting"

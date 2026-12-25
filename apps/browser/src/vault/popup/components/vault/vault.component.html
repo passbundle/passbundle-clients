@@ -47,6 +47,15 @@
     slot="full-width-notice"
     [class.!tw-hidden]="selection.active()"
   />
+  <!-- Keykeeper: a reminder for someone nobody could get back in; not beside logins to fill here,
+       and after the notices under it here (noticeTurn) -->
+  <app-keykeeper-way-back-reminder
+    #wayBackReminder
+    slot="full-width-notice"
+    [class.!tw-hidden]="
+      selection.active() || hasLoginsToFill() || noticeTurn() !== 'wayBackReminder'
+    "
+  />
   <!-- Keykeeper: a trial ending, a payment due, or an organization's plan having ended (DESIGN.md, "Plans and billing") -->
   <billing-keykeeper-plan-banners slot="full-width-notice" [inExtension]="true" />
 
@@ -104,13 +113,32 @@
     }
     <!-- Keykeeper: organizations waiting for this person to turn on two-step login -->
     <app-keykeeper-two-step-needed
+      #twoStepNeeded
       class="tw-mb-3 tw-block"
-      [class.!tw-hidden]="selection.active()"
+      [class.!tw-hidden]="selection.active() || noticeTurn() !== 'twoStepNeeded'"
+    />
+    <!-- Keykeeper: organizations this person joined and isn't in yet, and what lets them in -->
+    <auth-keykeeper-waiting-to-join
+      #waitingToJoin
+      [class.!tw-hidden]="selection.active() || noticeTurn() !== 'waitingToJoin'"
     />
     <!-- Keykeeper: a nudge about two-step login, for someone whom no rule covers with none or with email codes alone -->
-    <app-keykeeper-two-step-nudge [class.!tw-hidden]="selection.active()" />
-    <!-- Keykeeper: what an organization did with the browser's own card and address autofill here -->
-    <app-keykeeper-browser-autofill-notice [class.!tw-hidden]="selection.active()" />
+    <app-keykeeper-two-step-nudge
+      #twoStepNudge
+      [class.!tw-hidden]="selection.active() || noticeTurn() !== 'twoStepNudge'"
+    />
+    <!-- Keykeeper: what an organization did with the browser's own card and address autofill here,
+         and its offer to bring in what the browser saved -->
+    <app-keykeeper-browser-autofill-notice
+      #autofillNote
+      what="note"
+      [class.!tw-hidden]="selection.active() || noticeTurn() !== 'autofillNote'"
+    />
+    <app-keykeeper-browser-autofill-notice
+      #autofillOffer
+      what="offer"
+      [class.!tw-hidden]="selection.active() || noticeTurn() !== 'autofillOffer'"
+    />
     @if (vaultState === VaultStateEnum.Empty && !vfo1Enabled()) {
       <vault-organization-user-notifications
         class="-tw-mx-5 -tw-mt-3 tw-flex tw-flex-col tw-px-2 tw-mb-3"
@@ -128,7 +156,10 @@
         ></vault-organization-user-notifications>
       }
 
-      @if (!selection.active() && (showHasItemsVaultSpotlight$ | async)) {
+      <!-- Keykeeper: after the notices above (noticeTurn) -->
+      @if (
+        !selection.active() && noticeTurn() === "welcome" && (showHasItemsVaultSpotlight$ | async)
+      ) {
         <div class="tw-mb-4">
           <bit-callout
             [title]="'hasItemsVaultNudgeTitle' | i18n"

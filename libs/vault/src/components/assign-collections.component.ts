@@ -11,6 +11,7 @@ import {
   OnInit,
   Output,
   output,
+  signal,
   ViewChild,
 } from "@angular/core";
 import { toObservable } from "@angular/core/rxjs-interop";
@@ -51,6 +52,7 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { ProductTierType } from "@bitwarden/common/billing/enums";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { CipherId, CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
@@ -119,6 +121,13 @@ export type CollectionAssignmentResult = UnionOfValues<typeof CollectionAssignme
 
 const MY_VAULT_ID = "MyVault";
 
+/** Keykeeper: Assign stopped before anything was sent to the server, and why. */
+class NothingSentError extends Error {
+  constructor(readonly reason: unknown) {
+    super("Assign sent nothing.");
+  }
+}
+
 // Sentinel substituted for the organization name so a fully translated sentence can be split
 // around it, letting the org name be italicized in the template without embedding markup in (or
 // splitting up) the translated string.
@@ -144,6 +153,10 @@ const ORG_NAME_TOKEN = "\uFFFC";
 })
 export class AssignCollectionsComponent implements OnInit, OnDestroy, AfterViewInit {
   protected vfo1TerminologyService = inject(Vfo1TerminologyService);
+  private readonly logService = inject(LogService);
+
+  /** Keykeeper: the last press of Assign sent nothing, which the window says until the next one. */
+  protected readonly nothingSent = signal(false);
 
   /**
    * The terminology flag resolves asynchronously, so track it as a stream rather than reading it
@@ -383,7 +396,23 @@ export class AssignCollectionsComponent implements OnInit, OnDestroy, AfterViewI
     return this.i18nService.t("assign");
   }
 
+  // Keykeeper: when Assign stops before anything is sent, the window says so and stays open with
+  // what was chosen (DESIGN.md, "When Assign can't send anything"). Everything else that goes wrong
+  // is shown as before, by bitSubmit.
   submit = async () => {
+    this.nothingSent.set(false);
+    try {
+      await this.assign();
+    } catch (e) {
+      if (!(e instanceof NothingSentError)) {
+        throw e;
+      }
+      this.logService.error("Keykeeper: Assign sent nothing.", e.reason);
+      this.nothingSent.set(true);
+    }
+  };
+
+  private async assign() {
     this.formGroup.markAllAsTouched();
 
     if (this.formGroup.invalid) {
@@ -429,7 +458,7 @@ export class AssignCollectionsComponent implements OnInit, OnDestroy, AfterViewI
     }
 
     this.onCollectionAssign.emit(CollectionAssignmentResult.Saved);
-  };
+  }
 
   private sortItems = (a: SelectItemView, b: SelectItemView) =>
     this.i18nService.collator.compare(a.labelName, b.labelName);
@@ -696,8 +725,13 @@ export class AssignCollectionsComponent implements OnInit, OnDestroy, AfterViewI
 
   private async updateAssignedCollections(cipherView: CipherView, userId: UserId) {
     const { collections } = this.formGroup.getRawValue();
+    const assignedBefore = cipherView.collectionIds;
     cipherView.collectionIds = collections.map((i) => i.id as CollectionId);
-    const { cipher } = await this.cipherService.encrypt(cipherView, userId);
+    // Keykeeper: the item is the list's own, so it goes back to the folders it's really in.
+    const { cipher } = await this.cipherService.encrypt(cipherView, userId).catch((e: unknown) => {
+      cipherView.collectionIds = assignedBefore;
+      throw new NothingSentError(e);
+    });
     if (this.params.isSingleCipherAdmin) {
       await this.cipherService.saveCollectionsWithServerAdmin(cipher);
     } else {

@@ -106,6 +106,7 @@ describe("the popup's nudge about two-step login", () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(callout()).toBeNull();
+    expect(fixture.componentInstance.showing()).toBe(false);
     expect(send).toHaveBeenCalledWith(
       "POST",
       "/keykeeper/two-step-nudge/dismiss",
@@ -118,9 +119,15 @@ describe("the popup's nudge about two-step login", () => {
   it("shows the first nudge for an older server's show, and nothing when it says neither", async () => {
     await show({ show: true });
     expect(callout()?.textContent).toContain("Add two-step login");
+    // What the notice after it waits for (vault.component's noticeTurn).
+    expect(fixture.componentInstance.showing()).toBe(true);
     TestBed.resetTestingModule();
     await show({ show: false, nudge: null });
     expect(callout()).toBeNull();
+    expect(fixture.componentInstance.showing()).toBe(false);
+    expect(
+      TestBed.createComponent(KeykeeperTwoStepNudgeComponent).componentInstance.showing(),
+    ).toBeNull();
   });
 
   it("shows the usual nudge before 7 days after skipping, and nothing once two-step login is on", async () => {

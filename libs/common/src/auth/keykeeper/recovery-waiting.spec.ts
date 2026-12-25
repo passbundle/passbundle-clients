@@ -307,6 +307,33 @@ describe("Keykeeper recovery waiting and notices", () => {
       expect(del.whenEnds).toBeNull();
       expect(del.cancelLabel).toBe("Keep my account");
     });
+
+    it.each([
+      [
+        ["Harbor Print Co"],
+        "You're the only owner of Harbor Print Co, so your account won't be deleted unless you first make someone else an owner or delete Harbor Print Co. If you do that before 22 December at 10:41, it will be deleted then.",
+      ],
+      [
+        ["Delgado Family", "Harbor Print Co"],
+        "You're the only owner of Delgado Family and Harbor Print Co, so your account won't be deleted unless you first make someone else an owner of each or delete them. If you do that before 22 December at 10:41, it will be deleted then.",
+      ],
+    ])("doesn't say an organization's only owner will be deleted: %j", async (names, said) => {
+      const api = mock<ApiService>();
+      api.send.mockResolvedValue({
+        data: [
+          {
+            id: "req-1",
+            kind: "delete",
+            endsAt: "2026-12-22T10:41:00.000000Z",
+            onlyOwnerOf: names,
+          },
+        ],
+      });
+      const [request] = (await keykeeperListWaitingRecoveries(api)).data;
+      const words = keykeeperWaitingRecoveryWords(request, translate, "en-GB", "UTC");
+      expect(words.lead).toBe(said);
+      expect(words.cancelLabel).toBe("Keep my account");
+    });
   });
 
   describe("after-cancel fixes and recent words", () => {

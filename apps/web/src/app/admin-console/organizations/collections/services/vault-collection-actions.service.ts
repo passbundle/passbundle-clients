@@ -2,12 +2,22 @@ import { DestroyRef, inject, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Router } from "@angular/router";
 import { combineLatest, firstValueFrom, lastValueFrom, Observable, Subject } from "rxjs";
-import { distinctUntilChanged, filter, map, shareReplay, switchMap } from "rxjs/operators";
+import {
+  distinctUntilChanged,
+  filter,
+  map,
+  shareReplay,
+  switchMap,
+  withLatestFrom,
+} from "rxjs/operators";
 
 import { CollectionService } from "@bitwarden/admin-console/common";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
-import { CollectionAdminView } from "@bitwarden/common/admin-console/models/collections";
+import {
+  CollectionAdminView,
+  Unassigned,
+} from "@bitwarden/common/admin-console/models/collections";
 import { Organization } from "@bitwarden/common/admin-console/models/domain/organization";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
@@ -18,7 +28,7 @@ import { getById } from "@bitwarden/common/platform/misc";
 import { CollectionId, UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { DialogService, ToastService } from "@bitwarden/components";
-import { RoutedVaultFilterService, Vfo1TerminologyService } from "@bitwarden/vault";
+import { All, RoutedVaultFilterService, Vfo1TerminologyService } from "@bitwarden/vault";
 
 import { CollectionPermission } from "../../shared/components/access-selector";
 import {
@@ -82,6 +92,35 @@ export class VaultCollectionActionsService {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe(() => this._refresh$.next());
+
+    // Keykeeper: the open shared folder isn't among the organization's anymore (a colleague deleted
+    // it, or the person can't reach it), so go to all of them. Its page is empty and has the
+    // organization's name, as if no folder were left (DESIGN.md, "Thrown out of a shared folder by
+    // a sync"). An empty list doesn't count: an answer that isn't a list, like a proxy's page, reads
+    // the same.
+    this.vaultCollectionService.allCollectionsWithoutUnassigned$
+      .pipe(
+        withLatestFrom(this.filter$),
+        filter(
+          ([collections, { collectionId }]) =>
+            collectionId !== undefined &&
+            collectionId !== All &&
+            collectionId !== Unassigned &&
+            collections.length > 0 &&
+            !collections.some((c) => c.id === collectionId),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: () => {
+          void this.router.navigate([], {
+            queryParams: this.vfo1TerminologyService.collectionQueryParams(null),
+            queryParamsHandling: "merge",
+            replaceUrl: true,
+          });
+        },
+        error: (e: unknown) => this.logService.error(e),
+      });
   }
 
   private refresh(): void {

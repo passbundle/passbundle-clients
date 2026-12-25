@@ -1154,6 +1154,9 @@
     "twoStepLoginOrganizationSsoDesc": {
       "message": "If your organization uses single sign-on, your identity provider may already require two-step login."
     },
+    "logInBelowUsingYourSingleUseRecoveryCode": {
+      "message": "Sign in below with your single-use recovery code. If your organization requires two-step login, you'll set up a new method next, and your old ones work until then. Otherwise this turns off two-step login."
+    },
     "twoStepLoginTeamsDesc": {
       "message": "Each person sets up two-step login for their own account, in their own settings."
     }

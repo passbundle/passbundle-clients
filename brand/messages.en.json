@@ -1151,6 +1151,9 @@
   "keykeeperTwoStepSetupTitle": {
     "message": "Set up two-step login"
   },
+  "keykeeperResetTwoStepNoneYet": {
+    "message": "They have no two-step login yet. Resetting it gives them 7 days to sign in with a code sent to their email and set it up."
+  },
   "keykeeperTwoStepSetupInWebVault": {
     "message": "Two-step login is required for your role by $NAMES$. Sign in to the web vault at $URL$ to set it up with an authenticator app, a security key or passkey, or Duo, then sign in here again.",
     "placeholders": {

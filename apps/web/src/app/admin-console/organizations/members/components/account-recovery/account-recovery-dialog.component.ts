@@ -147,7 +147,11 @@ export class AccountRecoveryDialogComponent {
 
   protected readonly form = this.formBuilder.group({
     resetMasterPassword: [true],
-    resetTwoFactor: [{ value: false, disabled: !this.dialogData.twoFactorEnabled }],
+    // Keykeeper: offered to someone with no two-step login too, where it gives
+    // them 7 days to sign in with a code sent to their email and set it up
+    // (DESIGN.md, "The two-step recovery code where a company requires
+    // two-step login").
+    resetTwoFactor: [false],
   });
 
   constructor(

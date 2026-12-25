@@ -14,10 +14,7 @@ import { ServerSettings } from "@bitwarden/common/platform/models/domain/server-
 import { UserId } from "@bitwarden/common/types/guid";
 import { DialogRef, DialogService } from "@bitwarden/components";
 import { LogService } from "@bitwarden/logging";
-import {
-  CoachmarkService,
-  VaultItemsTransferService,
-} from "@bitwarden/vault";
+import { CoachmarkService, VaultItemsTransferService } from "@bitwarden/vault";
 
 import {
   AutoConfirmPolicy,

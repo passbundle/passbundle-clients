@@ -21,7 +21,6 @@ import {
   take,
 } from "rxjs";
 
-import { KeykeeperMspRequests, WaitingToJoin } from "@bitwarden/admin-console/common";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
@@ -30,11 +29,23 @@ import { SyncService } from "@bitwarden/common/platform/sync";
 import { CalloutModule } from "@bitwarden/components";
 
 /**
+ * An organization the person joined and isn't in yet: whether an owner's or
+ * admin's app lets them in on its own, or someone has to, and whether only an
+ * owner can.
+ */
+export type WaitingToJoin = {
+  organizationId: string;
+  name: string;
+  automatic: boolean;
+  ownersOnly: boolean;
+};
+
+/**
  * Keykeeper: for someone who joined an organization and isn't in it yet, why
  * none of its logins show, and what lets them in: an owner's or admin's web
  * vault or extension the next time it's open, or one of them choosing to.
- * Never how long, since that's up to them. It goes away by itself once they're in, and nothing
- * shows otherwise. See DESIGN.md, "Joining".
+ * Never how long, since that's up to them. It goes away by itself once they're
+ * in, and nothing shows otherwise. See DESIGN.md, "Joining".
  */
 @Component({
   selector: "auth-keykeeper-waiting-to-join",
@@ -52,7 +63,7 @@ export class KeykeeperWaitingToJoinComponent implements OnInit {
   /** Where the logins show up: "here", on a page that lists them. */
   readonly where = input("here");
 
-  private readonly requests = new KeykeeperMspRequests(inject(ApiService));
+  private readonly apiService = inject(ApiService);
   private readonly accountService = inject(AccountService);
   private readonly organizationService = inject(OrganizationService);
   private readonly syncService = inject(SyncService);
@@ -72,11 +83,9 @@ export class KeykeeperWaitingToJoinComponent implements OnInit {
           // Asked again after each sync for as long as something is waiting:
           // being let in brings one.
           const synced$ = this.syncService.lastSync$(userId).pipe(skip(1), take(1));
-          const answers$ = from(this.requests.waitingToJoin()).pipe(
+          const answers$ = from(this.ask()).pipe(
             expand((waiting) =>
-              waiting.length === 0
-                ? EMPTY
-                : synced$.pipe(switchMap(() => this.requests.waitingToJoin())),
+              waiting.length === 0 ? EMPTY : synced$.pipe(switchMap(() => this.ask())),
             ),
           );
           // And whatever the server last said, never one they're in already.
@@ -89,6 +98,17 @@ export class KeykeeperWaitingToJoinComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((waiting) => this.waiting.set(waiting));
+  }
+
+  /** None from a server that doesn't say, or one that can't be reached. */
+  private async ask(): Promise<WaitingToJoin[]> {
+    try {
+      const path = "/keykeeper/organizations/waiting-to-join";
+      const answer = await this.apiService.send("GET", path, null, true, true);
+      return answer?.data ?? [];
+    } catch {
+      return [];
+    }
   }
 
   protected sentence(organization: WaitingToJoin): string {

@@ -135,7 +135,11 @@ describe("VerifyRecoverDeleteComponent", () => {
           {
             provide: ActivatedRoute,
             useValue: {
-              queryParams: of({ userId: "user-1", token: "the.jwt.token", email: "m@example.test" }),
+              queryParams: of({
+                userId: "user-1",
+                token: "the.jwt.token",
+                email: "m@example.test",
+              }),
             },
           },
           {
@@ -173,7 +177,9 @@ describe("VerifyRecoverDeleteComponent", () => {
     it("names the person who runs the server on anyone else's", async () => {
       const el = await follow(Region.SelfHosted, ["Delgado Family", "Harbor Print Co"]);
 
-      expect(el.textContent).toContain("You're the only owner of Delgado Family and Harbor Print Co,");
+      expect(el.textContent).toContain(
+        "You're the only owner of Delgado Family and Harbor Print Co,",
+      );
       expect(el.textContent).toContain(
         "If you can't sign in to do that, ask the person who runs this server.",
       );

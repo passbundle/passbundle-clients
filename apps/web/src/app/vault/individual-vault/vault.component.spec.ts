@@ -226,7 +226,8 @@ describe("VaultComponent", () => {
         { provide: BillingApiServiceAbstraction, useValue: mock<BillingApiServiceAbstraction>() },
         { provide: OrganizationWarningsService, useValue: mock<OrganizationWarningsService>() },
         { provide: PremiumUpgradePromptService, useValue: mock<PremiumUpgradePromptService>() },
-        { provide: SyncService, useValue: mock<SyncService>() },
+        // Keykeeper: what someone who just joined waits for is asked again after a sync.
+        { provide: SyncService, useValue: mock<SyncService>({ lastSync$: () => EMPTY }) },
         {
           provide: ConfigService,
           useValue: {

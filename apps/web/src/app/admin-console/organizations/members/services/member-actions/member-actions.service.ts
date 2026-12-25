@@ -322,6 +322,33 @@ export class MemberActionsService {
         break;
     }
 
+    return (
+      callingUserHasPermission && this.recoveryCovers(orgUser, organization, resetPasswordEnabled)
+    );
+  }
+
+  /**
+   * Keykeeper: account recovery covers this owner, and only another owner can
+   * use it for them, which the person looking (an admin, or a custom role that
+   * recovers accounts) isn't. Their menu says so instead of leaving it out.
+   */
+  onlyAnOwnerCanRecover(
+    orgUser: OrganizationUserView,
+    organization: Organization,
+    resetPasswordEnabled: boolean,
+  ): boolean {
+    return (
+      orgUser.type === OrganizationUserType.Owner &&
+      organization.type !== OrganizationUserType.Owner &&
+      this.recoveryCovers(orgUser, organization, resetPasswordEnabled)
+    );
+  }
+
+  private recoveryCovers(
+    orgUser: OrganizationUserView,
+    organization: Organization,
+    resetPasswordEnabled: boolean,
+  ): boolean {
     const statusAllowed =
       orgUser.status === OrganizationUserStatusType.Confirmed ||
       orgUser.status === OrganizationUserStatusType.Revoked ||
@@ -329,7 +356,6 @@ export class MemberActionsService {
 
     return (
       organization.canManageUsersPassword &&
-      callingUserHasPermission &&
       organization.useResetPassword &&
       organization.hasPublicAndPrivateKeys &&
       orgUser.resetPasswordEnrolled &&

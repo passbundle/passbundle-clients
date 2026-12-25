@@ -62,7 +62,7 @@ describe("KeykeeperWayBackReminderComponent", () => {
     await render({ known: true, none: true, remind: true, onlyOwnerOf: [HARBOR] });
 
     expect(said()).toContain(
-      "You're the only owner of Harbor Print Co, and its account recovery covers everyone but you.",
+      "You're the only owner of Harbor Print Co, and its account recovery covers everyone but you. An admin can't reset an owner's master password.",
     );
     expect(links()).toEqual([
       "/settings/security/getting-back-in",

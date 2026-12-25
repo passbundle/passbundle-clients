@@ -317,6 +317,13 @@ export type SeenPassword = {
   who?: string[];
 };
 
+/** What the list says of a login besides its name: never its password or its code's key. */
+export type LoginDetails = {
+  username: string;
+  /** A one-time code is saved with it. Whoever saw the password could copy its key. */
+  hasCode: boolean;
+};
+
 /**
  * The logins whose passwords someone could see, to change when they leave:
  * in a shared folder they open where passwords aren't hidden from them
@@ -399,24 +406,45 @@ export function listNames(names: string[], locale: string | undefined): string {
 
 /**
  * The list to paste into a ticket or a spreadsheet: a header and one line per
- * login, with its name and shared folders, tab separated, and who could see
- * it when the list is several people's. Names and folders only, never a
- * username, password, or anything else in the item.
+ * login, with its name, username, and shared folders, tab separated, whether
+ * it has a one-time code, when any does, and who could see it when the list
+ * is several people's. The username, since a shop has several logins of one
+ * name. Never a password, a code or its key, or anything else in the item.
  */
 export function passwordListText(
   seen: SeenPassword[],
-  labels: { name: string; folders: string; noFolder: string; who?: string },
+  labels: {
+    name: string;
+    username: string;
+    folders: string;
+    noFolder: string;
+    code: string;
+    hasCode: string;
+    who?: string;
+  },
+  details: (itemId: string) => LoginDetails,
 ): string {
   const clean = (s: string) => s.replace(/[\t\r\n]+/g, " ").trim();
   const withWho = labels.who != null && seen.some((s) => s.who != null);
-  const lines = seen.map(
-    (s) =>
-      `${clean(s.item.name)}\t${
-        s.folders.length > 0 ? s.folders.map((f) => clean(f.name)).join(", ") : labels.noFolder
-      }${withWho ? `\t${(s.who ?? []).map(clean).join(", ")}` : ""}`,
-  );
-  const header = `${labels.name}\t${labels.folders}${withWho ? `\t${labels.who}` : ""}`;
-  return [header, ...lines].join("\n") + "\n";
+  const withCode = seen.some((s) => details(s.item.id).hasCode);
+  const line = (s: SeenPassword) => {
+    const { username, hasCode } = details(s.item.id);
+    return [
+      clean(s.item.name),
+      clean(username),
+      s.folders.length > 0 ? s.folders.map((f) => clean(f.name)).join(", ") : labels.noFolder,
+      ...(withCode ? [hasCode ? labels.hasCode : ""] : []),
+      ...(withWho ? [(s.who ?? []).map(clean).join(", ")] : []),
+    ].join("\t");
+  };
+  const header = [
+    labels.name,
+    labels.username,
+    labels.folders,
+    ...(withCode ? [labels.code] : []),
+    ...(withWho ? [labels.who] : []),
+  ].join("\t");
+  return [header, ...seen.map(line)].join("\n") + "\n";
 }
 
 type Translate = (key: string, ...args: string[]) => string;

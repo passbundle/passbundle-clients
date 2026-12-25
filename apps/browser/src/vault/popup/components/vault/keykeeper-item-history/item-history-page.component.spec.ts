@@ -364,7 +364,8 @@ describe("KeykeeperItemHistoryPageComponent", () => {
     await settle();
     expect(toastService.showToast).toHaveBeenCalledWith({
       variant: "error",
-      message: "This item changed since you opened it. Close it, open it again, and try once more.",
+      message:
+        "This item was changed somewhere else while you had it open, so nothing was saved. Copy anything you typed, close it, and open it again.",
     });
   });
 

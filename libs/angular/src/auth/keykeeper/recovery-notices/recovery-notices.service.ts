@@ -6,7 +6,7 @@
 // that stopped sending email (DESIGN.md, "Notices and Cancel", "On every
 // signed-in device").
 
-import { inject, Injectable, OnDestroy, signal } from "@angular/core";
+import { computed, inject, Injectable, OnDestroy, signal } from "@angular/core";
 import { combineLatest, firstValueFrom, Subscription } from "rxjs";
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
@@ -82,6 +82,12 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
 
   private readonly bannersSignal = signal<KeykeeperRecoveryBanner[]>([]);
   readonly banners = this.bannersSignal.asReadonly();
+  /** Whether the first check for this account is through, with an answer or without one. */
+  private readonly checked = signal(false);
+  /** Whether there's a notice; null until the first check for this account is through. */
+  readonly showing = computed(() =>
+    this.banners().length > 0 ? true : this.checked() ? false : null,
+  );
 
   private actions: KeykeeperRecoveryNoticesActions | null = null;
   private subscriptions = new Subscription();
@@ -239,7 +245,8 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
     if (this.timer != null) {
       return;
     }
-    void this.check();
+    // Another account's check may still be on its way: this one's comes right after it.
+    void this.requestCheck();
     this.timer = setInterval(() => void this.check(), KEYKEEPER_RECOVERY_WAITING_MS);
   }
 
@@ -251,6 +258,13 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
     this.activeUserId = null;
     this.pendingCheck = false;
     this.bannersSignal.set([]);
+    this.checked.set(false);
+  }
+
+  private setChecked(userId: UserId): void {
+    if (this.activeUserId === userId) {
+      this.checked.set(true);
+    }
   }
 
   private async requestCheck(): Promise<void> {
@@ -305,6 +319,7 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
       }
 
       await this.processRecentEnded(userId, appId, waiting.recent);
+      this.setChecked(userId);
 
       for (const request of waiting.data) {
         if (request.thisDevice) {
@@ -343,6 +358,7 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
     } catch (e) {
       this.logService?.debug("Keykeeper: couldn't check waiting recovery requests", e);
     } finally {
+      this.setChecked(userId);
       this.busy = false;
       if (this.pendingCheck && this.activeUserId != null) {
         this.pendingCheck = false;

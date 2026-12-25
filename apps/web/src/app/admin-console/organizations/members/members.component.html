@@ -543,6 +543,17 @@
                     >
                       <i aria-hidden="true" class="bwi bwi-key"></i> {{ "recoverAccount" | i18n }}
                     </button>
+                  } @else if (onlyAnOwnerCanRecover(u, organization, resetPasswordPolicyEnabled)) {
+                    <!-- Keykeeper: said, so nobody counts on an admin to reset an owner. -->
+                    <button
+                      type="button"
+                      bitMenuItem
+                      [disabled]="true"
+                      data-testid="only-an-owner-recovers"
+                    >
+                      <i aria-hidden="true" class="bwi bwi-key"></i>
+                      {{ "keykeeperOnlyAnOwnerRecovers" | i18n }}
+                    </button>
                   }
 
                   @if (showUserManagementControls()) {

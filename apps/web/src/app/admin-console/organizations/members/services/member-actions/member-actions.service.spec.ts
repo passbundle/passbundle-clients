@@ -671,6 +671,41 @@ describe("MemberActionsService", () => {
     });
   });
 
+  // Keykeeper: an admin's menu for an owner says who can, instead of nothing.
+  describe("onlyAnOwnerCanRecover", () => {
+    const as = (type: OrganizationUserType, more: object = {}) =>
+      ({ ...mockOrganization, type, ...more }) as Organization;
+    const row = (type: OrganizationUserType, more: object = {}) =>
+      ({ ...mockOrgUser, type, ...more }) as OrganizationUserView;
+    const { Owner, Admin, Custom, User } = OrganizationUserType;
+
+    it("is said to an admin or a custom role about an owner whom account recovery covers", () => {
+      expect(service.onlyAnOwnerCanRecover(row(Owner), as(Admin), true)).toBe(true);
+      expect(service.onlyAnOwnerCanRecover(row(Owner), as(Custom), true)).toBe(true);
+    });
+
+    it("isn't said to an owner, about anyone else, or where nobody could", () => {
+      expect(service.onlyAnOwnerCanRecover(row(Owner), as(Owner), true)).toBe(false);
+      expect(service.onlyAnOwnerCanRecover(row(User), as(Admin), true)).toBe(false);
+      expect(service.onlyAnOwnerCanRecover(row(Admin), as(Custom), true)).toBe(false);
+      expect(service.onlyAnOwnerCanRecover(row(Owner), as(Admin), false)).toBe(false);
+      expect(
+        service.onlyAnOwnerCanRecover(
+          row(Owner),
+          as(Admin, { canManageUsersPassword: false }),
+          true,
+        ),
+      ).toBe(false);
+      expect(
+        service.onlyAnOwnerCanRecover(
+          row(Owner, { resetPasswordEnrolled: false }),
+          as(Admin),
+          true,
+        ),
+      ).toBe(false);
+    });
+  });
+
   describe("allowResetPassword", () => {
     const resetPasswordEnabled = true;
 

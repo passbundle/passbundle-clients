@@ -118,6 +118,7 @@ describe("KeykeeperPlanBannersComponent", () => {
       org("org-1", "Acme Dental", KEYKEEPER_PLAN_NOT_ENFORCED, "owner"),
     ]);
     expect(banners()).toHaveLength(0);
+    expect(fixture.componentInstance.showing()).toBe(false);
   });
 
   it("tells an owner and an admin that an organization's plan has ended, and links the owner to its Plan page", async () => {
@@ -174,17 +175,42 @@ describe("KeykeeperPlanBannersComponent", () => {
     expect(link.getAttribute("rel")).toBe("noreferrer");
   });
 
+  it("in the extension, shows one at a time, the next when it's closed", async () => {
+    const until = daysFromNow(-3);
+    await render(
+      plan({ plan: "premium", state: "paymentDue", until, renews: true, storageGb: 5 }),
+      [org("org-1", "Acme Dental", plan({ state: "ended" }), "owner")],
+      true,
+    );
+    const shown = () => banners().map((b) => b.nativeElement.getAttribute("data-whose"));
+    const close = async () => {
+      banners()[0].query(By.css('[data-testid="bit-banner-close-btn"]')).nativeElement.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    expect(shown()).toEqual(["person"]);
+    await close();
+    expect(shown()).toEqual(["organization:org-1"]);
+    expect(fixture.componentInstance.showing()).toBe(true);
+    await close();
+    expect(shown()).toEqual([]);
+    expect(fixture.componentInstance.showing()).toBe(false);
+  });
+
   it("puts a banner away for the rest of the day", async () => {
     await render(plan({ plan: "free", state: null }), [
       org("org-1", "Acme Dental", plan({ state: "ended" }), "owner"),
     ]);
     expect(banners()).toHaveLength(1);
+    expect(fixture.componentInstance.showing()).toBe(true);
 
     banners()[0].query(By.css('[data-testid="bit-banner-close-btn"]')).nativeElement.click();
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(banners()).toHaveLength(0);
+    expect(fixture.componentInstance.showing()).toBe(false);
     const putAway = await firstValueFrom(
       stateProvider.getUser(USER, KEYKEEPER_PLAN_BANNERS_PUT_AWAY).state$,
     );

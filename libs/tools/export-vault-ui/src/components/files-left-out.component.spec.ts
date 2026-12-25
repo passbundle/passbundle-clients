@@ -13,6 +13,8 @@ import { LogService } from "@bitwarden/common/platform/abstractions/log.service"
 import { mockAccountServiceWith } from "@bitwarden/common/spec";
 import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
+import { CipherType } from "@bitwarden/common/vault/enums";
+import { RestrictedItemTypesService } from "@bitwarden/common/vault/services/restricted-item-types.service";
 
 import { FilesLeftOutComponent } from "./files-left-out.component";
 
@@ -21,7 +23,11 @@ const ORG = "22222222-2222-4222-8222-222222222222" as OrganizationId;
 const OTHER_ORG = "33333333-3333-4333-8333-333333333333" as OrganizationId;
 
 const files = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `file-${i}` }));
-const item = (count: number, more: object = {}) => ({ attachments: files(count), ...more });
+const item = (count: number, more: object = {}) => ({
+  type: CipherType.Login,
+  attachments: files(count),
+  ...more,
+});
 const grid = (allowed: boolean) => ({
   seePasswords: true,
   create: false,
@@ -42,6 +48,7 @@ describe("FilesLeftOutComponent", () => {
   let accountService: ReturnType<typeof mockAccountServiceWith>;
   let apiService: MockProxy<ApiService>;
   let cipherService: MockProxy<CipherService>;
+  let restricted$: BehaviorSubject<object[]>;
 
   const said = () => {
     fixture.detectChanges();
@@ -79,6 +86,13 @@ describe("FilesLeftOutComponent", () => {
     cipherService.ciphers$.mockReturnValue(ciphers$ as never);
     const collectionService = mock<CollectionService>();
     collectionService.encryptedCollections$.mockReturnValue(collections$ as never);
+    restricted$ = new BehaviorSubject<object[]>([]);
+    const restrictedItemTypesService = new RestrictedItemTypesService(
+      accountService,
+      mock(),
+      mock(),
+    );
+    Object.assign(restrictedItemTypesService, { restricted$ });
     const organizationService = mock<OrganizationService>();
     organizationService.organizations$.mockReturnValue(organizations$ as never);
     // Ours from brand/messages.en.json (a key that isn't there fails), upstream's as their keys.
@@ -94,6 +108,7 @@ describe("FilesLeftOutComponent", () => {
         { provide: I18nService, useValue: { t } },
         { provide: LogService, useValue: mock<LogService>() },
         { provide: OrganizationService, useValue: organizationService },
+        { provide: RestrictedItemTypesService, useValue: restrictedItemTypesService },
       ],
     }).compileComponents();
   });
@@ -141,6 +156,72 @@ describe("FilesLeftOutComponent", () => {
       await show({});
       accountService.activeAccountSubject.next(null);
       expect(said()).toContain("1 attached file");
+    });
+  });
+
+  describe("the items a .csv has no place for", () => {
+    const card = (more: object = {}) => item(0, { type: CipherType.Card, ...more });
+
+    it("says how many there are, with .csv chosen and no other format", async () => {
+      ciphers$.next({
+        login: item(0),
+        note: item(0, { type: CipherType.SecureNote }),
+        a: card(),
+        b: item(0, { type: CipherType.Identity }),
+        trashed: card({ deletedDate: "2026-12-25T10:00:00.000Z" }),
+        shared: card({ organizationId: ORG }),
+      });
+      await show({ format: "csv" });
+      expect(said()).toBe(
+        ".csv leaves out 2 items that aren't logins or secure notes; .json has them.",
+      );
+      for (const format of ["json", "encrypted_json", "zip"]) {
+        fixture.componentRef.setInput("format", format);
+        expect(said()).toBe("");
+      }
+      fixture.componentRef.setInput("format", "csv");
+      ciphers$.next({ login: item(0), a: card() });
+      expect(said()).toBe(
+        ".csv leaves out 1 item that isn't a login or secure note; .json has it.",
+      );
+      ciphers$.next({ login: item(0) });
+      expect(said()).toBe("");
+    });
+
+    it("comes after the files, when there are both", async () => {
+      ciphers$.next({ a: item(1, { type: CipherType.Card }) });
+      await show({ format: "csv" });
+      const callouts = (fixture.nativeElement as HTMLElement).querySelectorAll("bit-callout");
+      expect(Array.from(callouts).map((c) => c.textContent?.trim())).toEqual([
+        "1 attached file isn't in this format. To export it too, choose .zip (with attachments).",
+        ".csv leaves out 1 item that isn't a login or secure note; .json has it.",
+      ]);
+    });
+
+    it("doesn't count what no format has: items of a type a policy hides", async () => {
+      restricted$.next([{ cipherType: CipherType.Card, allowViewOrgIds: [] }]);
+      ciphers$.next({ a: item(2, { type: CipherType.Card }), b: item(0) });
+      await show({ format: "csv" });
+      expect(said()).toBe("");
+      restricted$.next([]);
+      expect(said()).toContain("2 attached files");
+      expect(said()).toContain("1 item that");
+    });
+
+    it("says it for an organization's export too", async () => {
+      apiService.getCiphersOrganization.mockResolvedValue({
+        data: [item(0), card({ organizationId: ORG }), card({ organizationId: ORG })],
+      } as never);
+      await show({ organizationId: ORG, fromAdminConsole: true, format: "csv" });
+      expect(said()).toBe(
+        ".csv leaves out 2 items that aren't logins or secure notes; .json has them.",
+      );
+    });
+
+    it("says it without a number when they can't be counted", async () => {
+      apiService.getCiphersOrganization.mockRejectedValue(new Error("offline"));
+      await show({ organizationId: ORG, fromAdminConsole: true, format: "csv" });
+      expect(said()).toContain(".csv has only logins and secure notes; .json has every item.");
     });
   });
 

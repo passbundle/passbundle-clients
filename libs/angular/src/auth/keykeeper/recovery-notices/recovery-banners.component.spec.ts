@@ -48,6 +48,7 @@ describe("KeykeeperRecoveryBannersComponent", () => {
           provide: KeykeeperRecoveryNoticesService,
           useValue: {
             banners: bannersSignal.asReadonly(),
+            showing: signal(true),
             dismissBanner,
             actOnBanner,
           },
@@ -58,6 +59,7 @@ describe("KeykeeperRecoveryBannersComponent", () => {
     const fixture = TestBed.createComponent(KeykeeperRecoveryBannersComponent);
     fixture.detectChanges();
 
+    expect(fixture.componentInstance.showing()).toBe(true);
     const el: HTMLElement = fixture.nativeElement;
     const items = el.querySelectorAll('[data-testid="keykeeper-recovery-banner"]');
     expect(items).toHaveLength(2);
@@ -79,5 +81,17 @@ describe("KeykeeperRecoveryBannersComponent", () => {
     expect(actOnBanner).toHaveBeenLastCalledWith(bannersSignal()[0], "history");
 
     expect(items[1].querySelector('[data-testid="keykeeper-recovery-banner-history"]')).toBeNull();
+
+    // In the extension, one at a time: the next comes when it's closed.
+    fixture.componentRef.setInput("oneAtATime", true);
+    fixture.detectChanges();
+    const shown = () =>
+      Array.from(el.querySelectorAll('[data-testid="keykeeper-recovery-banner"]')).map((b) =>
+        b.getAttribute("data-kind"),
+      );
+    expect(shown()).toEqual(["finished"]);
+    bannersSignal.update((all) => all.slice(1));
+    fixture.detectChanges();
+    expect(shown()).toEqual(["email-stopped"]);
   });
 });

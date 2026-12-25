@@ -49,6 +49,11 @@
           (saved)="onCipherSaved($event)"
         />
       }
+      @if (viewOnly && !isTrashFilter && organization) {
+        <p bitTypography="body2" class="tw-text-muted" data-testid="keykeeper-view-only">
+          {{ "keykeeperViewOnlyItem" | i18n: organization.name }}
+        </p>
+      }
       <app-cipher-view
         [cipher]="cipher"
         [collections]="collections"

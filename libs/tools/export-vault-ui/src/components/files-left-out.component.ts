@@ -26,25 +26,45 @@ import { LogService } from "@bitwarden/common/platform/abstractions/log.service"
 import { getById } from "@bitwarden/common/platform/misc/rxjs-operators";
 import { OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
-import { attachedFiles } from "@bitwarden/common/vault/keykeeper/attached-files";
+import { CipherType } from "@bitwarden/common/vault/enums";
+import { attachedFiles, itemsNotInCsv } from "@bitwarden/common/vault/keykeeper/attached-files";
+import { Cipher } from "@bitwarden/common/vault/models/domain/cipher";
+import {
+  RestrictedCipherType,
+  RestrictedItemTypesService,
+} from "@bitwarden/common/vault/services/restricted-item-types.service";
 import { CalloutModule } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
-/** The files an export leaves out: how many, or null when they couldn't be counted. */
-type LeftOut = number | null;
+/** What counting needs of an item, as synced or as the server answers it. */
+interface Item {
+  type: CipherType;
+  organizationId?: string | null;
+  attachments?: readonly unknown[] | null;
+  deletedDate?: string | null;
+}
+
+/** How many files, and how many items a .csv has no place for, or null when they couldn't be counted. */
+type LeftOut = { files: number; notInCsv: number } | null;
 
 /**
- * Keykeeper: says on the Export page that the files attached to items aren't
- * in the export, and how many there are (DESIGN.md, "Attached files and
- * exports"). A person's own vault has a format that takes them along; an
- * organization's has none.
+ * Keykeeper: says on the Export page what the export leaves out, and how many
+ * there are (DESIGN.md, "Attached files and exports"). First the files
+ * attached to items: a person's own vault has a format that takes them along,
+ * an organization's has none. Then, for .csv, the items that aren't logins or
+ * secure notes.
  */
 @Component({
   selector: "tools-files-left-out",
   template: `
-    @if (message(); as message) {
+    @if (filesMessage(); as message) {
       <bit-callout type="warning" [title]="null">
-        <span data-testid="files-left-out">{{ message.key | i18n: message.files }}</span>
+        <span data-testid="files-left-out">{{ message.key | i18n: message.count }}</span>
+      </bit-callout>
+    }
+    @if (csvMessage(); as message) {
+      <bit-callout type="warning" [title]="null">
+        <span data-testid="items-left-out">{{ message.key | i18n: message.count }}</span>
       </bit-callout>
     }
   `,
@@ -58,6 +78,7 @@ export class FilesLeftOutComponent {
   private readonly collectionService = inject(CollectionService);
   private readonly logService = inject(LogService);
   private readonly organizationService = inject(OrganizationService);
+  private readonly restrictedItemTypesService = inject(RestrictedItemTypesService);
 
   /** The organization exported from; without one, it's the person's own vault. */
   readonly organizationId = input<OrganizationId>();
@@ -77,9 +98,13 @@ export class FilesLeftOutComponent {
       toObservable(this.fromAdminConsole),
     ]).pipe(
       switchMap(([userId, organizationId, fromAdminConsole]) =>
-        this.count$(userId, organizationId, fromAdminConsole).pipe(
+        combineLatest([
+          this.items$(userId, organizationId, fromAdminConsole),
+          this.restrictedItemTypesService.restricted$,
+        ]).pipe(
+          map(([items, restricted]) => this.leftOutOf(items, restricted)),
           catchError((e: unknown) => {
-            this.logService.error("The attached files couldn't be counted", e);
+            this.logService.error("What the export leaves out couldn't be counted", e);
             return of(null);
           }),
           startWith(undefined),
@@ -88,31 +113,55 @@ export class FilesLeftOutComponent {
     ),
   );
 
-  protected readonly message = computed(() => {
-    const files = this.leftOut();
-    if (files === undefined || files === 0 || this.format() === "zip") {
+  protected readonly filesMessage = computed(() =>
+    this.format() === "zip"
+      ? undefined
+      : this.message(
+          this.organizationId() == null ? "keykeeperFilesNotInFormat" : "keykeeperFilesNotIn",
+          "files",
+        ),
+  );
+
+  protected readonly csvMessage = computed(() =>
+    this.format() === "csv" ? this.message("keykeeperItemsNotInCsv", "notInCsv") : undefined,
+  );
+
+  private message(key: string, what: "files" | "notInCsv") {
+    const leftOut = this.leftOut();
+    if (leftOut === undefined) {
       return undefined;
     }
-    const key = this.organizationId() == null ? "keykeeperFilesNotInFormat" : "keykeeperFilesNotIn";
-    if (files === null) {
-      return { key: `${key}Unknown`, files: "" };
+    if (leftOut === null) {
+      return { key: `${key}Unknown`, count: "" };
     }
-    return { key: files === 1 ? `${key}One` : key, files: String(files) };
-  });
+    const count = leftOut[what];
+    return count === 0 ? undefined : { key: count === 1 ? `${key}One` : key, count: String(count) };
+  }
 
-  private count$(
+  /** What an export of these items leaves out. It has none of a type someone may not see. */
+  private leftOutOf(items: Item[], restricted: RestrictedCipherType[]): LeftOut {
+    const exported = items.filter((item) => !this.isRestricted(item, restricted));
+    return { files: attachedFiles(exported), notInCsv: itemsNotInCsv(exported) };
+  }
+
+  private isRestricted(item: Item, restricted: RestrictedCipherType[]): boolean {
+    // The type and the organization are all it reads.
+    const cipher = new Cipher();
+    cipher.type = item.type;
+    cipher.organizationId = item.organizationId ?? undefined;
+    return this.restrictedItemTypesService.isCipherRestricted(cipher, restricted);
+  }
+
+  /** The items the export is made from, those in the trash among them. */
+  private items$(
     userId: UserId,
     organizationId: OrganizationId | undefined,
     fromAdminConsole: boolean,
-  ): Observable<LeftOut> {
+  ): Observable<Item[]> {
     if (organizationId == null) {
       return this.cipherService
         .ciphers$(userId)
-        .pipe(
-          map((ciphers) =>
-            attachedFiles(Object.values(ciphers).filter((c) => c.organizationId == null)),
-          ),
-        );
+        .pipe(map((ciphers) => Object.values(ciphers).filter((c) => c.organizationId == null)));
     }
     if (!fromAdminConsole) {
       return this.inTheirFolders$(userId, organizationId);
@@ -125,7 +174,7 @@ export class FilesLeftOutComponent {
       switchMap((whole) =>
         whole
           ? from(this.apiService.getCiphersOrganization(organizationId)).pipe(
-              map((items) => attachedFiles(items.data)),
+              map((items) => items.data),
             )
           : this.inTheirFolders$(userId, organizationId),
       ),
@@ -133,7 +182,7 @@ export class FilesLeftOutComponent {
   }
 
   /** In the shared folders the person can export, from their own synced items. */
-  private inTheirFolders$(userId: UserId, organizationId: OrganizationId): Observable<LeftOut> {
+  private inTheirFolders$(userId: UserId, organizationId: OrganizationId): Observable<Item[]> {
     return combineLatest([
       this.cipherService.ciphers$(userId),
       this.collectionService.encryptedCollections$(userId),
@@ -144,12 +193,10 @@ export class FilesLeftOutComponent {
             .filter((c) => c.organizationId === organizationId && gridOf(c).export)
             .map((c) => c.id),
         );
-        return attachedFiles(
-          Object.values(ciphers).filter(
-            (c) =>
-              c.organizationId === organizationId &&
-              (c.collectionIds ?? []).some((id) => exported.has(id)),
-          ),
+        return Object.values(ciphers).filter(
+          (c) =>
+            c.organizationId === organizationId &&
+            (c.collectionIds ?? []).some((id) => exported.has(id)),
         );
       }),
     );

@@ -84,7 +84,10 @@ describe("AcceptOrgDirectInviteComponent", () => {
           useValue: { organizations$: () => of(organizations as Organization[]) },
         },
         { provide: ToastService, useValue: mock<ToastService>() },
-        { provide: I18nService, useValue: { t: (key: string) => key } },
+        {
+          provide: I18nService,
+          useValue: { t: (...said: unknown[]) => said.filter((s) => s != null).join(" ") },
+        },
       ],
     }).compileComponents();
     navigate = jest.spyOn(TestBed.inject(Router), "navigate").mockResolvedValue(true);
@@ -169,15 +172,43 @@ describe("AcceptOrgDirectInviteComponent", () => {
       expect(navigate).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ["who isn't in it", () => void (organizations = [])],
+    // Where the company has a rule for master passwords, going on signed them
+    // out first, for an invitation with nothing to accept.
+    it.each<[string, () => void]>([
+      ["who isn't in it", () => (organizations = [])],
       ["who only looks after it, for an MSP", () => (organizations[0].isMember = false)],
       ["in as someone else", () => (signedInAs = "ana@example.test")],
-    ])("goes on as before for someone %s", async (_, change) => {
+    ])("says that it ended, and keeps signed in, someone %s", async (_, change) => {
       change();
       await open(ended, link);
-      expect(acceptFlow.run).toHaveBeenCalledTimes(1);
+      const page = fixture.nativeElement as HTMLElement;
+      expect(page.querySelector("h1")?.textContent).toBe("keykeeperInvitationEndedTitle");
+      expect(
+        page.querySelector('[data-testid="keykeeper-invitation-ended"]')?.textContent?.trim(),
+      ).toBe(`keykeeperInvitationEndedSignedIn ${signedInAs}`);
+      expect(page.querySelector("a")?.getAttribute("href")).toBe("/vault");
+      expect(acceptFlow.run).not.toHaveBeenCalled();
       expect(navigate).not.toHaveBeenCalled();
+      // Nor does signing in later come back to it, or go by its company's rules.
+      expect(invites.clearOrganizationInvite).toHaveBeenCalled();
+      expect(routerService.getAndClearLoginRedirectUrl).toHaveBeenCalled();
+    });
+
+    // Only the server's word that it ended skips what upstream does before
+    // it's accepted: checking their master password against the company's rules.
+    it.each([
+      ["waits", answered("organization")],
+      ["is the operator's", answered("server")],
+      ["couldn't be asked about", new Error("offline")],
+      ["was asked about too often", new ErrorResponse({ message: "Too many requests" }, 429)],
+      ["met a server error", new ErrorResponse({ message: "" }, 503)],
+      ["got an answer that says nothing", {}],
+    ])("doesn't take one that %s for ended", async (_, answer) => {
+      organizations = [];
+      await open(answer, link);
+      const page = fixture.nativeElement as HTMLElement;
+      expect(page.querySelector('[data-testid="keykeeper-invitation-ended"]')).toBeNull();
+      expect(invites.clearOrganizationInvite).not.toHaveBeenCalled();
     });
   });
 

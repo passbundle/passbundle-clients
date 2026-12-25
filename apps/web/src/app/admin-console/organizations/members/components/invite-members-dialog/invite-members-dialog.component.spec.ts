@@ -218,7 +218,8 @@ describe("InviteMembersDialogComponent", () => {
 
   // Keykeeper: someone invited to a family by email gets the family's shared
   // folder, Can edit, as someone who joins with its invite link does
-  // (DESIGN.md, "A family's invite link"). A business's dialog is upstream's.
+  // (DESIGN.md, "A family's invite link"). A business's shared folders are in
+  // view too, with none chosen: what someone can open isn't a detail.
   describe("a family's shared folder", () => {
     function sentFolders(memberActionsService: MockProxy<MemberActionsService>) {
       return memberActionsService.invite.mock.calls[0][1].collections.map((c: any) => ({
@@ -319,7 +320,7 @@ describe("InviteMembersDialogComponent", () => {
       expect(sentFolders(memberActionsService)).toEqual([]);
     });
 
-    it("keeps a business's dialog as it was: no folder chosen, and the folders under More settings", async () => {
+    it("shows a business's shared folders in the dialog itself, with none chosen", async () => {
       const { fixture, component, memberActionsService } = await createComponent({
         familyLink: null,
         folders: [folder("col-1", "Everyone")],
@@ -329,8 +330,9 @@ describe("InviteMembersDialogComponent", () => {
       fixture.detectChanges();
 
       const element: HTMLElement = fixture.nativeElement;
-      expect(element.querySelector("bit-disclosure bit-access-selector")).not.toBeNull();
-      expect(element.textContent).toContain("moreSettings");
+      expect(element.querySelectorAll("bit-access-selector")).toHaveLength(1);
+      expect(element.querySelector("bit-disclosure")).toBeNull();
+      expect(element.textContent).not.toContain("moreSettings");
 
       setEmails(component, "dana@lakeside.test");
       await component.submit();

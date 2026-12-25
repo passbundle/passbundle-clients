@@ -5,7 +5,7 @@
 // another device finished offers "This wasn't me" with the sign-in history
 // beside it.
 
-import { ChangeDetectionStrategy, Component, inject, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from "@angular/core";
 
 import { BannerModule, LinkModule } from "@bitwarden/components";
 
@@ -60,8 +60,17 @@ import {
 export class KeykeeperRecoveryBannersComponent {
   private readonly noticesService = inject(KeykeeperRecoveryNoticesService, { optional: true });
 
-  protected readonly banners =
+  /** The extension's popup is small: one at a time, the next when it's closed. */
+  readonly oneAtATime = input(false);
+
+  private readonly all =
     this.noticesService?.banners ?? signal<KeykeeperRecoveryBanner[]>([]).asReadonly();
+  protected readonly banners = computed(() =>
+    this.oneAtATime() ? this.all().slice(0, 1) : this.all(),
+  );
+
+  /** Whether it has something to say; null until that's known. */
+  readonly showing = this.noticesService?.showing ?? signal<boolean | null>(false).asReadonly();
 
   protected dismiss(banner: KeykeeperRecoveryBanner): void {
     this.noticesService?.dismissBanner(banner.key);

@@ -150,6 +150,77 @@ describe("KeykeeperRecoveryNoticesService", () => {
     TestBed.resetTestingModule();
   });
 
+  it("says it has nothing to show once the first check is through, answered or not", async () => {
+    let answer: (value: unknown) => void = () => {};
+    apiService.send.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    service.start(actions);
+    status$.next(AuthenticationStatus.Unlocked);
+    await flushMicrotasks();
+    expect(service.showing()).toBeNull();
+    answer(emptyWaitingResponse());
+    await flushMicrotasks();
+    expect(service.showing()).toBe(false);
+
+    // Locked: the next one unlocked is asked about anew.
+    status$.next(AuthenticationStatus.Locked);
+    expect(service.showing()).toBeNull();
+    apiService.send.mockRejectedValueOnce(new Error("offline"));
+    status$.next(AuthenticationStatus.Unlocked);
+    await flushMicrotasks();
+    expect(service.showing()).toBe(false);
+  });
+
+  it("knows before a request that's waiting is answered on screen", async () => {
+    openDialogSpy.mockReturnValue({ closed: new Subject() } as never);
+    apiService.send.mockResolvedValue(
+      emptyWaitingResponse({
+        notice: KEYKEEPER_EMAIL_STOPPED_TEXT,
+        data: [
+          {
+            id: "r1",
+            kind: "code",
+            stage: "waiting",
+            device: "Firefox",
+            thisDevice: false,
+            endsAt: "2026-12-25T10:42:00.000000Z",
+            mayCancel: true,
+          },
+        ],
+      }),
+    );
+    service.start(actions);
+    status$.next(AuthenticationStatus.Unlocked);
+    await flushMicrotasks();
+    expect(openDialogSpy).toHaveBeenCalled();
+    expect(service.showing()).toBe(true);
+    service.dismissBanner("email-stopped");
+    expect(service.showing()).toBe(false);
+  });
+
+  it("asks for the next account right away when the one before is still being answered", async () => {
+    let answer: (value: unknown) => void = () => {};
+    apiService.send.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    service.start(actions);
+    status$.next(AuthenticationStatus.Unlocked);
+    await flushMicrotasks();
+    await accountService.addAccount(
+      "user-ben" as UserId,
+      {
+        email: "ben@example.test",
+        emailVerified: true,
+        name: "Ben",
+        creationDate: undefined,
+      } as never,
+    );
+    await accountService.switchAccount("user-ben" as UserId);
+    await flushMicrotasks();
+    expect(apiService.send).toHaveBeenCalledTimes(1);
+    answer(emptyWaitingResponse());
+    await flushMicrotasks();
+    expect(apiService.send).toHaveBeenCalledTimes(2);
+    expect(service.showing()).toBe(false);
+  });
+
   it("asks at unlock first, polls every 10 seconds while unlocked, checks on SyncSettings, and stops when locked", async () => {
     service.start(actions);
     await flushMicrotasks();

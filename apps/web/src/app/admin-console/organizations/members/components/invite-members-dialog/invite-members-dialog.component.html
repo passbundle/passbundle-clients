@@ -167,13 +167,15 @@
         </div>
       </bit-form-control>
     }
-    @if (familyFolder()) {
-      <!-- Keykeeper: a family's shared folder, chosen with Can edit, as its invite link gives. -->
+    <!-- Keykeeper: always in view, not inside "More settings" as upstream has
+      them: what someone invited can open is the point of inviting them. A
+      family's own folder is chosen already, with Can edit. -->
+    @if (sharedFoldersReady()) {
       <ng-container
         *ngTemplateOutlet="sharedFolders; context: { organization: organization }"
       ></ng-container>
     }
-    @if (!familyFolder() || organization.useGroups) {
+    @if (organization.useGroups) {
       <button
         type="button"
         bitButton
@@ -185,21 +187,14 @@
         <bit-icon [name]="moreSettingsOpen() ? 'bwi-angle-up' : 'bwi-angle-down'"> </bit-icon>
       </button>
       <bit-disclosure #moreSettingsRef [(open)]="moreSettingsOpen">
-        @if (organization.useGroups) {
-          <bit-access-selector
-            formControlName="groups"
-            [items]="(groupAccessItems$ | async) ?? []"
-            [columnHeader]="'groups' | i18n"
-            [selectorLabelText]="'groups' | i18n"
-            [hideTable]="true"
-            multiSelectTestId="groups"
-          ></bit-access-selector>
-        }
-        @if (!familyFolder()) {
-          <ng-container
-            *ngTemplateOutlet="sharedFolders; context: { organization: organization }"
-          ></ng-container>
-        }
+        <bit-access-selector
+          formControlName="groups"
+          [items]="(groupAccessItems$ | async) ?? []"
+          [columnHeader]="'groups' | i18n"
+          [selectorLabelText]="'groups' | i18n"
+          [hideTable]="true"
+          multiSelectTestId="groups"
+        ></bit-access-selector>
       </bit-disclosure>
     }
   </ng-template>

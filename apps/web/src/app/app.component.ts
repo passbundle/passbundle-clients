@@ -11,12 +11,14 @@ import {
   KeykeeperPlanSentence,
 } from "@bitwarden/angular/billing/keykeeper";
 import { DocumentLangSetter } from "@bitwarden/angular/platform/i18n";
+import { LogoutReason } from "@bitwarden/auth/common";
 import { InternalOrganizationServiceAbstraction } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
+import { keepSignedOut } from "@bitwarden/common/auth/keykeeper/signed-out";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { EventUploadService } from "@bitwarden/common/dirt/event-logs";
 import { ProcessReloadServiceAbstraction } from "@bitwarden/common/key-management/process-reload";
@@ -30,6 +32,7 @@ import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.servi
 import { InternalFolderService } from "@bitwarden/common/vault/abstractions/folder/folder.service.abstraction";
 import { DialogService, RouterFocusManagerService, ToastService } from "@bitwarden/components";
 import { KeyService, BiometricStateService } from "@bitwarden/key-management";
+import { GlobalStateProvider } from "@bitwarden/state";
 import { LockService, LockSource } from "@bitwarden/unlock";
 
 import { KeykeeperReloadKeyService } from "./keykeeper/reload-key/reload-key.service";
@@ -49,6 +52,7 @@ export class AppComponent implements OnDestroy, OnInit {
   private readonly keykeeperReloadKey = inject(KeykeeperReloadKeyService);
   // Keykeeper: signing out forgets a recovery kept for the account's email.
   private readonly keykeeperKeptRecoveries = inject(KeykeeperKeptRecoveries);
+  private readonly keykeeperStates = inject(GlobalStateProvider);
   private lastActivity: Date = null;
   private idleTimer: number = null;
   private isIdle = false;
@@ -122,7 +126,8 @@ export class AppComponent implements OnDestroy, OnInit {
             break;
           case "logout":
             // note: the message.logoutReason isn't consumed anymore because of the process reload clearing any toasts.
-            await this.logOut(message.redirect);
+            // Keykeeper: kept for the sign-in page, which says it (DESIGN.md, "Signed out by the server").
+            await this.logOut(message.redirect, message.logoutReason);
             break;
           case "lockVault": {
             const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
@@ -218,7 +223,7 @@ export class AppComponent implements OnDestroy, OnInit {
     this.destroy$.complete();
   }
 
-  private async logOut(redirect = true) {
+  private async logOut(redirect = true, logoutReason?: LogoutReason) {
     // Ensure the loading state is applied before proceeding to avoid a flash
     // of the login screen before the process reload fires.
     this.ngZone.run(() => {
@@ -231,6 +236,8 @@ export class AppComponent implements OnDestroy, OnInit {
 
     await this.eventUploadService.uploadEvents();
     const userId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
+    // Keykeeper: while the account's organizations are still here to look at.
+    await keepSignedOut(this.keykeeperStates, this.organizationService, logoutReason, userId);
     // Keykeeper: while the session's token is still there to ask with.
     await this.keykeeperReloadKey.forget(userId);
     // Keykeeper: while the account's email is still known, a recovery kept

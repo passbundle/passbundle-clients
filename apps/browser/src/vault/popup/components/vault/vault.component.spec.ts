@@ -173,7 +173,9 @@ class VaultAtRiskCalloutStubComponent {}
   template: "",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-class VaultOrganizationUserNotificationsStubComponent {}
+class VaultOrganizationUserNotificationsStubComponent {
+  readonly showing = signal<boolean | null>(false);
+}
 
 // Keykeeper
 @Component({
@@ -233,7 +235,10 @@ class KeykeeperBrowserAutofillNoticeStubComponent {
   template: "",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-class KeykeeperRecoveryBannersStubComponent {}
+class KeykeeperRecoveryBannersStubComponent {
+  readonly oneAtATime = input(false);
+  readonly showing = signal<boolean | null>(false);
+}
 
 @Component({
   selector: "billing-keykeeper-plan-banners",
@@ -243,6 +248,7 @@ class KeykeeperRecoveryBannersStubComponent {}
 })
 class KeykeeperPlanBannersStubComponent {
   readonly inExtension = input(false);
+  readonly showing = signal<boolean | null>(false);
 }
 
 @Component({
@@ -672,6 +678,10 @@ describe("VaultComponent", () => {
       const REMINDER = "app-keykeeper-way-back-reminder";
       const WELCOME = "bit-callout";
       const inTurn = [NEEDED, WAITING, NUDGE, NOTE, OFFER, REMINDER, WELCOME];
+      // What has happened. The recovery's stands first, so it has no turn to wait for.
+      const RECOVERY = "auth-keykeeper-recovery-banners";
+      const PLAN = "billing-keykeeper-plan-banners";
+      const MESSAGE = "vault-organization-user-notifications";
       let fixture: ComponentFixture<VaultComponent>;
 
       const open = () => {
@@ -684,12 +694,13 @@ describe("VaultComponent", () => {
         TestBed.inject(KeykeeperNoticeTurns)["turns"].set({});
         open();
       };
+      const visible = (name: string) => {
+        const notice = fixture.nativeElement.querySelector(name);
+        return notice != null && !notice.classList.contains("!tw-hidden");
+      };
       const shown = () => {
         fixture.detectChanges();
-        return inTurn.filter((name) => {
-          const notice = fixture.nativeElement.querySelector(name);
-          return notice != null && !notice.classList.contains("!tw-hidden");
-        });
+        return [PLAN, MESSAGE, ...inTurn].filter(visible);
       };
       const says = (name: string, showing: boolean | null) =>
         fixture.debugElement.query(By.css(name)).componentInstance.showing.set(showing);
@@ -771,6 +782,59 @@ describe("VaultComponent", () => {
 
         openAgain();
         expect(shown()).toEqual([WELCOME]);
+        flush();
+      }));
+
+      it("shows what has happened before all of them, one after the other", fakeAsync(() => {
+        open();
+        [NEEDED, NUDGE, REMINDER].forEach((name) => says(name, true));
+        // None until each has answered.
+        for (const name of [RECOVERY, PLAN, MESSAGE]) {
+          says(name, null);
+          expect(shown()).toEqual([]);
+          says(name, false);
+        }
+        expect(shown()).toEqual([NEEDED]);
+
+        openAgain();
+        [RECOVERY, PLAN, MESSAGE, NEEDED, REMINDER].forEach((name) => says(name, true));
+        expect(shown()).toEqual([]);
+        expect(visible(RECOVERY)).toBe(true);
+
+        // These don't wait for the popup to open again.
+        says(RECOVERY, false);
+        expect(shown()).toEqual([PLAN]);
+        says(PLAN, false);
+        expect(shown()).toEqual([MESSAGE]);
+        // What isn't about something that happened does.
+        says(MESSAGE, false);
+        expect(shown()).toEqual([]);
+
+        openAgain();
+        says(NEEDED, true);
+        expect(shown()).toEqual([NEEDED]);
+        flush();
+      }));
+
+      it("shows what has happened after another notice was answered, or in its place", fakeAsync(() => {
+        open();
+        says(REMINDER, true);
+        expect(shown()).toEqual([REMINDER]);
+        says(PLAN, true);
+        expect(shown()).toEqual([PLAN]);
+        says(PLAN, false);
+
+        openAgain();
+        says(REMINDER, true);
+        expect(shown()).toEqual([REMINDER]);
+        says(REMINDER, false);
+        expect(shown()).toEqual([]);
+        says(RECOVERY, true);
+        fixture.detectChanges();
+        expect(visible(RECOVERY)).toBe(true);
+        says(RECOVERY, false);
+        says(MESSAGE, true);
+        expect(shown()).toEqual([MESSAGE]);
         flush();
       }));
 

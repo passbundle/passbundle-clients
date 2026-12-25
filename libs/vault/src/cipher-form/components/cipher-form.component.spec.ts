@@ -2,10 +2,12 @@ import { ChangeDetectorRef } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { ReactiveFormsModule } from "@angular/forms";
 import { mock } from "jest-mock-extended";
-import { Observable, of } from "rxjs";
+import { EmptyError, Observable, of } from "rxjs";
 
 import { ViewCacheService } from "@bitwarden/angular/platform/view-cache";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { CipherArchiveService } from "@bitwarden/common/vault/abstractions/cipher-archive.service";
@@ -33,6 +35,7 @@ describe("CipherFormComponent", () => {
   const mockAccountService = mock<AccountService>();
   const mockCipherArchiveService = mock<CipherArchiveService>();
   const mockAddEditFormService = { saveCipher: jest.fn(), decryptCipher };
+  const organizationService = mock<OrganizationService>();
 
   beforeEach(async () => {
     decryptCipher.mockClear();
@@ -60,6 +63,7 @@ describe("CipherFormComponent", () => {
         },
         { provide: ConfigService, useValue: mock<ConfigService>() },
         { provide: AccountService, useValue: mockAccountService },
+        { provide: OrganizationService, useValue: organizationService },
         { provide: CipherArchiveService, useValue: mockCipherArchiveService },
       ],
     }).compileComponents();
@@ -172,6 +176,64 @@ describe("CipherFormComponent", () => {
 
         await expect(component.submit()).rejects.toBe(refused);
       });
+    });
+  });
+
+  // Keykeeper: removed from the company, or no longer let to change the item,
+  // while its form was open. What they typed stays there.
+  describe("a shared item the company no longer lets them change", () => {
+    const HARBOR = { id: "harbor", name: "Harbor Print Co" };
+    const refusal = new ErrorResponse({ message: "Cipher is not write accessible" }, 400);
+    let showToast: jest.SpyInstance;
+
+    const saves = async (error: unknown, organizations: object[], organizationId?: string) => {
+      organizationService.organizations$.mockReturnValue(of(organizations) as never);
+      component.config = {
+        mode: "edit",
+        organizationDataOwnershipDisabled: true,
+        organizations: [HARBOR],
+        originalCipher: { organizationId },
+      } as unknown as CipherFormConfig;
+      component["updatedCipherView"] = Object.assign(new CipherView(), { organizationId });
+      mockAddEditFormService.saveCipher = jest.fn().mockRejectedValue(error);
+      await component.submit();
+    };
+
+    beforeEach(() => {
+      mockAccountService.activeAccount$ = of({ id: "user-id" }) as Observable<Account | null>;
+      mockCipherArchiveService.userCanArchive$.mockReturnValue(of(true));
+      const translated = TestBed.inject(I18nService);
+      jest
+        .spyOn(translated, "t")
+        .mockImplementation((key, ...values) => [key, ...values].join(" "));
+      showToast = jest.spyOn(TestBed.inject(ToastService), "showToast");
+    });
+
+    it("says they're no longer in it, whatever the save stopped at", async () => {
+      for (const error of [new EmptyError(), refusal]) {
+        showToast.mockClear();
+        await saves(error, [{ id: "another" }], HARBOR.id);
+        expect(showToast).toHaveBeenCalledWith({
+          variant: "error",
+          title: null,
+          message: "keykeeperNotSavedNotInOrganization Harbor Print Co",
+        });
+      }
+    });
+
+    it("says they can't change it, when they're still in it and the server refuses", async () => {
+      await saves(refusal, [HARBOR], HARBOR.id);
+      expect(showToast).toHaveBeenCalledWith({
+        variant: "error",
+        title: null,
+        message: "keykeeperNotSavedCannotChange Harbor Print Co",
+      });
+    });
+
+    it("says nothing it doesn't know: other errors, and items of their own", async () => {
+      await expect(saves(new EmptyError(), [HARBOR], HARBOR.id)).rejects.toBeInstanceOf(EmptyError);
+      await expect(saves(refusal, [])).rejects.toBe(refusal);
+      expect(showToast).not.toHaveBeenCalled();
     });
   });
 

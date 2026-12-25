@@ -82,6 +82,7 @@ import { AuthServerNotificationTags } from "@bitwarden/common/auth/enums/auth-se
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
 import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
+import { keepSignedOut } from "@bitwarden/common/auth/keykeeper/signed-out";
 import { AccountServiceImplementation } from "@bitwarden/common/auth/services/account.service";
 import { PendingAuthRequestsStateService } from "@bitwarden/common/auth/services/auth-request-answering/pending-auth-requests.state";
 import { AuthService } from "@bitwarden/common/auth/services/auth.service";
@@ -2491,6 +2492,15 @@ export default class MainBackground {
 
     //Needs to be checked before state is cleaned
     const needStorageReseed = await this.needsStorageReseed(userBeingLoggedOut);
+
+    // Keykeeper: while the account's organizations are still here to look at,
+    // kept for the sign-in page, which says it.
+    await keepSignedOut(
+      this.globalStateProvider,
+      this.organizationService,
+      logoutReason,
+      userBeingLoggedOut,
+    );
 
     // Keykeeper: while the account's email is still known.
     await this.keykeeperKeptRecoveries?.forgetAccount(userBeingLoggedOut).catch(() => {});

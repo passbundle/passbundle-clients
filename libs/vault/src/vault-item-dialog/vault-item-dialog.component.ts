@@ -73,6 +73,7 @@ import {
   IconModule,
   ItemModule,
   ToastService,
+  TypographyModule,
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
@@ -171,6 +172,7 @@ let nextFormId = 0;
     AsyncActionsModule,
     ChipActionComponent,
     ItemModule,
+    TypographyModule,
     PremiumBadgeComponent,
     I18nPipe,
     NgComponentOutlet,
@@ -305,7 +307,23 @@ export class VaultItemDialogComponent implements OnInit, OnDestroy {
   }
 
   protected get showEdit() {
-    return this.showCipherView && !this.isTrashFilter && !this.showRestore && !this.isPartialData;
+    return (
+      this.showCipherView &&
+      !this.isTrashFilter &&
+      !this.showRestore &&
+      !this.isPartialData &&
+      !this.viewOnly
+    );
+  }
+
+  /**
+   * Keykeeper: a shared item this person can view but not change. It isn't
+   * offered Edit, which opened a form of gray fields with a Save that had
+   * nothing to save. The page says so instead (DESIGN.md, "Folders and
+   * permissions").
+   */
+  protected get viewOnly(): boolean {
+    return this.cipher?.organizationId != null && !this.canEdit;
   }
 
   /** Keykeeper: opened in the web vault's side panel (a drawer), not a dialog. */
@@ -528,7 +546,10 @@ export class VaultItemDialogComponent implements OnInit, OnDestroy {
       this.historyCaps = this.historyAccessOf(this.cipher);
 
       // If the cipher cannot be edited and the dialog opened in form mode, force to view mode
-      if ((this.disableEdit || this.isPartialData) && this.params.mode === "form") {
+      if (
+        (this.disableEdit || this.isPartialData || this.viewOnly) &&
+        this.params.mode === "form"
+      ) {
         this.params.mode = "view";
         this.loadForm = false;
         this.updateTitle();

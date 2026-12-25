@@ -685,7 +685,7 @@ describe("KeykeeperGettingBackInComponent", () => {
     describe("what an organization can do, from the server's answer and never from being enrolled", () => {
       const HARBOR = { id: "harbor", name: "Harbor Print Co" };
       const COVERS_OTHERS =
-        "You're the only owner of Harbor Print Co, and its account recovery covers everyone but you.";
+        "You're the only owner of Harbor Print Co, and its account recovery covers everyone but you. An admin can't reset an owner's master password.";
       const CAN = "Your organization can still reset your master password.";
       const answer = (extra: object) => ({
         known: true,

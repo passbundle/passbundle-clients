@@ -16,6 +16,9 @@ export class RegisterFinishRequest {
   // Keykeeper: a family's invite link, the same as the first step's
   // (RegisterSendVerificationEmailRequest).
   keykeeperFamilyLink?: KeykeeperFamilySignUp;
+  // Keykeeper: the name typed where an invitation's sign-up ends, if any: the
+  // form that asks for one comes before it, and an invitation skips it.
+  keykeeperName?: string;
 
   // Keykeeper: personal sign-up's choice from "If you forget your master
   // password" (DESIGN.md, "Strict: no way back (D54)" and "The recovery code

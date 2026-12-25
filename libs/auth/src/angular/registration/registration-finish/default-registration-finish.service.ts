@@ -49,6 +49,7 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
     salesAssistedToken?: string,
     // Keykeeper: personal sign-up's recovery code (with the user key it wraps) or Strict.
     keykeeper?: KeykeeperRegistrationFinishOptions,
+    keykeeperName?: string,
   ): Promise<void> {
     const ctx = "Could not finish registration.";
     assertTruthy(passwordInputResult.newPassword, "newPassword", ctx);
@@ -56,10 +57,11 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
     assertTruthy(passwordInputResult.salt, "salt", ctx);
 
     // Keykeeper: the SDK registration path (EnableAccountEncryptionV2UserPasswordRegistration)
-    // cannot take a given user key or send the recovery code or Strict fields, so when a
-    // Keykeeper sign-up option is given we use the RegisterFinishRequest path below.
+    // cannot take a given user key or send the recovery code or Strict fields, or a name, so
+    // when a Keykeeper sign-up option is given we use the RegisterFinishRequest path below.
     const useV2RegistrationViaSdk =
       keykeeper == null &&
+      keykeeperName == null &&
       (await this.configService.getFeatureFlag(
         FeatureFlag.EnableAccountEncryptionV2UserPasswordRegistration,
       ));
@@ -135,6 +137,9 @@ export class DefaultRegistrationFinishService implements RegistrationFinishServi
       salesAssistedToken,
       keykeeper,
     );
+    if (keykeeperName != null) {
+      registerRequest.keykeeperName = keykeeperName;
+    }
 
     return await this.accountApiService.registerFinish(registerRequest);
   }

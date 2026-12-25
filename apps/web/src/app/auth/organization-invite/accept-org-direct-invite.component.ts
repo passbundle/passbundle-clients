@@ -3,6 +3,8 @@ import { ActivatedRoute, Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
 import { AcceptFlowService } from "@bitwarden/angular/auth/accept-flow";
+import { askAboutInvitation } from "@bitwarden/auth/angular";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import {
   DirectOrganizationInvite,
@@ -12,6 +14,8 @@ import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { IconModule, ToastService } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
+
+import { RouterService } from "../../core/router.service";
 
 @Component({
   templateUrl: "accept-org-direct-invite.component.html",
@@ -26,11 +30,16 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
   private readonly organizationInviteService = inject(OrganizationInviteService);
   private readonly accountService = inject(AccountService);
   private readonly toastService = inject(ToastService);
+  private readonly apiService = inject(ApiService);
+  private readonly routerService = inject(RouterService);
 
   private readonly failedMessage = "inviteAcceptFailed";
 
   async ngOnInit() {
     const qParams = await firstValueFrom(this.route.queryParams);
+    if (await this.isKeykeeperOperatorsInvitation(qParams.token)) {
+      return;
+    }
     await this.acceptFlowService.run<DirectOrganizationInvite>(qParams, {
       failedMessage: this.failedMessage,
       parse: (p) => DirectOrganizationInvite.fromUrlParams(p ?? {}),
@@ -42,6 +51,30 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
       // the stash would let its policies bleed into the voluntary change-password component.
       onError: () => this.organizationInviteService.clearOrganizationInvite(),
     });
+  }
+
+  /**
+   * Keykeeper: before the server's operator's invitations had a link of their
+   * own, they were sent as an organization's. The server says which this is,
+   * from the token it signed, and the operator's goes to its own page. See
+   * DESIGN.md, "An invitation from the server's operator".
+   */
+  private async isKeykeeperOperatorsInvitation(token: string | undefined): Promise<boolean> {
+    if (!token) {
+      return false;
+    }
+    const answer = await askAboutInvitation(this.apiService, token);
+    if (answer.state !== "waiting" || answer.invitation.kind !== "server") {
+      return false;
+    }
+    // The guard kept this address to come back to once they're signed in, to
+    // join an organization there isn't.
+    await this.routerService.getAndClearLoginRedirectUrl();
+    await this.router.navigate(["/accept-invitation"], {
+      queryParams: { token },
+      replaceUrl: true,
+    });
+    return true;
   }
 
   private async authedHandler(invite: DirectOrganizationInvite): Promise<void> {

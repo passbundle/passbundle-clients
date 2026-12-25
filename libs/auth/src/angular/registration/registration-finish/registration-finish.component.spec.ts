@@ -28,6 +28,7 @@ import {
   MasterPasswordSalt,
   MasterPasswordUnlockData,
 } from "@bitwarden/common/key-management/master-password/types/master-password.types";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import {
   Environment,
@@ -65,6 +66,7 @@ import {
 } from "../../input-password/input-password.component";
 import { PasswordInputResult } from "../../input-password/password-input-result";
 import { KeykeeperSecondStepHandoff } from "../../two-step/keykeeper-second-step-handoff";
+import { KeykeeperInvitation } from "../keykeeper-invitation";
 import { KeykeeperRecoveryStepsService } from "../keykeeper-recovery-steps";
 
 import { DefaultRegistrationFinishService } from "./default-registration-finish.service";
@@ -136,6 +138,7 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
   let loginStrategyService: MockProxy<LoginStrategyServiceAbstraction>;
   let router: MockProxy<Router>;
   let legacyCompatKeyService: MockProxy<LegacyCompatKeyService>;
+  let anonLayoutData: MockProxy<AnonLayoutWrapperDataService>;
   let recoveryStepsService: KeykeeperRecoveryStepsService;
   let secondStepHandoff: KeykeeperSecondStepHandoff;
   let stretchedMasterKeyBytes: Uint8Array;
@@ -168,13 +171,26 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
   async function createComponent(
     queryParams: Params = { email: EMAIL, token: TOKEN },
     orgInvite: DirectOrganizationInvite | OpenOrganizationInvite | null = null,
+    /** What the server says of the invitation's token, or its refusal. */
+    about: Partial<KeykeeperInvitation> | ErrorResponse | null = null,
   ) {
     accountApiService = mock<AccountApiService>();
     accountApiService.registerFinish.mockResolvedValue();
     apiService = mock<ApiService>();
-    apiService.send.mockResolvedValue({ keykeeper: { sendsEmail: true } });
+    apiService.send.mockImplementation(async (_method, path) => {
+      if (path !== "/keykeeper/invitations/about") {
+        return { keykeeper: { sendsEmail: true } };
+      }
+      if (about instanceof ErrorResponse) {
+        throw about;
+      }
+      return about;
+    });
     organizationInviteService = mock<OrganizationInviteService>();
     organizationInviteService.getOrganizationInvite.mockResolvedValue(orgInvite);
+    organizationInviteService.clearOrganizationInvite.mockImplementation(async () => {
+      organizationInviteService.getOrganizationInvite.mockResolvedValue(null);
+    });
     validationService = mock<ValidationService>();
     loginStrategyService = mock<LoginStrategyServiceAbstraction>();
     loginStrategyService.logIn.mockResolvedValue({
@@ -184,6 +200,7 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
     router = mock<Router>();
     router.navigate.mockResolvedValue(true);
 
+    anonLayoutData = mock<AnonLayoutWrapperDataService>();
     const logService = mock<LogService>();
     const encryptService = mock<EncryptService>();
     encryptService.encryptBytes.mockResolvedValue(
@@ -257,7 +274,7 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
         },
         { provide: LoginStrategyServiceAbstraction, useValue: loginStrategyService },
         { provide: LogService, useValue: logService },
-        { provide: AnonLayoutWrapperDataService, useValue: mock<AnonLayoutWrapperDataService>() },
+        { provide: AnonLayoutWrapperDataService, useValue: anonLayoutData },
         { provide: LoginSuccessHandlerService, useValue: mock<LoginSuccessHandlerService>() },
         { provide: PremiumInterestStateService, useValue: mock<PremiumInterestStateService>() },
         { provide: DeepLinkRedirectService, useValue: mock<DeepLinkRedirectService>() },
@@ -618,5 +635,212 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
     expect("keykeeperStrict" in request).toBe(false);
     expect(secondStepHandoff.get()).toBeNull();
     expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
+  });
+
+  // Keykeeper: what an emailed invitation is comes from the server, which
+  // signed its token (DESIGN.md, "An invitation from the server's operator").
+  describe("from an emailed invitation", () => {
+    const FAKE_ID = "00000000-0000-0000-0000-000000000000";
+    const invite = (over: Partial<DirectOrganizationInvite> = {}) =>
+      new DirectOrganizationInvite({
+        organizationId: "org-1",
+        organizationUserId: "org-user-1",
+        token: "invite-token",
+        email: EMAIL,
+        organizationName: "Harbor Dental",
+        initOrganization: false,
+        orgUserHasExistingUser: false,
+        ...over,
+      });
+    const operators = () => invite({ organizationId: FAKE_ID, organizationUserId: FAKE_ID });
+    const said = (over: Partial<KeykeeperInvitation> = {}): Partial<KeykeeperInvitation> => ({
+      kind: "organization",
+      from: "Harbor Dental",
+      email: EMAIL,
+      organizationId: "org-1",
+      memberId: "org-user-1",
+      hasAccount: false,
+      signInWith: null,
+      recoverySteps: false,
+      resetBy: null,
+      strict: false,
+      ...over,
+    });
+    const saidOperators = (over: Partial<KeykeeperInvitation> = {}) =>
+      said({
+        kind: "server",
+        from: "Harbor Print Vault",
+        organizationId: FAKE_ID,
+        memberId: FAKE_ID,
+        recoverySteps: true,
+        ...over,
+      });
+    const ended = () => new ErrorResponse({ message: "ended" }, 400);
+
+    const submit = () =>
+      el().querySelector<HTMLButtonElement>('[data-testid="stub-password-submit"]')!.click();
+    const forgotten = () => el().querySelector('[data-testid="keykeeper-if-forgotten"]');
+    const nameInput = () =>
+      el().querySelector<HTMLInputElement>('[data-testid="keykeeper-sign-up-name"]');
+    const lastTitles = () => anonLayoutData.setAnonLayoutWrapperData.mock.lastCall?.[0];
+    const sent = () =>
+      accountApiService.registerFinish.mock.calls[0][0] as RegisterFinishRequest & {
+        keykeeperName?: string;
+      };
+
+    async function pickStrict() {
+      el().querySelector<HTMLElement>('[data-testid="keykeeper-choice-strict"]')!.click();
+      fixture.detectChanges();
+      el().querySelector<HTMLInputElement>('[data-testid="keykeeper-strict-ack"]')!.click();
+      fixture.detectChanges();
+      el()
+        .querySelector<HTMLButtonElement>('[data-testid="keykeeper-forgot-password-continue"]')!
+        .click();
+      await settle(() => accountApiService.registerFinish.mock.calls.length === 1);
+    }
+
+    it("shows the operator's invitation the recovery steps and the second step, and joins nothing", async () => {
+      await createComponent({ email: EMAIL }, operators(), saidOperators());
+
+      expect(apiService.send).toHaveBeenCalledWith(
+        "POST",
+        "/keykeeper/invitations/about",
+        { token: "invite-token" },
+        false,
+        true,
+      );
+      expect(lastTitles()?.pageTitle).toEqual({
+        key: "keykeeperYourInvitationTo",
+        placeholders: ["Harbor Print Vault"],
+      });
+      expect(forgotten()).toBeNull();
+
+      submit();
+      await settle();
+      expect(el().querySelector('[data-testid="keykeeper-forgot-password-step"]')).not.toBeNull();
+      expect(accountApiService.registerFinish).not.toHaveBeenCalled();
+
+      await pickStrict();
+      expect(sent().keykeeperStrict).toBe(true);
+      expect(organizationInviteService.clearOrganizationInvite).toHaveBeenCalled();
+      expect(router.navigate).toHaveBeenCalledWith(["/keykeeper/second-step"]);
+    });
+
+    it("goes by what the server says, not by the ids in the link", async () => {
+      // An organization's invitation, its link edited to look like the operator's.
+      await createComponent({ email: EMAIL }, operators(), said());
+      submit();
+      await settle(() => accountApiService.registerFinish.mock.calls.length === 1);
+
+      expect(el().querySelector('[data-testid="keykeeper-forgot-password-step"]')).toBeNull();
+      expect(organizationInviteService.clearOrganizationInvite).not.toHaveBeenCalled();
+    });
+
+    it("comes Back from the recovery steps to its own title", async () => {
+      await createComponent({ email: EMAIL }, operators(), saidOperators());
+      submit();
+      await settle();
+      el()
+        .querySelector<HTMLButtonElement>('[data-testid="keykeeper-forgot-password-back"]')!
+        .click();
+      await settle();
+
+      expect(lastTitles()?.pageTitle).toEqual({
+        key: "keykeeperYourInvitationTo",
+        placeholders: ["Harbor Print Vault"],
+      });
+    });
+
+    it("shows a family's invitation the recovery steps, and keeps it to join with", async () => {
+      await createComponent({ email: EMAIL }, invite(), said({ recoverySteps: true }));
+      submit();
+      await settle();
+      expect(el().querySelector('[data-testid="keykeeper-forgot-password-step"]')).not.toBeNull();
+
+      await pickStrict();
+      expect(organizationInviteService.clearOrganizationInvite).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "its owners and admins",
+        said({ resetBy: "ownersAndAdmins" }),
+        "If you forget your master password, Harbor Dental's owners and admins can reset it, once you've been let in.",
+      ],
+      [
+        "another owner, for a second owner",
+        said({ resetBy: "owners" }),
+        "If you forget your master password, another owner of Harbor Dental can reset it, once you've been let in.",
+      ],
+      [
+        "nobody, and where to make a recovery code",
+        said(),
+        "If you forget your master password, nobody can reset it for you, Harbor Dental included. Once you're signed in, make a recovery code in Settings, Security, Getting back in.",
+      ],
+      [
+        "nobody at all, where Strict is kept on",
+        said({ strict: true }),
+        "Harbor Dental keeps Strict on for its members: if you forget your master password, nobody can get you back in, and your vault is gone.",
+      ],
+    ])("tells a business's new member who could reset it: %s", async (_, about, line) => {
+      await createComponent({ email: EMAIL }, invite(), about);
+      expect(textOf(forgotten())).toBe(line);
+
+      submit();
+      await settle(() => accountApiService.registerFinish.mock.calls.length === 1);
+      expect("keykeeperStrict" in sent()).toBe(false);
+      expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
+    });
+
+    it("says an ended or canceled invitation is over before anyone picks a master password", async () => {
+      await createComponent({ email: EMAIL }, operators(), ended());
+
+      expect(fixture.componentInstance["viewState"]()).toBe(RegistrationFinishViewState.Error);
+      expect(el().querySelector('[data-testid="stub-password-submit"]')).toBeNull();
+      expect(organizationInviteService.clearOrganizationInvite).toHaveBeenCalled();
+    });
+
+    it("sends someone whose account is there already to sign in", async () => {
+      await createComponent({ email: EMAIL }, operators(), saidOperators({ hasAccount: true }));
+      expect(router.navigate).toHaveBeenCalledWith(["/login"], { queryParams: { email: EMAIL } });
+      expect(organizationInviteService.clearOrganizationInvite).toHaveBeenCalled();
+    });
+
+    it("asks for a name, and sends it", async () => {
+      await createComponent({ email: EMAIL }, invite(), said());
+      nameInput()!.value = "  Ana Reyes ";
+      nameInput()!.dispatchEvent(new Event("input"));
+      submit();
+      await settle(() => accountApiService.registerFinish.mock.calls.length === 1);
+
+      expect(sent().keykeeperName).toBe("Ana Reyes");
+    });
+
+    it("sends no name when it's left empty", async () => {
+      await createComponent({ email: EMAIL }, invite(), said());
+      submit();
+      await settle(() => accountApiService.registerFinish.mock.calls.length === 1);
+
+      expect("keykeeperName" in sent()).toBe(false);
+    });
+
+    it("doesn't ask for a name twice: the sign-up form asked for it", async () => {
+      await createComponent();
+      expect(nameInput()).toBeNull();
+    });
+
+    it("forgets an invitation someone else opened here", async () => {
+      await createComponent(
+        { email: EMAIL, token: TOKEN },
+        invite({ email: "ben@example.test" }),
+        said({ email: "ben@example.test" }),
+      );
+      expect(organizationInviteService.clearOrganizationInvite).toHaveBeenCalled();
+
+      submit();
+      await settle();
+      // So this is a personal sign-up.
+      expect(el().querySelector('[data-testid="keykeeper-forgot-password-step"]')).not.toBeNull();
+    });
   });
 });

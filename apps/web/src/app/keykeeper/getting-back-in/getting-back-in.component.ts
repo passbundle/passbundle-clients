@@ -23,7 +23,6 @@ import {
   UserVerificationDialogOptions,
 } from "@bitwarden/auth/angular";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
-import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { UserVerificationService } from "@bitwarden/common/auth/abstractions/user-verification/user-verification.service.abstraction";
 import {
@@ -66,6 +65,8 @@ import { EmergencyAccessService } from "../../auth/emergency-access";
 import { EmergencyAccessStatusType } from "../../auth/emergency-access/enums/emergency-access-status-type";
 import { EmergencyAccessType } from "../../auth/emergency-access/enums/emergency-access-type";
 import { KeykeeperTwoStepDetourComponent } from "../two-step-setup/two-step-detour";
+import { WAY_BACK_REMINDER } from "../way-back/way-back-reminder.component";
+import { KeykeeperWayBackService, WayBack } from "../way-back/way-back.service";
 
 import {
   formatRecoveryCodeDate,
@@ -283,13 +284,13 @@ const CONFIRMED_EMERGENCY_STATUSES = new Set<EmergencyAccessStatusType>([
             </p>
           }
 
-          @if (hasOrgAccountRecovery()) {
+          @if (orgRecoverySentence(); as orgRecovery) {
             <p
               bitTypography="body2"
               class="tw-mb-2 tw-text-fg-body-subtle"
               data-testid="getting-back-in-org-recovery-note"
             >
-              {{ "keykeeperGettingBackInStrictOrgRecovery" | i18n }}
+              {{ orgRecovery }}
             </p>
           }
 
@@ -578,7 +579,7 @@ export class KeykeeperGettingBackInComponent implements OnInit {
   private readonly apiService = inject(ApiService);
   private readonly accountService = inject(AccountService);
   private readonly keyService = inject(KeyService);
-  private readonly organizationService = inject(OrganizationService, { optional: true });
+  private readonly wayBackService = inject(KeykeeperWayBackService);
   private readonly emergencyAccessService = inject(EmergencyAccessService, { optional: true });
   private readonly userVerificationService = inject(UserVerificationService);
   private readonly dialogService = inject(DialogService);
@@ -595,7 +596,8 @@ export class KeykeeperGettingBackInComponent implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal<boolean>(false);
   protected readonly hasLegacyTakeoverContact = signal<boolean>(false);
-  protected readonly hasOrgAccountRecovery = signal<boolean>(false);
+  /** Who else could get them back in, as the server says; null when it can't say. */
+  private readonly wayBack = signal<WayBack | null>(null);
 
   protected readonly codeWaitControl = new FormControl<string>("72", { nonNullable: true });
   protected readonly secondStepWaitControl = new FormControl<string>("168", { nonNullable: true });
@@ -646,6 +648,26 @@ export class KeykeeperGettingBackInComponent implements OnInit {
       return this.i18nService.t("keykeeperGettingBackInPolicyOn", org);
     }
     return this.i18nService.t("keykeeperGettingBackInPolicyOff", org);
+  });
+
+  /**
+   * What an organization can do for them, from the server's answer and never
+   * from being enrolled: an organization's only owner is enrolled, and nobody
+   * there can reset their master password. Nothing when the server can't say.
+   */
+  protected readonly orgRecoverySentence = computed(() => {
+    const found = this.wayBack();
+    if (found == null) {
+      return null;
+    }
+    if (found.byOrganization) {
+      return this.i18nService.t("keykeeperGettingBackInStrictOrgRecovery");
+    }
+    if (found.waitingFor) {
+      return this.i18nService.t("keykeeperGettingBackInOrgOnceIn", found.waitingFor);
+    }
+    const [owned] = found.onlyOwnerOf;
+    return owned == null ? null : WAY_BACK_REMINDER.onlyOwner(owned.name);
   });
 
   protected readonly strictTurningOffSentence = computed(() =>
@@ -1073,17 +1095,7 @@ export class KeykeeperGettingBackInComponent implements OnInit {
   }
 
   private async loadAccountContext(): Promise<void> {
-    const account = await firstValueFrom(this.accountService.activeAccount$);
-    const userId = account?.id;
-
-    if (userId != null && this.organizationService != null) {
-      try {
-        const orgs = (await firstValueFrom(this.organizationService.organizations$(userId))) ?? [];
-        this.hasOrgAccountRecovery.set(orgs.some((org) => org.resetPasswordEnrolled === true));
-      } catch {
-        this.hasOrgAccountRecovery.set(false);
-      }
-    }
+    this.wayBack.set(await this.wayBackService.load());
 
     if (this.emergencyAccessService != null) {
       try {

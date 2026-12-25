@@ -8,6 +8,10 @@ export type WayBack = {
   none: boolean;
   /** Whether to remind them: none, and they haven't said No thanks. */
   remind: boolean;
+  /** Whether an organization's owners or admins can reset their master password today. */
+  byOrganization: boolean;
+  /** The organization that can once it has let them in, by name. */
+  waitingFor: string | null;
   /** The businesses whose account recovery covers everyone but them, as their only owner. */
   onlyOwnerOf: { id: string; name: string }[];
 };
@@ -30,6 +34,8 @@ export class KeykeeperWayBackService {
       return {
         none: said.none === true,
         remind: said.remind === true,
+        byOrganization: Array.isArray(said.ways) && said.ways.includes("organization"),
+        waitingFor: typeof said.waitingFor === "string" ? said.waitingFor : null,
         onlyOwnerOf: Array.isArray(said.onlyOwnerOf) ? said.onlyOwnerOf : [],
       };
     } catch {

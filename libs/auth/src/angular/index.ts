@@ -39,6 +39,7 @@ export * from "./registration/registration-env-selector/registration-env-selecto
 export * from "./registration/registration-finish/registration-finish.service";
 export * from "./registration/registration-finish/default-registration-finish.service";
 export * from "./registration/keykeeper-recovery-steps";
+export * from "./registration/keykeeper-invitation";
 
 // Keykeeper: getting back into an account (DESIGN.md, "The recovery code (D47.1)", "A lost second step (D47.4)")
 export * from "./keykeeper-recovery";

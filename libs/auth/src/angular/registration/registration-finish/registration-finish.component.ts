@@ -2,14 +2,16 @@
 // @ts-strict-ignore
 import { CommonModule } from "@angular/common";
 import { Component, inject, OnDestroy, OnInit, signal } from "@angular/core";
+import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, Params, Router, RouterModule } from "@angular/router";
-import { Subject, firstValueFrom } from "rxjs";
+import { Subject, firstValueFrom, takeUntil } from "rxjs";
 
 import { AuthRoute } from "@bitwarden/angular/auth/constants";
 import { getOpenOrgInviteStatusErrorUi } from "@bitwarden/angular/auth/organization-invite";
 import { PremiumInterestStateService } from "@bitwarden/angular/billing/services/premium-interest/premium-interest-state.service.abstraction";
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { ExpiredIcon } from "@bitwarden/assets/svg";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { AccountApiService } from "@bitwarden/common/auth/abstractions/account-api.service";
 import { DeepLinkRedirectService } from "@bitwarden/common/auth/deep-link-redirect";
@@ -19,6 +21,8 @@ import {
   OpenOrgInviteLinkData,
   OrganizationInviteService,
   OpenOrgInviteUnsealError,
+  OrganizationInvite,
+  OrgInviteKind,
 } from "@bitwarden/common/auth/organization-invite";
 import { ClientType, HttpStatusCode } from "@bitwarden/common/enums";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
@@ -34,8 +38,10 @@ import { ValidationService } from "@bitwarden/common/platform/abstractions/valid
 import {
   AnonLayoutWrapperDataService,
   ButtonModule,
+  FormFieldModule,
   ToastService,
   IconModule,
+  TypographyModule,
 } from "@bitwarden/components";
 
 import {
@@ -49,6 +55,13 @@ import {
 } from "../../input-password/input-password.component";
 import { PasswordInputResult } from "../../input-password/password-input-result";
 import { KeykeeperSecondStepHandoff } from "../../two-step/keykeeper-second-step-handoff";
+import {
+  askAboutInvitation,
+  ifForgottenLine,
+  KeykeeperInvitation,
+  KeykeeperInvitationAnswer,
+  SIGN_UP_NAME_MAX,
+} from "../keykeeper-invitation";
 import {
   KeykeeperRecoveryStepsComponent,
   KeykeeperRecoveryStepsService,
@@ -83,6 +96,8 @@ export const RegistrationFinishViewState = Object.freeze({
   PasswordForm: "password-form",
   // Keykeeper: personal sign-up's "If you forget your master password" and recovery code steps.
   RecoverySteps: "recovery-steps",
+  // Keykeeper: the server didn't say what the invitation is: Try again, and nothing else.
+  KeykeeperNoAnswer: "keykeeper-no-answer",
 } as const);
 export type RegistrationFinishViewState =
   (typeof RegistrationFinishViewState)[keyof typeof RegistrationFinishViewState];
@@ -100,6 +115,10 @@ export type RegistrationFinishViewState =
     KeykeeperRecoveryStepsComponent,
     ButtonModule,
     IconModule,
+    // Keykeeper: the name an invitation's sign-up asks for.
+    ReactiveFormsModule,
+    FormFieldModule,
+    TypographyModule,
   ],
 })
 export class RegistrationFinishComponent implements OnInit, OnDestroy {
@@ -201,6 +220,20 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   protected keykeeperPendingPasswordResult: PasswordInputResult | null = null;
   private keykeeperOrgInvitePresent = false;
 
+  // Keykeeper: what the invitation this page finishes is, as the server says
+  // of its token (keykeeper-invitation), and what the page asks and says for
+  // it: a name, which nothing before this page asked for, and for a business
+  // member, who could get them back in if they forget their master password.
+  private readonly keykeeperApi = inject(ApiService, { optional: true });
+  private keykeeperInvitation: KeykeeperInvitation | null = null;
+  private keykeeperInvitationEnded = false;
+  /** The server didn't say, so the page offers to ask again and nothing else. */
+  private keykeeperInvitationUnknown = false;
+  protected keykeeperAsksName = false;
+  protected readonly keykeeperNameMax = SIGN_UP_NAME_MAX;
+  protected readonly keykeeperName = new FormControl("", { nonNullable: true });
+  protected keykeeperIfForgotten: ReturnType<typeof ifForgottenLine> | null = null;
+
   constructor(
     private activatedRoute: ActivatedRoute,
     private router: Router,
@@ -233,7 +266,28 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     // Dispatch: prefer an invite in state (direct or open — `initOrgInviteFlowIfPresent`
     // reads whichever kind is stashed). Otherwise fall through to the qParams-driven
     // email-verification vs. no-verification paths.
+    // Keykeeper: in a step of its own, to try again when the server didn't answer.
+    await this.keykeeperOpenForm(qParams);
+  }
+
+  private async keykeeperOpenForm(qParams: Params): Promise<void> {
     const invitePresent = await this.initOrgInviteFlowIfPresent();
+    // Keykeeper: until the server has said what the invitation is, nobody
+    // chooses a master password: the page couldn't tell whether to offer a way
+    // back in, or who else could reset it.
+    if (this.keykeeperInvitationUnknown) {
+      this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
+        pageTitle: { key: "keykeeperYourInvitation" },
+        pageSubtitle: null,
+      });
+      this.viewState.set(RegistrationFinishViewState.KeykeeperNoAnswer);
+      return;
+    }
+    // Keykeeper: an invitation that ended, or that made its account already,
+    // is said here, before anyone chooses a master password for nothing.
+    if (await this.keykeeperInvitationIsOver()) {
+      return;
+    }
     const fromEmailLink = this.arrivedViaEmailVerificationLink(qParams);
 
     if (!invitePresent && fromEmailLink) {
@@ -247,6 +301,7 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       await this.registerVerificationEmailClicked(this.email, this.emailVerificationToken);
     }
 
+    this.keykeeperAskForName();
     this.viewState.set(RegistrationFinishViewState.PasswordForm);
   }
 
@@ -416,12 +471,23 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   }
 
   private async initOrgInviteFlowIfPresent(): Promise<boolean> {
-    const orgInvite = await this.organizationInviteService.getOrganizationInvite();
+    const orgInvite = await this.keykeeperOwnInvite();
     if (orgInvite == null) {
       this.keykeeperOrgInvitePresent = false;
       return false;
     }
     this.keykeeperOrgInvitePresent = true;
+
+    // Keykeeper: the operator's invitation is to an account, not an
+    // organization, so it has no policies and words of its own.
+    await this.keykeeperAskAbout(orgInvite);
+    if (this.keykeeperInvitationUnknown) {
+      return true;
+    }
+    if (this.keykeeperInvitation?.kind === "server") {
+      this.anonLayoutWrapperDataService.setAnonLayoutWrapperData(this.keykeeperPageTitles());
+      return true;
+    }
 
     this.masterPasswordPolicyOptions =
       (await this.organizationInviteService.getMasterPasswordPolicyOptionsForInvite(orgInvite)) ??
@@ -444,8 +510,13 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
    * before the account is made. Organization invitations (direct or open) and
    * MSP provider invitations are business sign-ups; emergency access and a
    * sponsored family plan are personal (DESIGN.md, "Strict: no way back (D54)").
+   * So are the operator's invitation and a family's, which the server tells
+   * from the token it signed (keykeeper-invitation).
    */
   private async isKeykeeperPersonalSignUp(): Promise<boolean> {
+    if (this.keykeeperInvitation != null) {
+      return this.keykeeperInvitation.recoverySteps;
+    }
     if (
       this.providerInviteToken ||
       this.keykeeperOrgInvitePresent ||
@@ -481,12 +552,7 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     this.keykeeperPendingPasswordResult = null;
     this.keykeeperRecoverySteps?.discardPreparedCode();
     this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
-      pageTitle: {
-        key: "setAStrongPassword",
-      },
-      pageSubtitle: {
-        key: "finishCreatingYourAccountBySettingAPassword",
-      },
+      ...this.keykeeperPageTitles(),
       hidePageIcon: false,
       maxWidth: "md",
     });
@@ -510,8 +576,23 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     keykeeper?: KeykeeperRegistrationFinishOptions,
   ) {
     this.submitting = true;
+    const keykeeperName = this.keykeeperTypedName();
     try {
-      if (keykeeper != null) {
+      if (keykeeperName != null) {
+        await this.registrationFinishService.finishRegistration(
+          this.email,
+          passwordInputResult,
+          this.emailVerificationToken,
+          this.orgSponsoredFreeFamilyPlanToken,
+          this.acceptEmergencyAccessInviteToken,
+          this.emergencyAccessId,
+          this.providerInviteToken,
+          this.providerUserId,
+          undefined,
+          keykeeper,
+          keykeeperName,
+        );
+      } else if (keykeeper != null) {
         await this.registrationFinishService.finishRegistration(
           this.email,
           passwordInputResult,
@@ -556,6 +637,12 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     // disk never holds up signing in.
     if (passwordInputResult.keykeeperBreachUnchecked === true) {
       void this.keykeeperRecheck?.newAccountUnchecked(this.email);
+    }
+
+    // Keykeeper: the operator's invitation is used up: there's no
+    // organization to join with it once they're signed in.
+    if (this.keykeeperInvitation?.kind === "server") {
+      await this.organizationInviteService.clearOrganizationInvite();
     }
 
     // Show acct created toast
@@ -646,6 +733,128 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
       await this.router.navigate(["/login"], { queryParams: { email: this.email } });
     }
     this.submitting = false;
+  }
+
+  /**
+   * Keykeeper: the invitation kept on this device, if it's for this sign-up.
+   * One for another address (someone else's, opened here before and never
+   * finished) is forgotten: the server takes no address but its own with it.
+   */
+  private async keykeeperOwnInvite(): Promise<OrganizationInvite | null> {
+    const invite = await this.organizationInviteService.getOrganizationInvite();
+    if (
+      invite?.kind === OrgInviteKind.Direct &&
+      this.email &&
+      invite.email?.trim().toLowerCase() !== this.email.trim().toLowerCase()
+    ) {
+      await this.organizationInviteService.clearOrganizationInvite();
+      return null;
+    }
+    return invite;
+  }
+
+  private async keykeeperAskAbout(invite: OrganizationInvite): Promise<void> {
+    this.keykeeperInvitationUnknown = false;
+    if (invite.kind !== OrgInviteKind.Direct) {
+      return;
+    }
+    const answer: KeykeeperInvitationAnswer =
+      this.keykeeperApi == null
+        ? { state: "unknown" }
+        : await askAboutInvitation(this.keykeeperApi, invite.token);
+    if (answer.state === "ended") {
+      this.keykeeperInvitationEnded = true;
+      return;
+    }
+    if (answer.state === "unknown") {
+      this.keykeeperInvitationUnknown = true;
+      return;
+    }
+    this.keykeeperInvitation = answer.invitation;
+    if (!answer.invitation.recoverySteps) {
+      this.keykeeperIfForgotten = ifForgottenLine(answer.invitation);
+    }
+  }
+
+  /** Try again, after the server didn't say what the invitation is. */
+  protected async keykeeperTryAgain(): Promise<void> {
+    this.viewState.set(RegistrationFinishViewState.Loading);
+    await this.keykeeperOpenForm(await firstValueFrom(this.activatedRoute.queryParams));
+  }
+
+  /** Whether there's nothing to sign up for here: said, or sent to sign in. */
+  private async keykeeperInvitationIsOver(): Promise<boolean> {
+    if (this.keykeeperInvitation?.hasAccount) {
+      // An organization's stays, for its policies, until they've joined.
+      if (this.keykeeperInvitation.kind === "server") {
+        await this.organizationInviteService.clearOrganizationInvite();
+      }
+      await this.router.navigate(["/login"], { queryParams: { email: this.email } });
+      return true;
+    }
+    if (!this.keykeeperInvitationEnded) {
+      return false;
+    }
+    await this.organizationInviteService.clearOrganizationInvite();
+    this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
+      pageTitle: { key: "keykeeperInvitationEndedTitle" },
+      pageSubtitle: null,
+      pageIcon: ExpiredIcon,
+    });
+    this.errorMessageI18nKey.set("keykeeperInvitationEnded");
+    this.errorButton.set({
+      kind: "go-to-login",
+      labelI18nKey: "goToLogin",
+      navigateTo: `/${AuthRoute.Login}`,
+    });
+    this.viewState.set(RegistrationFinishViewState.Error);
+    return true;
+  }
+
+  /** The master password form's title and subtitle, there and on coming Back to it. */
+  private keykeeperPageTitles() {
+    const invitation = this.keykeeperInvitation;
+    if (invitation?.kind === "server") {
+      return {
+        pageTitle: { key: "keykeeperYourInvitationTo", placeholders: [invitation.from] },
+        pageSubtitle: { key: "keykeeperYourInvitationSubtitle", placeholders: [invitation.email] },
+      };
+    }
+    if (invitation != null) {
+      return {
+        pageTitle: { key: "joinOrganizationName", placeholders: [invitation.from] },
+        pageSubtitle: { key: "finishJoiningThisOrganizationBySettingAMasterPassword" },
+      };
+    }
+    return {
+      pageTitle: { key: "setAStrongPassword" },
+      pageSubtitle: { key: "finishCreatingYourAccountBySettingAPassword" },
+    };
+  }
+
+  /**
+   * Keykeeper: asks for a name, optional, where nothing before this page did:
+   * an emailed invitation, an organization's, the operator's, or a legacy
+   * contact's, comes straight here. It counts for the master password rules
+   * too, as the sign-up form's does.
+   */
+  private keykeeperAskForName(): void {
+    this.keykeeperAsksName =
+      this.emailVerificationToken == null &&
+      (this.keykeeperOrgInvitePresent || this.acceptEmergencyAccessInviteToken != null);
+    if (this.keykeeperAsksName) {
+      this.keykeeperName.valueChanges.pipe(takeUntil(this.destroy$)).subscribe(() => {
+        this.keykeeperAccount = {
+          email: this.email,
+          name: this.keykeeperTypedName() ?? signUpNameFor(this.email),
+        };
+      });
+    }
+  }
+
+  private keykeeperTypedName(): string | undefined {
+    const name = this.keykeeperName.value.trim();
+    return this.keykeeperAsksName && name !== "" ? name : undefined;
   }
 
   private setDefaultPageTitleAndSubtitle() {

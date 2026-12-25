@@ -89,6 +89,7 @@ import {
 import { OrganizationWarningsService } from "../../billing/organizations/warnings/services";
 import { KeykeeperFamilyLinkService } from "../../keykeeper/family/family-link.service";
 import { KeykeeperMspApiService } from "../../keykeeper/msp/msp-api.service";
+import { KeykeeperWayBackService } from "../../keykeeper/way-back/way-back.service";
 import { ProductSwitcherService } from "../../layouts/product-switcher/shared/product-switcher.service";
 import { VaultItemsComponent } from "../components/vault-items/vault-items.component";
 import { WebVaultExtensionPromptService } from "../services/web-vault-extension-prompt.service";
@@ -207,6 +208,10 @@ describe("VaultComponent", () => {
         {
           provide: KeykeeperFamilyLinkService,
           useValue: { legacyContactSuggestion: () => Promise.resolve(false) },
+        },
+        {
+          provide: KeykeeperWayBackService,
+          useValue: { load: () => Promise.resolve(null) },
         },
         // Keykeeper: the two-step login notice asks who's waiting.
         {

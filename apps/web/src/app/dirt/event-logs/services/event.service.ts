@@ -4,7 +4,6 @@ import { Injectable } from "@angular/core";
 import { switchMap } from "rxjs";
 
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
-import { PolicyType } from "@bitwarden/common/admin-console/enums";
 import { Policy } from "@bitwarden/common/admin-console/models/domain/policy";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
@@ -14,6 +13,8 @@ import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { BitwardenIcon } from "@bitwarden/components";
+
+import { policyNameKey } from "../../../keykeeper/event-logs/policy-names";
 
 export const SEND_EVENTS_HREF_PREFIX = "#send-events:";
 export const MEMBER_EVENTS_HREF_PREFIX = "#member-events:";
@@ -866,15 +867,18 @@ export class EventService {
 
       // Policies
       case EventType.Policy_Updated: {
-        msg = this.i18nService.t("modifiedPolicyId", this.formatPolicyId(ev));
-
-        const policy = this.policies.filter((p) => p.id === ev.policyId)[0];
-        let p1 = this.getShortId(ev.policyId);
-        if (policy != null) {
-          p1 = PolicyType[policy.type];
+        // Keykeeper: by the name its Policies page shows, in the table and the export.
+        const policy = this.policies?.find((p) => p.id === ev.policyId);
+        const nameKey = policy == null ? null : policyNameKey(policy.type);
+        if (nameKey != null) {
+          const name = this.i18nService.t(nameKey);
+          msg = this.i18nService.t("modifiedPolicyId", this.formatPolicyId(ev, name));
+          humanReadableMsg = this.i18nService.t("modifiedPolicyId", name);
+          break;
         }
 
-        humanReadableMsg = this.i18nService.t("modifiedPolicyId", p1);
+        msg = this.i18nService.t("modifiedPolicyId", this.formatPolicyId(ev));
+        humanReadableMsg = this.i18nService.t("modifiedPolicyId", this.getShortId(ev.policyId));
         break;
       }
       // Provider users:
@@ -1680,9 +1684,12 @@ export class EventService {
     return a.outerHTML;
   }
 
-  private formatPolicyId(ev: EventResponse) {
+  private formatPolicyId(ev: EventResponse, name?: string) {
     const shortId = this.getShortId(ev.policyId);
     const a = this.makeAnchor(shortId);
+    if (name != null) {
+      a.textContent = name;
+    }
     a.setAttribute(
       "href",
       "#/organizations/" + ev.organizationId + "/settings/policies?policyId=" + ev.policyId,

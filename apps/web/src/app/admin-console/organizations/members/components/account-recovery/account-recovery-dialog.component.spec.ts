@@ -31,12 +31,24 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
   async function dialogFor(
     twoFactorEnabled: boolean,
     setting: unknown,
-    options: { me?: string; type?: OrganizationUserType } = {},
+    options: {
+      me?: string;
+      type?: OrganizationUserType;
+      own?: string | Error;
+      reset?: OrganizationUserResetPasswordService;
+    } = {},
   ) {
     const api = mock<KeykeeperMspApiService>();
     api.getOrgAdminTwoStep.mockImplementation(() =>
       setting instanceof Error ? Promise.reject(setting) : Promise.resolve(setting as any),
     );
+    api.getOwnRecovery.mockImplementation(() =>
+      options.own instanceof Error
+        ? Promise.reject(options.own)
+        : Promise.resolve(options.own ?? ""),
+    );
+    const i18n = mock<I18nService>();
+    i18n.t.mockImplementation((key: string) => key);
     const accountService = mock<AccountService>();
     accountService.activeAccount$ = of(options.me ? ({ id: options.me } as any) : null);
     await TestBed.configureTestingModule({
@@ -57,11 +69,11 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
         },
         { provide: AccountService, useValue: accountService },
         { provide: DialogRef, useValue: mock<DialogRef>() },
-        { provide: I18nService, useValue: mock<I18nService>() },
+        { provide: I18nService, useValue: i18n },
         { provide: PolicyService, useValue: mock<PolicyService>() },
         {
           provide: OrganizationUserResetPasswordService,
-          useValue: mock<OrganizationUserResetPasswordService>(),
+          useValue: options.reset ?? mock<OrganizationUserResetPasswordService>(),
         },
         { provide: ToastService, useValue: mock<ToastService>() },
         { provide: KeykeeperMspApiService, useValue: api },
@@ -106,27 +118,42 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
     }
   });
 
-  it("isn't offered on your own membership while the rule covers you, whatever you have", async () => {
-    for (const twoFactorEnabled of [true, false]) {
-      const { component } = await dialogFor(
-        twoFactorEnabled,
-        { required: true, notSetUp: [], msp: null },
-        { me: member.userId, type: OrganizationUserType.Owner },
+  // Keykeeper: nobody recovers their own account (DESIGN.md, "Nobody
+  // recovers their own account"): on your own membership everything is off,
+  // with the server's words for you, whatever the rule or your two-step login.
+  it("is off on your own membership, with the server's words for you", async () => {
+    for (const [twoFactorEnabled, setting] of [
+      [true, { required: true, notSetUp: [], msp: null }],
+      [false, { required: false, notSetUp: [], msp: null }],
+    ] as const) {
+      const { component, api } = await dialogFor(twoFactorEnabled, setting, {
+        me: member.userId,
+        type: OrganizationUserType.Owner,
+        own: "You can't recover your own account. If you know your master password, change it in Settings, Security. If you forgot it, use your recovery code.",
+      });
+      expect(component.form.disabled).toBe(true);
+      expect(component.ownRecovery()).toBe(
+        "You can't recover your own account. If you know your master password, change it in Settings, Security. If you forgot it, use your recovery code.",
       );
-      expect(component.form.controls.resetTwoFactor.enabled).toBe(false);
-      expect(component.ownWhileCovered()).toBe(true);
+      expect(api.getOrgAdminTwoStep).not.toHaveBeenCalled();
       TestBed.resetTestingModule();
     }
   });
 
-  it("is offered on your own membership where no rule covers you, as before", async () => {
-    const { component } = await dialogFor(
-      true,
-      { required: false, notSetUp: [], msp: null },
-      { me: member.userId, type: OrganizationUserType.Owner },
-    );
-    expect(component.form.controls.resetTwoFactor.enabled).toBe(true);
-    expect(component.ownWhileCovered()).toBe(false);
+  it("says where to go on your own membership even when the server can't be asked", async () => {
+    const { component } = await dialogFor(true, null, {
+      me: member.userId,
+      own: new Error("offline"),
+    });
+    expect(component.form.disabled).toBe(true);
+    expect(component.ownRecovery()).toBe("keykeeperOwnRecovery");
+  });
+
+  it("sends nothing on your own membership", async () => {
+    const reset = mock<OrganizationUserResetPasswordService>();
+    const { component } = await dialogFor(true, null, { me: member.userId, own: "words", reset });
+    await component.handlePrimaryButtonClick();
+    expect(reset.recoverAccount).not.toHaveBeenCalled();
   });
 
   it("is offered as before for a member with two-step login, without asking", async () => {

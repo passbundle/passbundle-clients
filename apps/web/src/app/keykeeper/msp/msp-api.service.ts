@@ -699,6 +699,16 @@ export class KeykeeperMspApiService extends KeykeeperMspRequests {
     );
   }
 
+  /**
+   * What someone's own row in Members says about "Recover account", which
+   * nobody uses on themselves: where to change a master password they know,
+   * and the ways back in that are really theirs if they forgot it.
+   */
+  async getOwnRecovery(): Promise<string> {
+    const answer = await this.apiService.send("GET", "/keykeeper/own-recovery", null, true, true);
+    return answer.message;
+  }
+
   // Single sign-on with Microsoft Entra ID (DESIGN.md, "Sign in with Microsoft Entra ID").
 
   /** The organization's Single sign-on page. Anyone but those who manage it gets "not found". */

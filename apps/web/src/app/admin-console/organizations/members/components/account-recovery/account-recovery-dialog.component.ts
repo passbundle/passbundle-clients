@@ -13,6 +13,7 @@ import { OrganizationId } from "@bitwarden/common/types/guid";
 import {
   AsyncActionsModule,
   ButtonModule,
+  CalloutModule,
   CheckboxModule,
   DIALOG_DATA,
   DialogConfig,
@@ -90,6 +91,7 @@ export type AccountRecoveryDialogResultType =
     AsyncActionsModule,
     AsyncPipe,
     ButtonModule,
+    CalloutModule,
     CheckboxModule,
     DialogModule,
     FormFieldModule,
@@ -161,12 +163,13 @@ export class AccountRecoveryDialogComponent {
   protected readonly coveredWithoutTwoStep = signal(false);
 
   /**
-   * Keykeeper: their own membership, where the organization's rule requires
-   * two-step login of them. Resetting their own would leave them without a
-   * method that counts, so it isn't offered: their two-step recovery code
-   * does it, keeping the old method until a new one is set up.
+   * Keykeeper: their own membership. Nobody recovers their own account here,
+   * its master password or its two-step login (DESIGN.md, "Nobody recovers
+   * their own account"): the dialog is shown with everything off and the
+   * server's words for them, where to change a master password they know and
+   * the ways back in that are really theirs. Null for anyone else's.
    */
-  protected readonly ownWhileCovered = signal(false);
+  protected readonly ownRecovery = signal<string | null>(null);
 
   constructor(
     @Inject(DIALOG_DATA) protected readonly dialogData: AccountRecoveryDialogData,
@@ -183,32 +186,29 @@ export class AccountRecoveryDialogComponent {
   }
 
   /**
-   * Keykeeper: offers "Reset two-step login" where the rule covers a member
-   * with none, and never on your own membership while it covers you.
+   * Keykeeper: nothing on your own membership; and "Reset two-step login"
+   * offered where the rule covers a member with none.
    */
   private async offerResetWhereTheRuleCovers() {
     const me = (await firstValueFrom(this.accountService.activeAccount$))?.id;
-    const own = me != null && me === this.dialogData.userId;
-    if (this.dialogData.twoFactorEnabled && !own) {
+    if (me != null && me === this.dialogData.userId) {
+      this.form.disable();
+      // The first words, until the server's name the ways back in that are
+      // really yours.
+      this.ownRecovery.set(this.i18nService.t("keykeeperOwnRecovery"));
+      const words = await this.keykeeperApi.getOwnRecovery().catch((): null => null);
+      if (words != null) {
+        this.ownRecovery.set(words);
+      }
+      return;
+    }
+    if (this.dialogData.twoFactorEnabled) {
       return;
     }
     const setting = await this.keykeeperApi
       .getOrgAdminTwoStep(this.dialogData.organizationId)
       .catch((): null => null);
     if (setting == null) {
-      return;
-    }
-    if (own) {
-      const type = this.dialogData.organizationUserType;
-      const covered =
-        setting.everyone === true ||
-        (setting.required &&
-          (type === OrganizationUserType.Owner || type === OrganizationUserType.Admin));
-      if (covered) {
-        this.ownWhileCovered.set(true);
-        this.form.controls.resetTwoFactor.setValue(false);
-        this.form.controls.resetTwoFactor.disable();
-      }
       return;
     }
     const id = this.dialogData.organizationUserId;
@@ -222,6 +222,9 @@ export class AccountRecoveryDialogComponent {
   }
 
   readonly handlePrimaryButtonClick = async () => {
+    if (this.ownRecovery() != null) {
+      return;
+    }
     const { resetMasterPassword, resetTwoFactor } = this.form.value;
     let newPassword: string | undefined;
 

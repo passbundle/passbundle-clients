@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, OnInit, signal } from "@a
 import { FormBuilder, Validators } from "@angular/forms";
 import { Router } from "@angular/router";
 
+import { KeykeeperWayBackService } from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { DialogService, ToastService } from "@bitwarden/components";
 
@@ -9,7 +10,6 @@ import { HeaderModule } from "../../layouts/header/header.module";
 import { SharedModule } from "../../shared";
 import { KeykeeperMspApiService, OrganizationPreset } from "../msp/msp-api.service";
 import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
-import { KeykeeperWayBackService } from "../way-back/way-back.service";
 
 /**
  * Keykeeper: "New organization" on our own server. Upstream asks a self-hosted

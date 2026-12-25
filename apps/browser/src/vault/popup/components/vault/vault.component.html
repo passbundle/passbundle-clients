@@ -47,6 +47,11 @@
     slot="full-width-notice"
     [class.!tw-hidden]="selection.active()"
   />
+  <!-- Keykeeper: a reminder for someone nobody could get back in; not beside logins to fill here -->
+  <app-keykeeper-way-back-reminder
+    slot="full-width-notice"
+    [class.!tw-hidden]="selection.active() || hasLoginsToFill()"
+  />
   <!-- Keykeeper: a trial ending, a payment due, or an organization's plan having ended (DESIGN.md, "Plans and billing") -->
   <billing-keykeeper-plan-banners slot="full-width-notice" [inExtension]="true" />
 

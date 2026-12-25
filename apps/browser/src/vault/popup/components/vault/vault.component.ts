@@ -90,6 +90,7 @@ import { CurrentAccountComponent } from "../../../../auth/popup/account-switchin
 import { KeykeeperBrowserAutofillNoticeComponent } from "../../../../keykeeper/popup/browser-autofill-notice.component";
 import { KeykeeperTwoStepNeededComponent } from "../../../../keykeeper/popup/two-step-needed.component";
 import { KeykeeperTwoStepNudgeComponent } from "../../../../keykeeper/popup/two-step-nudge.component";
+import { KeykeeperWayBackReminderComponent } from "../../../../keykeeper/popup/way-back-reminder.component";
 import { PopOutComponent } from "../../../../platform/popup/components/pop-out.component";
 import { PopupFooterComponent } from "../../../../platform/popup/layout/popup-footer.component";
 import { PopupPageComponent } from "../../../../platform/popup/layout/popup-page.component";
@@ -140,6 +141,7 @@ type VaultState = UnionOfValues<typeof VaultState>;
     KeykeeperPricingLinkComponent,
     KeykeeperTwoStepNeededComponent,
     KeykeeperWaitingToJoinComponent,
+    KeykeeperWayBackReminderComponent,
     KeykeeperTwoStepNudgeComponent,
     KeykeeperBrowserAutofillNoticeComponent,
     BlockedInjectionBanner,
@@ -249,6 +251,11 @@ export class VaultComponent implements OnInit, OnDestroy {
   protected readonly listedCount = toSignal(
     this.vaultPopupItemsService.filteredCiphers$.pipe(map((ciphers) => ciphers.length)),
     { initialValue: 0 },
+  );
+  /** Keykeeper: whether the page in front has logins to fill, which reminders step aside for. */
+  protected readonly hasLoginsToFill = toSignal(
+    this.vaultPopupItemsService.autoFillCiphers$.pipe(map((ciphers) => ciphers.length > 0)),
+    { initialValue: true },
   );
   protected readonly moveToFolder = () => this.selection.moveToFolder();
   protected readonly archive = () => this.selection.archive();

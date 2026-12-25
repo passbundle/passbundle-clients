@@ -10,19 +10,12 @@ import {
 } from "@angular/core";
 import { RouterLink } from "@angular/router";
 
+import {
+  KeykeeperWayBackService,
+  WAY_BACK_REMINDER,
+  WayBack,
+} from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
 import { BannerModule, LinkModule } from "@bitwarden/components";
-
-import { KeykeeperWayBackService, WayBack } from "./way-back.service";
-
-/** What the reminder says. */
-export const WAY_BACK_REMINDER = {
-  nobody: "If you forget your master password, nobody can reset it for you.",
-  onlyOwner: (name: string) =>
-    `You're the only owner of ${name}, and its account recovery covers everyone but you.`,
-  make: "Make a recovery code",
-  addOwner: "Add a second owner",
-  noThanks: "No thanks",
-} as const;
 
 /**
  * Keykeeper: a quiet reminder for someone nobody could get back into their

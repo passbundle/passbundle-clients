@@ -12,6 +12,7 @@ import {
   CollectionService,
   OrganizationUserApiService,
 } from "@bitwarden/admin-console/common";
+import { KeykeeperWayBackService } from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
 import { SearchPipe } from "@bitwarden/angular/pipes/search.pipe";
 import { VaultProfileService } from "@bitwarden/angular/vault/services/vault-profile.service";
 import { AuthRequestServiceAbstraction, LogoutService } from "@bitwarden/auth/common";
@@ -89,7 +90,6 @@ import {
 import { OrganizationWarningsService } from "../../billing/organizations/warnings/services";
 import { KeykeeperFamilyLinkService } from "../../keykeeper/family/family-link.service";
 import { KeykeeperMspApiService } from "../../keykeeper/msp/msp-api.service";
-import { KeykeeperWayBackService } from "../../keykeeper/way-back/way-back.service";
 import { ProductSwitcherService } from "../../layouts/product-switcher/shared/product-switcher.service";
 import { VaultItemsComponent } from "../components/vault-items/vault-items.component";
 import { WebVaultExtensionPromptService } from "../services/web-vault-extension-prompt.service";

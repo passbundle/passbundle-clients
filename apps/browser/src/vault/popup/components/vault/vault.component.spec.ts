@@ -61,6 +61,7 @@ import {
 import { KeykeeperBrowserAutofillNoticeComponent } from "../../../../keykeeper/popup/browser-autofill-notice.component";
 import { KeykeeperTwoStepNeededComponent } from "../../../../keykeeper/popup/two-step-needed.component";
 import { KeykeeperTwoStepNudgeComponent } from "../../../../keykeeper/popup/two-step-nudge.component";
+import { KeykeeperWayBackReminderComponent } from "../../../../keykeeper/popup/way-back-reminder.component";
 import { BrowserApi } from "../../../../platform/browser/browser-api";
 import BrowserPopupUtils from "../../../../platform/browser/browser-popup-utils";
 import { ImportUpgradeNavigationService } from "../../../../tools/popup/settings/import/import-upgrade-navigation.service";
@@ -189,6 +190,14 @@ class KeykeeperTwoStepNeededStubComponent {}
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class KeykeeperWaitingToJoinStubComponent {}
+
+@Component({
+  selector: "app-keykeeper-way-back-reminder",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperWayBackReminderStubComponent {}
 
 @Component({
   selector: "app-keykeeper-two-step-nudge",
@@ -329,6 +338,7 @@ describe("VaultComponent", () => {
     favoriteCiphers$: new BehaviorSubject<any[]>([]),
     remainingCiphers$: new BehaviorSubject<any[]>([]),
     filteredCiphers$: new BehaviorSubject<any[]>([]),
+    autoFillCiphers$: new BehaviorSubject<any[]>([]),
     cipherCount$: new BehaviorSubject<number>(0),
     hasSearchText$: new BehaviorSubject<boolean>(false),
   } as Partial<VaultPopupItemsService>;
@@ -538,6 +548,7 @@ describe("VaultComponent", () => {
           // Keykeeper
           KeykeeperTwoStepNeededComponent,
           KeykeeperWaitingToJoinComponent,
+          KeykeeperWayBackReminderComponent,
           KeykeeperTwoStepNudgeComponent,
           KeykeeperBrowserAutofillNoticeComponent,
           KeykeeperRecoveryBannersComponent,
@@ -565,6 +576,7 @@ describe("VaultComponent", () => {
           VaultOrganizationUserNotificationsStubComponent,
           KeykeeperTwoStepNeededStubComponent,
           KeykeeperWaitingToJoinStubComponent,
+          KeykeeperWayBackReminderStubComponent,
           KeykeeperTwoStepNudgeStubComponent,
           KeykeeperBrowserAutofillNoticeStubComponent,
           KeykeeperRecoveryBannersStubComponent,
@@ -614,6 +626,24 @@ describe("VaultComponent", () => {
       expect(recoveryBanners.classList).toContain("!tw-hidden");
 
       itemsSvc.filteredCiphers$.next([]);
+      flush();
+    }));
+
+    it("keeps the reminder of having no way back out of the way of logins to fill here", fakeAsync(() => {
+      const fixture = TestBed.createComponent(VaultComponent);
+      const hidden = () => {
+        fixture.detectChanges();
+        return fixture.nativeElement
+          .querySelector("app-keykeeper-way-back-reminder")
+          .classList.contains("!tw-hidden");
+      };
+      expect(hidden()).toBe(false);
+
+      itemsSvc.autoFillCiphers$.next([{ id: "a", name: "Alpha" }]);
+      expect(hidden()).toBe(true);
+
+      itemsSvc.autoFillCiphers$.next([]);
+      expect(hidden()).toBe(false);
       flush();
     }));
 

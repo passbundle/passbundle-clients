@@ -68,6 +68,14 @@ export type KeykeeperPlanEnforced = {
    * where the server doesn't say.
    */
   sharedItemsOpen: boolean;
+  /**
+   * An organization's only: a payment for Families is under way (a page to
+   * pay for it was opened, and the provider hasn't said yet that it was paid
+   * or can't be), and until it's settled the organization is held to
+   * Families' number of people (DESIGN.md, "Plans and billing", "The family
+   * limit is counted, not trusted"). Absent: none is.
+   */
+  familiesPending?: true;
 };
 
 export type KeykeeperPlan = KeykeeperPlanNotEnforced | KeykeeperPlanEnforced;
@@ -130,6 +138,7 @@ export function keykeeperPlanFrom(value: unknown): KeykeeperPlan {
     canPay: v.canPay === true,
     ownersOnlyFrom: dateOrNull(v.ownersOnlyFrom),
     sharedItemsOpen: v.sharedItemsOpen !== false,
+    ...(v.familiesPending === true ? { familiesPending: true as const } : {}),
   };
 }
 

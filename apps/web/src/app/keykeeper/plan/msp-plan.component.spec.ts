@@ -13,6 +13,7 @@ import { KEYKEEPER_PLAN_BANNERS_PUT_AWAY } from "@bitwarden/common/billing/keyke
 import { translate } from "@bitwarden/common/billing/keykeeper/plan-messages.spec-util";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
+import { SyncService } from "@bitwarden/common/platform/sync";
 import { FakeStateProvider, mockAccountServiceWith } from "@bitwarden/common/spec";
 import { UserId } from "@bitwarden/common/types/guid";
 import { ToastService } from "@bitwarden/components";
@@ -66,6 +67,7 @@ describe("KeykeeperMspPlanComponent", () => {
         { provide: StateProvider, useValue: stateProvider },
         { provide: PlatformUtilsService, useValue: mock<PlatformUtilsService>() },
         { provide: ToastService, useValue: mock<ToastService>() },
+        { provide: SyncService, useValue: mock<SyncService>() },
         {
           provide: I18nService,
           useValue: {

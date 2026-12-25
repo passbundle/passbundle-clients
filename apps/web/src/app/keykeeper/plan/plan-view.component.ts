@@ -10,7 +10,10 @@ import {
 
 import { KeykeeperPricingLinkComponent } from "@bitwarden/angular/billing/keykeeper";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
-import { KeykeeperPlanEnforced } from "@bitwarden/common/billing/keykeeper/keykeeper-plan";
+import {
+  KeykeeperPlanEnforced,
+  KeykeeperPlanName,
+} from "@bitwarden/common/billing/keykeeper/keykeeper-plan";
 import {
   InvoiceRow,
   invoiceRows,
@@ -18,6 +21,7 @@ import {
 } from "@bitwarden/common/billing/keykeeper/plan-invoices";
 import {
   dateInWords,
+  PlanAction,
   planPageWords,
   PlanWhose,
   translateWith,
@@ -25,6 +29,7 @@ import {
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
+import { SyncService } from "@bitwarden/common/platform/sync";
 import { ToastService } from "@bitwarden/components";
 
 import { SharedModule } from "../../shared";
@@ -90,6 +95,18 @@ import { planInvoices, providerPageAddress } from "./plan-api";
           [bitAction]="openProviderPage"
         >
           {{ action.label }}
+        </button>
+      }
+      @if (w.stayOn; as stayOn) {
+        <button
+          bitButton
+          buttonType="secondary"
+          type="button"
+          class="tw-mt-6 tw-ms-2"
+          data-testid="keykeeper-plan-stay-on"
+          [bitAction]="stayOnInstead"
+        >
+          {{ stayOn.label }}
         </button>
       }
       @if (invoices(); as rows) {
@@ -162,6 +179,7 @@ export class KeykeeperPlanViewComponent {
   private readonly apiService = inject(ApiService);
   private readonly platformUtils = inject(PlatformUtilsService);
   private readonly toastService = inject(ToastService);
+  private readonly syncService = inject(SyncService);
 
   readonly plan = input.required<KeykeeperPlanEnforced>();
   readonly whose = input.required<PlanWhose>();
@@ -217,11 +235,40 @@ export class KeykeeperPlanViewComponent {
     if (action == null) {
       return;
     }
+    await this.open(action);
+  };
+
+  /** The second button: paying for the plan it names instead (Business, while Families is under way). */
+  protected readonly stayOnInstead = async () => {
+    const stayOn = this.words().stayOn;
+    if (stayOn == null) {
+      return;
+    }
+    await this.open("pay", stayOn.plan);
+  };
+
+  /** Opens the provider's page for `action`, paying for `payFor` where it's a page to pay. */
+  private async open(action: PlanAction, payFor?: KeykeeperPlanName) {
     try {
-      const address = await providerPageAddress(this.apiService, action, this.whose(), this.plan());
+      const address = await providerPageAddress(
+        this.apiService,
+        action,
+        this.whose(),
+        this.plan(),
+        payFor,
+      );
       this.platformUtils.launchUri(address);
     } catch (e) {
       this.toastService.showToast({ variant: "error", message: plainErrorMessage(e) });
+      return;
     }
-  };
+    // Keykeeper: a page to pay can change what the plan says (a payment for
+    // Families under way holds the organization to six), so the page shows
+    // the plan as it is now.
+    if (action === "pay") {
+      void this.syncService.fullSync(true).catch((): void => {
+        // The page refreshes at the next sync.
+      });
+    }
+  }
 }

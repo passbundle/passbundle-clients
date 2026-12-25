@@ -59,8 +59,30 @@ export function planInEffect(plan: KeykeeperPlanEnforced): boolean {
   return plan.state === "trial" || plan.state === "active" || plan.state === "paymentDue";
 }
 
+/**
+ * How many people Families covers, which an organization is held to while a
+ * payment for Families is under way: the server's own sentences say six.
+ */
+export const FAMILIES_PEOPLE = 6;
+
+/** Whether a payment for Families is under way for this organization's plan. */
+export function familiesPending(plan: KeykeeperPlanEnforced, whose: PlanWhose): boolean {
+  return whose.kind === "organization" && plan.familiesPending === true;
+}
+
+/** The plan's state and dates, a line each, and a payment for Families under way. */
+function statusLines(
+  plan: KeykeeperPlanEnforced,
+  whose: PlanWhose,
+  t: Translate,
+  date: DateInWords,
+): string[] {
+  const lines = stateLines(plan, t, date);
+  return familiesPending(plan, whose) ? [...lines, t("keykeeperPlanFamiliesPending")] : lines;
+}
+
 /** The plan's state and dates, a line each. */
-function statusLines(plan: KeykeeperPlanEnforced, t: Translate, date: DateInWords): string[] {
+function stateLines(plan: KeykeeperPlanEnforced, t: Translate, date: DateInWords): string[] {
   switch (plan.state) {
     case "trial":
       if (plan.freeUntil == null) {
@@ -120,10 +142,14 @@ function givesLines(plan: KeykeeperPlanEnforced, whose: PlanWhose, t: Translate)
       if (storage > 0) {
         lines.push(t("keykeeperPlanGivesStorageShared", String(storage)));
       }
+      // Keykeeper: while a payment for Families is under way, it's held to
+      // Families' number, and the line says why a seventh can't be added yet.
       lines.push(
-        plan.people == null
-          ? t("keykeeperPlanGivesAnyNumber")
-          : t("keykeeperPlanGivesPeople", String(plan.people)),
+        familiesPending(plan, whose)
+          ? t("keykeeperPlanGivesPeopleHeld", String(FAMILIES_PEOPLE))
+          : plan.people == null
+            ? t("keykeeperPlanGivesAnyNumber")
+            : t("keykeeperPlanGivesPeople", String(plan.people)),
       );
       lines.push(t("keykeeperPlanGivesPremiumMembers"));
       break;
@@ -171,8 +197,15 @@ export function billedByTheDay(plan: KeykeeperPlanEnforced, whose: PlanWhose): b
   );
 }
 
-/** The plan a "pay" button pays for: a person on Free pays for Premium. */
+/**
+ * The plan a "pay" button pays for: a person on Free pays for Premium, and an
+ * organization with a payment for Families under way pays for Families, which
+ * opens that same page again while it's open (once it has expired, a new one).
+ */
 export function planToPayFor(plan: KeykeeperPlanEnforced): KeykeeperPlanName | null {
+  if (plan.familiesPending === true) {
+    return "families";
+  }
   return plan.plan === "free" ? "premium" : plan.plan;
 }
 
@@ -191,6 +224,12 @@ export type PlanPageWords = {
   noteIsPremium: boolean;
   /** The button's label, or null for no button. */
   action: { action: PlanAction; label: string } | null;
+  /**
+   * A second button, while a payment for Families is under way on a Business
+   * trial: paying for Business instead, which closes the page for Families
+   * and ends its hold. Null otherwise.
+   */
+  stayOn: { plan: KeykeeperPlanName; label: string } | null;
 };
 
 /**
@@ -267,9 +306,11 @@ export function planPageWords(
   }
 
   const action = planAction(plan);
+  const stayOnBusiness =
+    action === "pay" && familiesPending(plan, whose) && plan.plan === "business";
   return {
     name: t(planNameKey(plan)),
-    status: statusLines(plan, t, date),
+    status: statusLines(plan, whose, t, date),
     coveredBy: plan.coveredBy == null ? null : t("keykeeperPlanCoveredBy", plan.coveredBy.name),
     gives,
     note,
@@ -282,10 +323,20 @@ export function planPageWords(
             label: t(
               action === "manage"
                 ? "keykeeperPlanManage"
-                : billedByTheDay(plan, whose)
-                  ? "keykeeperPlanAddCard"
-                  : "keykeeperPlanPay",
+                : familiesPending(plan, whose)
+                  ? "keykeeperPlanPayUnderWay"
+                  : billedByTheDay(plan, whose)
+                    ? "keykeeperPlanAddCard"
+                    : "keykeeperPlanPay",
             ),
           },
+    stayOn: stayOnBusiness
+      ? {
+          plan: "business",
+          label: t(
+            billedByTheDay(plan, whose) ? "keykeeperPlanAddCardInstead" : "keykeeperPlanPayInstead",
+          ),
+        }
+      : null,
   };
 }

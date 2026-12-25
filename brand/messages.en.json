@@ -1152,7 +1152,7 @@
     "message": "Set up two-step login"
   },
   "keykeeperResetOwnTwoStep": {
-    "message": "Your organization requires two-step login for your role, so you can't reset your own here. Sign out, then use your two-step recovery code when you sign in: it sets up a new method, and the old one works until that's done."
+    "message": "Your organization requires two-step login, so you can't reset your own here. Sign out, then use your two-step recovery code when you sign in: it sets up a new method, and the old one works until that's done."
   },
   "keykeeperResetTwoStepNoneYet": {
     "message": "They have no two-step login yet. Resetting it gives them 7 days to sign in with a code sent to their email and set it up."

@@ -117,7 +117,7 @@ describe("RecoverTwoFactorComponent", () => {
         authResult.keykeeperTwoStepSetup = {
           token: "setup-token",
           requiredBy: ["Acme Dental"],
-          message: "Acme Dental requires two-step login for your role.",
+          message: "Acme Dental requires two-step login.",
           email: email,
           masterPasswordHash: "hash",
         };
@@ -194,7 +194,7 @@ describe("RecoverTwoFactorComponent", () => {
     it("keeps the new-device check's refusal on the page", async () => {
       // Arrange
       const refusal =
-        "Your organization requires two-step login for your role, so this device needs approval from another device where you're signed in, and none is. Sign in on a device you've used before.";
+        "Your organization requires two-step login, so this device needs approval from another device where you're signed in, and none is. Sign in on a device you've used before.";
       const error = new ErrorResponse("mockError", 400);
       error.message = refusal;
       mockLoginStrategyService.logIn.mockRejectedValue(error);

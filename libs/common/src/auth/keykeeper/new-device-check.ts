@@ -88,9 +88,7 @@ export function keykeeperParseNewDeviceCheck(
  */
 export function keykeeperNewDeviceRefusal(message: string | null | undefined): string | null {
   const text = (message ?? "").trim();
-  return text.startsWith("Your organization requires two-step login for your role, so this")
-    ? text
-    : null;
+  return text.startsWith("Your organization requires two-step login") ? text : null;
 }
 
 /** Only two digits count as an answer: a tap alone never approves. */

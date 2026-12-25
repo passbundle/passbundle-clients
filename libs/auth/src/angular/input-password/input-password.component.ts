@@ -214,6 +214,12 @@ export class InputPasswordComponent implements OnInit, OnChanges {
   // eslint-disable-next-line @angular-eslint/prefer-signals
   @Input() keykeeperKdfConfig?: KdfConfig;
 
+  // Keykeeper: whether the organization they're joining could reset it, which
+  // the page says below the form, so the guide says only that we can't.
+  // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
+  // eslint-disable-next-line @angular-eslint/prefer-signals
+  @Input() keykeeperOrganizationResets = false;
+
   protected InputPasswordFlow = InputPasswordFlow;
   private kdfConfig: KdfConfig | null = null;
   private minHintLength = 0;
@@ -261,19 +267,33 @@ export class InputPasswordComponent implements OnInit, OnChanges {
   );
 
   protected get minPasswordLengthMsg() {
-    // Keykeeper: the rules' minimum, or the organization's policy's where it
-    // asks for more (R8: the rules are a floor, and the policy adds to them).
-    const policyMinimum = this.masterPasswordPolicyOptions?.minLength ?? 0;
-    return this.i18nService.t("characterMinimum", Math.max(this.minPasswordLength, policyMinimum));
+    return this.i18nService.t("characterMinimum", this.keykeeperFewest);
+  }
+
+  /**
+   * Keykeeper: the fewest characters taken: the rules' minimum, or the
+   * organization's policy's where it asks for more (R8: the rules are a floor,
+   * and the policy adds to them). Every length on the page is this one.
+   */
+  protected get keykeeperFewest(): number {
+    return Math.max(this.minPasswordLength, this.masterPasswordPolicyOptions?.minLength ?? 0);
   }
 
   /**
    * Keykeeper: the guide's words above the fields (DESIGN.md, "Master password
-   * rules (D47.3)"), or null where someone sets another person's master password.
+   * rules (D47.3)"), or null where someone sets another person's master
+   * password. The one text, but for a longer length an organization asks for,
+   * and for someone whose organization could reset it.
    */
   protected get keykeeperGuideKey(): string | null {
-    return this.flow === InputPasswordFlow.ChangePasswordDelegation
-      ? null
+    if (this.flow === InputPasswordFlow.ChangePasswordDelegation) {
+      return null;
+    }
+    if (this.keykeeperOrganizationResets) {
+      return "keykeeperMasterPasswordGuideJoining";
+    }
+    return this.keykeeperFewest > this.minPasswordLength
+      ? "keykeeperMasterPasswordGuideLonger"
       : "keykeeperMasterPasswordGuide";
   }
 

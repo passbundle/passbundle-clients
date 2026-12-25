@@ -3046,6 +3046,24 @@
   "keykeeperMasterPasswordGuide": {
     "message": "Long beats complicated. Write a sentence or phrase only you would think of, at least 15 characters. Spaces are fine. We can't reset it, so make it one you'll remember."
   },
+  "keykeeperMasterPasswordGuideLonger": {
+    "message": "Long beats complicated. Write a sentence or phrase only you would think of, at least $COUNT$ characters. Spaces are fine. We can't reset it, so make it one you'll remember.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "20"
+      }
+    }
+  },
+  "keykeeperMasterPasswordGuideJoining": {
+    "message": "Long beats complicated. Write a sentence or phrase only you would think of, at least $COUNT$ characters. Spaces are fine. PassBundle can't reset it, so make it one you'll remember.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "15"
+      }
+    }
+  },
   "keykeeperMspBillingWhoPays": {
     "message": "Who pays for $CLIENT$",
     "placeholders": {

@@ -102,6 +102,7 @@ function translate(key: string, ...args: string[]): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule],
   template: `
+    <span data-testid="stub-organization-resets">{{ keykeeperOrganizationResets() }}</span>
     <input data-testid="stub-password-input" [formControl]="typedPassword" />
     <button type="button" data-testid="stub-password-submit" (click)="submit()">
       Create account
@@ -111,6 +112,7 @@ function translate(key: string, ...args: string[]): string {
 class StubInputPasswordComponent {
   readonly email = input<string | undefined>();
   readonly keykeeperAccount = input<unknown>();
+  readonly keykeeperOrganizationResets = input<boolean>(false);
   readonly flow = input<InputPasswordFlow | undefined>();
   readonly masterPasswordPolicyOptions = input<MasterPasswordPolicyOptions | null | undefined>();
   readonly loading = input<boolean>(false);
@@ -801,6 +803,10 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
     ])("tells a business's new member who could reset it: %s", async (_, about, line) => {
       await createComponent({ email: EMAIL }, invite(), about);
       expect(textOf(forgotten())).toBe(line);
+      // The guide above says only that PassBundle can't, where the organization could.
+      expect(textOf(el().querySelector('[data-testid="stub-organization-resets"]'))).toBe(
+        String(about.resetBy != null),
+      );
 
       submit();
       await settle(() => accountApiService.registerFinish.mock.calls.length === 1);

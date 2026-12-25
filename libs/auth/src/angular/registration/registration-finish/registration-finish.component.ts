@@ -225,7 +225,7 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   // it: a name, which nothing before this page asked for, and for a business
   // member, who could get them back in if they forget their master password.
   private readonly keykeeperApi = inject(ApiService, { optional: true });
-  private keykeeperInvitation: KeykeeperInvitation | null = null;
+  protected keykeeperInvitation: KeykeeperInvitation | null = null;
   private keykeeperInvitationEnded = false;
   /** The server didn't say, so the page offers to ask again and nothing else. */
   private keykeeperInvitationUnknown = false;

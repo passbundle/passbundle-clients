@@ -319,6 +319,27 @@ describe("InputPasswordComponent, with the master password rules", () => {
       }
     });
 
+    const guide = () => i18n.t(component["keykeeperGuideKey"]!, component["keykeeperFewest"]);
+
+    it("says only that PassBundle can't reset it to someone whose organization could", () => {
+      make(InputPasswordFlow.SetInitialPasswordAccountRegistration, (c) => {
+        c.keykeeperOrganizationResets = true;
+      });
+      expect(guide()).toBe(
+        "Long beats complicated. Write a sentence or phrase only you would think of, at least 15 characters. Spaces are fine. PassBundle can't reset it, so make it one you'll remember.",
+      );
+    });
+
+    it("asks for the policy's length where that's more than the rules'", () => {
+      make(InputPasswordFlow.SetInitialPasswordAuthedUser, (c) => {
+        signedIn(c);
+        c.masterPasswordPolicyOptions = Object.assign(new MasterPasswordPolicyOptions(), {
+          minLength: 20,
+        });
+      });
+      expect(guide()).toContain("at least 20 characters");
+    });
+
     it("isn't there when someone sets another person's master password", () => {
       make(InputPasswordFlow.ChangePasswordDelegation);
       expect(component["keykeeperGuideKey"]).toBeNull();

@@ -591,9 +591,9 @@ describe("KeykeeperRecoveryFinishService", () => {
   });
 
   it("refuses a release's KDF type that's neither PBKDF2 nor Argon2id, in the core's words", () => {
-    expect(() => keykeeperRecoveryKdfConfig({ kdfType: 2 as KdfType, iterations: 600_000 })).toThrow(
-      "This was made by a newer PassBundle app. Update this one.",
-    );
+    expect(() =>
+      keykeeperRecoveryKdfConfig({ kdfType: 2 as KdfType, iterations: 600_000 }),
+    ).toThrow("This was made by a newer PassBundle app. Update this one.");
   });
 
   it("gives the account's KDF settings as upstream's", () => {

@@ -975,7 +975,7 @@ describe("OrganizationUserResetPasswordService", () => {
             newMasterPassword,
             email,
           }),
-        ).rejects.toThrow("Unsupported KDF type");
+        ).rejects.toThrow("This was made by a newer PassBundle app. Update this one.");
       });
     });
   });

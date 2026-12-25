@@ -49,7 +49,8 @@ import { describeJoining, inviteChoices } from "./joining";
             <input type="checkbox" bitCheckbox formControlName="autoConfirm" />
             <bit-label>Let people in when they accept an invitation</bit-label>
             <bit-hint
-              >Off: they wait until an owner or admin confirms them on the Members page.</bit-hint
+              >An owner's or admin's browser does it, while PassBundle is open in it. Off: they wait
+              until an owner or admin confirms them on the Members page.</bit-hint
             >
           </bit-form-control>
           <bit-form-field class="tw-max-w-xs">

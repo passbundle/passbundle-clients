@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from "@angular/core";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, Params, Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
 import { AcceptFlowService } from "@bitwarden/angular/auth/accept-flow";
 import { askAboutInvitation } from "@bitwarden/auth/angular";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import {
   DirectOrganizationInvite,
@@ -32,6 +33,7 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
   private readonly toastService = inject(ToastService);
   private readonly apiService = inject(ApiService);
   private readonly routerService = inject(RouterService);
+  private readonly organizationService = inject(OrganizationService);
 
   private readonly failedMessage = "inviteAcceptFailed";
 
@@ -40,7 +42,7 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
 
   async ngOnInit() {
     const qParams = await firstValueFrom(this.route.queryParams);
-    if ((await this.keykeeperWhose(qParams.token)) !== "organization") {
+    if ((await this.keykeeperWhose(qParams)) !== "organization") {
       return;
     }
     await this.acceptFlowService.run<DirectOrganizationInvite>(qParams, {
@@ -62,13 +64,14 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
    * from the token it signed, and the operator's goes to its own page. When it
    * doesn't say, the page offers to ask again: going on as an organization's
    * would skip the operator's recovery steps. One that ended goes on, for
-   * upstream's page to say so. See DESIGN.md, "An invitation from the server's
-   * operator".
+   * upstream's page to say so, unless they're signed in and in already. See
+   * DESIGN.md, "An invitation from the server's operator".
    */
   private async keykeeperWhose(
-    token: string | undefined,
-  ): Promise<"organization" | "operator" | "unknown"> {
+    params: Params,
+  ): Promise<"organization" | "operator" | "unknown" | "joined"> {
     this.keykeeperNoAnswer.set(false);
+    const token: string | undefined = params.token;
     if (!token) {
       return "organization";
     }
@@ -77,7 +80,18 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
       this.keykeeperNoAnswer.set(true);
       return "unknown";
     }
-    if (answer.state === "ended" || answer.invitation.kind !== "server") {
+    if (answer.state === "ended") {
+      // The page says to sign in if they've joined, and that opens their
+      // vault: coming back here would only say this link can't be used.
+      await this.routerService.getAndClearLoginRedirectUrl();
+      if (await this.keykeeperIsInAlready(params)) {
+        await this.organizationInviteService.clearOrganizationInvite();
+        await this.router.navigate(["/"]);
+        return "joined";
+      }
+      return "organization";
+    }
+    if (answer.invitation.kind !== "server") {
       return "organization";
     }
     // The guard kept this address to come back to once they're signed in, to
@@ -88,6 +102,21 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
       replaceUrl: true,
     });
     return "operator";
+  }
+
+  /**
+   * Keykeeper: whether whoever is signed in here is a member already of the
+   * organization their old link is from. Asked only once the server has said
+   * the link has nothing left to accept, so a list that's out of date never
+   * costs someone an invitation.
+   */
+  private async keykeeperIsInAlready(params: Params): Promise<boolean> {
+    const account = await firstValueFrom(this.accountService.activeAccount$);
+    if (account == null || account.email.toLowerCase() !== params.email?.toLowerCase()) {
+      return false;
+    }
+    const organizations = await firstValueFrom(this.organizationService.organizations$(account.id));
+    return organizations.some(({ id, isMember }) => id === params.organizationId && isMember);
   }
 
   private async authedHandler(invite: DirectOrganizationInvite): Promise<void> {

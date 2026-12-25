@@ -115,6 +115,44 @@ export function keykeeperRecoveryWhen(
   };
 }
 
+/** The names in a server's list, or none. */
+export function keykeeperNames(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((name): name is string => typeof name === "string" && name.trim() !== "")
+    : [];
+}
+
+/**
+ * What happens to a delete whose person is these organizations' only owner:
+ * it won't go through unless they hand over first, and what that takes. Never
+ * that the account will be deleted, which it won't be (DESIGN.md, "Deleting an
+ * account", "By the emailed link").
+ */
+export function keykeeperOnlyOwnerDelete(
+  onlyOwnerOf: string[],
+  when: { date: string; time: string } | null,
+  t: (key: string, ...args: string[]) => string,
+  locale?: string,
+): string {
+  const stays =
+    onlyOwnerOf.length === 1
+      ? t("keykeeperDeleteOnlyOwner", onlyOwnerOf[0])
+      : t("keykeeperDeleteOnlyOwnerOfSeveral", listed(onlyOwnerOf, locale));
+  return when == null
+    ? stays
+    : `${stays} ${t("keykeeperDeleteOnlyOwnerUntil", when.date, when.time)}`;
+}
+
+function listed(names: string[], locale?: string): string {
+  const options = { style: "long", type: "conjunction" } as const;
+  try {
+    return new Intl.ListFormat(locale, options).format(names);
+  } catch {
+    // A locale the browser doesn't know: its own.
+    return new Intl.ListFormat(undefined, options).format(names);
+  }
+}
+
 const date = (value: unknown): string | null =>
   keykeeperParseServerDate(value) == null ? null : (value as string);
 

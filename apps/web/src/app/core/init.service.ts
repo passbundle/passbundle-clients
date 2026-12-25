@@ -22,6 +22,7 @@ import { DefaultVaultTimeoutService } from "@bitwarden/common/key-management/vau
 import { I18nService as I18nServiceAbstraction } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { SdkLoadService } from "@bitwarden/common/platform/abstractions/sdk/sdk-load.service";
 import { IpcService } from "@bitwarden/common/platform/ipc";
+import { MessageListener } from "@bitwarden/common/platform/messaging";
 import { ServerNotificationsService } from "@bitwarden/common/platform/server-notifications";
 import { ContainerService } from "@bitwarden/common/platform/services/container.service";
 import { MigrationRunner } from "@bitwarden/common/platform/services/migration-runner";
@@ -48,6 +49,8 @@ import { VersionService } from "../platform/version.service";
 export class InitService {
   // Keykeeper: an MSP's background work (confirming members, keeping templates current).
   private readonly keykeeperMspWork = inject(KeykeeperMspWorkService);
+  // Keykeeper: how that work hears that someone joined.
+  private readonly keykeeperMessages = inject(MessageListener);
   // Keykeeper: enrolls people in account recovery at unlock, where their
   // organization turned it on after they joined.
   private readonly keykeeperRecoveryAtUnlock = inject(KeykeeperRecoveryAtUnlockService);
@@ -148,7 +151,7 @@ export class InitService {
       await this.sharedUnlockPeerService.start();
       this.taskService.listenForTaskNotifications();
       // Keykeeper: see KeykeeperMspWork.
-      this.keykeeperMspWork.start();
+      this.keykeeperMspWork.start(this.keykeeperMessages.allMessages$);
       this.keykeeperRecoveryAtUnlock.start();
       this.keykeeperNewDeviceApprovals.start();
       this.keykeeperRecoveryNotices.start({

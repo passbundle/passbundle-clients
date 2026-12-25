@@ -5,10 +5,13 @@ import { of } from "rxjs";
 
 import { AcceptFlowService } from "@bitwarden/angular/auth/accept-flow";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
+import { Organization } from "@bitwarden/common/admin-console/models/domain/organization";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { UserId } from "@bitwarden/common/types/guid";
 import { ToastService } from "@bitwarden/components";
 
 import { RouterService } from "../../core/router.service";
@@ -37,8 +40,17 @@ describe("AcceptOrgDirectInviteComponent", () => {
   let api: MockProxy<ApiService>;
   let acceptFlow: MockProxy<AcceptFlowService>;
   let routerService: MockProxy<RouterService>;
+  let invites: MockProxy<OrganizationInviteService>;
   let navigate: jest.SpyInstance;
+  /** Who's signed in in this browser, and the organizations it knows they're in. */
+  let signedInAs: string | null;
+  let organizations: Partial<Organization>[];
   let fixture: ComponentFixture<AcceptOrgDirectInviteComponent>;
+
+  beforeEach(() => {
+    signedInAs = null;
+    organizations = [];
+  });
 
   async function open(answer: unknown, params: Record<string, string> = { token: "the-token" }) {
     TestBed.resetTestingModule();
@@ -50,6 +62,13 @@ describe("AcceptOrgDirectInviteComponent", () => {
     }
     acceptFlow = mock<AcceptFlowService>();
     routerService = mock<RouterService>();
+    invites = mock<OrganizationInviteService>();
+    const accounts = mock<AccountService>();
+    accounts.activeAccount$ = of(
+      signedInAs == null
+        ? null
+        : { id: "theo" as UserId, email: signedInAs, emailVerified: true, name: undefined },
+    ) as AccountService["activeAccount$"];
     await TestBed.configureTestingModule({
       imports: [AcceptOrgDirectInviteComponent],
       providers: [
@@ -58,8 +77,12 @@ describe("AcceptOrgDirectInviteComponent", () => {
         { provide: ApiService, useValue: api },
         { provide: AcceptFlowService, useValue: acceptFlow },
         { provide: RouterService, useValue: routerService },
-        { provide: OrganizationInviteService, useValue: mock<OrganizationInviteService>() },
-        { provide: AccountService, useValue: mock<AccountService>() },
+        { provide: OrganizationInviteService, useValue: invites },
+        { provide: AccountService, useValue: accounts },
+        {
+          provide: OrganizationService,
+          useValue: { organizations$: () => of(organizations as Organization[]) },
+        },
         { provide: ToastService, useValue: mock<ToastService>() },
         { provide: I18nService, useValue: { t: (key: string) => key } },
       ],
@@ -98,14 +121,64 @@ describe("AcceptOrgDirectInviteComponent", () => {
     expect(acceptFlow.run).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["an organization's invitation", answered("organization")],
-    ["one that ended, which upstream's page says", new ErrorResponse({ message: "" }, 400)],
-  ])("goes on as before for %s", async (_, answer) => {
-    await open(answer);
+  it("goes on as before for an organization's invitation, and comes back to it after signing in", async () => {
+    await open(answered("organization"));
     expect(acceptFlow.run).toHaveBeenCalledTimes(1);
     expect(navigate).not.toHaveBeenCalled();
     expect(routerService.getAndClearLoginRedirectUrl).not.toHaveBeenCalled();
+  });
+
+  // Someone who joined long ago signs in from the page that says it ended. It
+  // brought them back here, to an error about a link they had no use for.
+  it("goes on to say that one ended, and doesn't come back to it after signing in", async () => {
+    await open(new ErrorResponse({ message: "" }, 400));
+    expect(routerService.getAndClearLoginRedirectUrl).toHaveBeenCalledTimes(1);
+    expect(acceptFlow.run).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  describe("opened again by someone still signed in", () => {
+    const HARBOR = "33333333-3333-3333-3333-333333333333";
+    const link = {
+      token: "the-token",
+      email: "Theo@example.test",
+      organizationId: HARBOR,
+      organizationName: "Harbor Print Co",
+    };
+    const ended = new ErrorResponse({ message: "" }, 400);
+
+    beforeEach(() => {
+      signedInAs = "theo@example.test";
+      organizations = [{ id: HARBOR as Organization["id"], isMember: true }];
+    });
+
+    // It asked to accept what they had accepted, and said that had failed.
+    it("opens the vault of someone who's in that organization, with nothing to accept", async () => {
+      await open(ended, link);
+      expect(acceptFlow.run).not.toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalledWith(["/"]);
+      expect(invites.clearOrganizationInvite).toHaveBeenCalled();
+      expect(routerService.getAndClearLoginRedirectUrl).toHaveBeenCalled();
+    });
+
+    // Removed and invited again, the list here can still have the organization.
+    it("accepts an invitation that waits, whatever this browser's list says", async () => {
+      await open(answered("organization"), link);
+      expect(acceptFlow.run).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["who isn't in it", () => void (organizations = [])],
+      ["who only looks after it, for an MSP", () => (organizations[0].isMember = false)],
+      ["in as someone else", () => (signedInAs = "ana@example.test")],
+    ])("goes on as before for someone %s", async (_, change) => {
+      change();
+      await open(ended, link);
+      expect(acceptFlow.run).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+    });
   });
 
   // It went on to an organization's sign-up, which has no recovery steps.

@@ -2,11 +2,11 @@ import { FormBuilder } from "@angular/forms";
 import { Router } from "@angular/router";
 import { mock, MockProxy } from "jest-mock-extended";
 
+import { KeykeeperWayBackService } from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
 import { DialogService, ToastService } from "@bitwarden/components";
 
 import { KeykeeperMspApiService } from "../msp/msp-api.service";
 import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
-import { KeykeeperWayBackService } from "../way-back/way-back.service";
 
 import { KeykeeperCreateOrganizationComponent } from "./create-organization.component";
 

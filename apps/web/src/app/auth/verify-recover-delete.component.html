@@ -1,16 +1,30 @@
-<form [bitSubmit]="submit" [formGroup]="formGroup">
-  <bit-callout type="warning">{{ "deleteAccountWarning" | i18n }}</bit-callout>
-  <p bitTypography="body1" class="tw-text-center">
-    <strong>{{ email }}</strong>
-  </p>
-  <p bitTypography="body1">{{ "deleteRecoverConfirmDesc" | i18n }}</p>
-  <hr />
-  <div class="tw-flex tw-gap-2">
-    <button type="submit" bitButton bitFormButton buttonType="danger" [block]="true">
-      {{ "deleteAccount" | i18n }}
-    </button>
+@if (keykeeperStays(); as stays) {
+  <!-- Keykeeper: an organization's only owner, whose account isn't deleted (DESIGN.md, "Deleting an account"). -->
+  <div aria-live="polite">
+    <bit-callout type="warning" [title]="null" data-testid="keykeeper-delete-stays">
+      <p>{{ stays }}</p>
+      <p class="tw-mb-0"><auth-keykeeper-who-can-help with="only-owner" /></p>
+    </bit-callout>
+    <p bitTypography="body1">{{ "keykeeperDeleteCanKeep" | i18n }}</p>
     <a bitButton buttonType="secondary" routerLink="/login" [block]="true">
-      {{ "cancel" | i18n }}
+      {{ "keykeeperBackToSignIn" | i18n }}
     </a>
   </div>
-</form>
+} @else {
+  <form [bitSubmit]="submit" [formGroup]="formGroup">
+    <bit-callout type="warning">{{ "deleteAccountWarning" | i18n }}</bit-callout>
+    <p bitTypography="body1" class="tw-text-center">
+      <strong>{{ email }}</strong>
+    </p>
+    <p bitTypography="body1">{{ "deleteRecoverConfirmDesc" | i18n }}</p>
+    <hr />
+    <div class="tw-flex tw-gap-2">
+      <button type="submit" bitButton bitFormButton buttonType="danger" [block]="true">
+        {{ "deleteAccount" | i18n }}
+      </button>
+      <a bitButton buttonType="secondary" routerLink="/login" [block]="true">
+        {{ "cancel" | i18n }}
+      </a>
+    </div>
+  </form>
+}

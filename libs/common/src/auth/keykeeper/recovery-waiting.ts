@@ -10,7 +10,12 @@ import { ApiService } from "../../abstractions/api.service";
 import { UserId } from "../../types/guid";
 
 import { KeykeeperLocationSource } from "./new-device-check";
-import { keykeeperParseServerDate, keykeeperRecoveryWhen } from "./recovery-request";
+import {
+  keykeeperNames,
+  keykeeperOnlyOwnerDelete,
+  keykeeperParseServerDate,
+  keykeeperRecoveryWhen,
+} from "./recovery-request";
 
 export const KEYKEEPER_EMAIL_STOPPED_TEXT =
   "This server stopped sending email, so recovering a lost second step is off until it does. Your recovery code still works.";
@@ -35,6 +40,8 @@ export type KeykeeperWaitingRecoveryRequest = {
   endsTwoStep: boolean;
   organization: string | null;
   mayCancel: boolean;
+  /** Of a delete: the organizations whose only owner this is, by name. They keep the account. */
+  onlyOwnerOf?: string[];
 };
 
 /** Who or what canceled a request in `recent`. */
@@ -341,6 +348,7 @@ function parseWaitingRequest(raw: unknown): KeykeeperWaitingRecoveryRequest | nu
     endsTwoStep: r.endsTwoStep === true,
     organization: text(r.organization),
     mayCancel: r.mayCancel !== false,
+    onlyOwnerOf: keykeeperNames(r.onlyOwnerOf),
   };
 }
 
@@ -495,7 +503,9 @@ export function keykeeperWaitingRecoveryWords(
       break;
     case "delete":
       title = t("keykeeperRecoveryPromptDeleteTitle");
-      lead = t("keykeeperRecoveryPromptDelete", datePart, timePart);
+      lead = request.onlyOwnerOf?.length
+        ? keykeeperOnlyOwnerDelete(request.onlyOwnerOf, when, t, locale)
+        : t("keykeeperRecoveryPromptDelete", datePart, timePart);
       break;
     default:
       lead = t("keykeeperRecoveryPromptGeneric");

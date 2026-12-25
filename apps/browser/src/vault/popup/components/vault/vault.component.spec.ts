@@ -16,6 +16,7 @@ import { BehaviorSubject, Observable, Subject, of } from "rxjs";
 
 import { CollectionService } from "@bitwarden/admin-console/common";
 import { KeykeeperRecoveryBannersComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-banners.component";
+import { KeykeeperWaitingToJoinComponent } from "@bitwarden/angular/auth/keykeeper/waiting-to-join/waiting-to-join.component";
 import { PremiumUpgradeDialogComponent } from "@bitwarden/angular/billing/components";
 import { KeykeeperPlanBannersComponent } from "@bitwarden/angular/billing/keykeeper";
 import { NudgeType, NudgesService, PremiumUpsellService } from "@bitwarden/angular/vault";
@@ -60,6 +61,7 @@ import {
 import { KeykeeperBrowserAutofillNoticeComponent } from "../../../../keykeeper/popup/browser-autofill-notice.component";
 import { KeykeeperTwoStepNeededComponent } from "../../../../keykeeper/popup/two-step-needed.component";
 import { KeykeeperTwoStepNudgeComponent } from "../../../../keykeeper/popup/two-step-nudge.component";
+import { KeykeeperWayBackReminderComponent } from "../../../../keykeeper/popup/way-back-reminder.component";
 import { BrowserApi } from "../../../../platform/browser/browser-api";
 import BrowserPopupUtils from "../../../../platform/browser/browser-popup-utils";
 import { ImportUpgradeNavigationService } from "../../../../tools/popup/settings/import/import-upgrade-navigation.service";
@@ -179,7 +181,29 @@ class VaultOrganizationUserNotificationsStubComponent {}
   template: "",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-class KeykeeperTwoStepNeededStubComponent {}
+class KeykeeperTwoStepNeededStubComponent {
+  readonly showing = signal<boolean | null>(false);
+}
+
+@Component({
+  selector: "auth-keykeeper-waiting-to-join",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperWaitingToJoinStubComponent {
+  readonly showing = signal<boolean | null>(false);
+}
+
+@Component({
+  selector: "app-keykeeper-way-back-reminder",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperWayBackReminderStubComponent {
+  readonly showing = signal<boolean | null>(false);
+}
 
 @Component({
   selector: "app-keykeeper-two-step-nudge",
@@ -187,7 +211,9 @@ class KeykeeperTwoStepNeededStubComponent {}
   template: "",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-class KeykeeperTwoStepNudgeStubComponent {}
+class KeykeeperTwoStepNudgeStubComponent {
+  readonly showing = signal<boolean | null>(false);
+}
 
 @Component({
   selector: "app-keykeeper-browser-autofill-notice",
@@ -320,6 +346,7 @@ describe("VaultComponent", () => {
     favoriteCiphers$: new BehaviorSubject<any[]>([]),
     remainingCiphers$: new BehaviorSubject<any[]>([]),
     filteredCiphers$: new BehaviorSubject<any[]>([]),
+    autoFillCiphers$: new BehaviorSubject<any[]>([]),
     cipherCount$: new BehaviorSubject<number>(0),
     hasSearchText$: new BehaviorSubject<boolean>(false),
   } as Partial<VaultPopupItemsService>;
@@ -528,6 +555,8 @@ describe("VaultComponent", () => {
           VaultOrganizationUserNotificationsComponent,
           // Keykeeper
           KeykeeperTwoStepNeededComponent,
+          KeykeeperWaitingToJoinComponent,
+          KeykeeperWayBackReminderComponent,
           KeykeeperTwoStepNudgeComponent,
           KeykeeperBrowserAutofillNoticeComponent,
           KeykeeperRecoveryBannersComponent,
@@ -554,6 +583,8 @@ describe("VaultComponent", () => {
           VaultListItemsContainerStubComponent,
           VaultOrganizationUserNotificationsStubComponent,
           KeykeeperTwoStepNeededStubComponent,
+          KeykeeperWaitingToJoinStubComponent,
+          KeykeeperWayBackReminderStubComponent,
           KeykeeperTwoStepNudgeStubComponent,
           KeykeeperBrowserAutofillNoticeStubComponent,
           KeykeeperRecoveryBannersStubComponent,
@@ -604,6 +635,85 @@ describe("VaultComponent", () => {
 
       itemsSvc.filteredCiphers$.next([]);
       flush();
+    }));
+
+    it("keeps the reminder of having no way back out of the way of logins to fill here", fakeAsync(() => {
+      const fixture = TestBed.createComponent(VaultComponent);
+      fixture.detectChanges();
+      fixture.debugElement
+        .query(By.css("app-keykeeper-way-back-reminder"))
+        .componentInstance.showing.set(true);
+      const hidden = () => {
+        fixture.detectChanges();
+        return fixture.nativeElement
+          .querySelector("app-keykeeper-way-back-reminder")
+          .classList.contains("!tw-hidden");
+      };
+      expect(hidden()).toBe(false);
+
+      itemsSvc.autoFillCiphers$.next([{ id: "a", name: "Alpha" }]);
+      expect(hidden()).toBe(true);
+
+      itemsSvc.autoFillCiphers$.next([]);
+      expect(hidden()).toBe(false);
+      flush();
+    }));
+
+    it("shows one notice at a time: what keeps them out of an organization, the nudge, the reminder, then the welcome", fakeAsync(() => {
+      nudgesSvc.showNudgeSpotlight$.mockImplementation((type: NudgeType) =>
+        of(type === NudgeType.HasVaultItems),
+      );
+      const fixture = TestBed.createComponent(VaultComponent);
+      fixture.detectChanges();
+      const inTurn = [
+        "app-keykeeper-two-step-needed",
+        "auth-keykeeper-waiting-to-join",
+        "app-keykeeper-two-step-nudge",
+        "app-keykeeper-way-back-reminder",
+        "bit-callout",
+      ];
+      const shown = () => {
+        fixture.detectChanges();
+        return inTurn.filter((name) => {
+          const notice = fixture.nativeElement.querySelector(name);
+          return notice != null && !notice.classList.contains("!tw-hidden");
+        });
+      };
+      const says = (name: string, showing: boolean | null) =>
+        fixture.debugElement.query(By.css(name)).componentInstance.showing.set(showing);
+
+      // Nothing until each one before has answered, so none shows for a moment and goes.
+      const [needed, waiting, nudge, reminder, welcome] = inTurn;
+      [needed, waiting, nudge, reminder].forEach((name) => says(name, null));
+      expect(shown()).toEqual([]);
+      says(waiting, true);
+      says(nudge, true);
+      expect(shown()).toEqual([]);
+
+      says(needed, true);
+      expect(shown()).toEqual([needed]);
+      says(needed, false);
+      expect(shown()).toEqual([waiting]);
+      says(waiting, false);
+      expect(shown()).toEqual([nudge]);
+      says(nudge, false);
+      expect(shown()).toEqual([]);
+      says(reminder, true);
+      expect(shown()).toEqual([reminder]);
+
+      // Beside logins to fill it steps aside, and the welcome doesn't take the room instead.
+      itemsSvc.autoFillCiphers$.next([{ id: "1" }]);
+      expect(shown()).toEqual([]);
+      itemsSvc.autoFillCiphers$.next([]);
+      expect(shown()).toEqual([reminder]);
+
+      says(reminder, false);
+      expect(shown()).toEqual([welcome]);
+
+      selection.active.set(true);
+      expect(shown()).toEqual([]);
+      flush();
+      nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
     }));
 
     it("offers no Select while the list shows nothing", fakeAsync(() => {
@@ -1424,15 +1534,13 @@ describe("VaultComponent", () => {
   });
 
   describe("NewExperienceDialog", () => {
-    function initVault() {
-      const fixture = TestBed.createComponent(VaultComponent);
-      void fixture.componentInstance.ngOnInit();
-      tick();
-    }
+    afterEach(() => {
+      nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
+      configSvc.getFeatureFlag$.mockImplementation((_flag: string) => of(false));
+    });
 
-    beforeEach(() => {
-      newExperienceDialogSpy.mockClear();
-      newExperienceDialogSpy.mockResolvedValue(NewExperienceDialogResult.Dismissed);
+    // Keykeeper: upstream announces its own redesign with it, in pictures of its own product.
+    it("never opens, even where upstream's would", fakeAsync(() => {
       nudgesSvc.showNudgeSpotlight$.mockImplementation((type: NudgeType) =>
         of(type === NudgeType.Vfo1NewExperience),
       );
@@ -1441,78 +1549,12 @@ describe("VaultComponent", () => {
       );
       introCarouselState$.next(true);
       serverSettings$.next(new ServerSettings());
-    });
 
-    afterEach(() => {
-      nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
-      configSvc.getFeatureFlag$.mockImplementation((_flag: string) => of(false));
-    });
-
-    it("opens the dialog when the nudge is active and onboarding was already dismissed", fakeAsync(() => {
-      initVault();
-
-      expect(newExperienceDialogSpy).toHaveBeenCalledWith(
-        expect.any(Object),
-        expect.objectContaining({
-          userId: "user-1",
-          lightImgSrc: expect.stringContaining("new-experience.light.png"),
-          darkImgSrc: expect.stringContaining("new-experience.dark.png"),
-        }),
-      );
-    }));
-
-    it("leaves dismissing the nudge to the dialog's actions", fakeAsync(() => {
-      newExperienceDialogSpy.mockReturnValue(new Promise(() => {}));
-
-      initVault();
-
-      expect(nudgesSvc.dismissNudge).not.toHaveBeenCalledWith(
-        NudgeType.Vfo1NewExperience,
-        expect.anything(),
-      );
-    }));
-
-    it("does not open the dialog when the nudge is already dismissed", fakeAsync(() => {
-      nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
-
-      initVault();
+      const fixture = TestBed.createComponent(VaultComponent);
+      void fixture.componentInstance.ngOnInit();
+      tick();
 
       expect(newExperienceDialogSpy).not.toHaveBeenCalled();
-    }));
-
-    it("does not open the dialog for a user who has not dismissed the onboarding welcome", fakeAsync(() => {
-      introCarouselState$.next(false);
-
-      initVault();
-
-      expect(newExperienceDialogSpy).not.toHaveBeenCalled();
-    }));
-
-    it("does not open the dialog when the server suppresses onboarding interstitials", fakeAsync(() => {
-      serverSettings$.next(new ServerSettings({ suppressOnboardingInterstitials: true }));
-
-      initVault();
-
-      expect(newExperienceDialogSpy).not.toHaveBeenCalled();
-    }));
-
-    it("does not open the dialog when the vfo1-foundation flag is off", fakeAsync(() => {
-      configSvc.getFeatureFlag$.mockImplementation((_flag: string) => of(false));
-
-      initVault();
-
-      expect(newExperienceDialogSpy).not.toHaveBeenCalled();
-    }));
-
-    it("leaves the nudge undismissed when the dialog never opens", fakeAsync(() => {
-      introCarouselState$.next(false);
-
-      initVault();
-
-      expect(nudgesSvc.dismissNudge).not.toHaveBeenCalledWith(
-        NudgeType.Vfo1NewExperience,
-        expect.anything(),
-      );
     }));
   });
 });

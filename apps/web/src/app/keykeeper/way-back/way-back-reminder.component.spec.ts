@@ -2,14 +2,14 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { mock, MockProxy } from "jest-mock-extended";
 
+import {
+  KeykeeperWayBackService,
+  WAY_BACK_REMINDER,
+} from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 
-import {
-  KeykeeperWayBackReminderComponent,
-  WAY_BACK_REMINDER,
-} from "./way-back-reminder.component";
-import { KeykeeperWayBackService } from "./way-back.service";
+import { KeykeeperWayBackReminderComponent } from "./way-back-reminder.component";
 
 const HARBOR = { id: "harbor", name: "Harbor Print Co" };
 

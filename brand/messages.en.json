@@ -1966,14 +1966,66 @@
   "keykeeperPlanManage": {
     "message": "Manage payment"
   },
-  "keykeeperPlanAddCard": {
-    "message": "Add a card"
+  "keykeeperPlanAddBankOrCard": {
+    "message": "Add a bank account or card"
+  },
+  "keykeeperPlanBankUnconfirmed": {
+    "message": "Your bank account isn't confirmed yet, so it can't be charged. Look for two small deposits in it, which take 1 to 2 business days to arrive, and an email with a link to confirm them."
+  },
+  "keykeeperPlanNotChargedCard": {
+    "message": "We didn't charge the card on file for $NAME$, because an earlier payment with it was disputed. Choose Manage payment to pay this month or add another payment method.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperPlanNotChargedBankAccount": {
+    "message": "We didn't charge the bank account on file for $NAME$, because an earlier payment with it was disputed. Choose Manage payment to pay this month or add another payment method.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperPlanPaymentDisputed": {
+    "message": "A payment for $NAME$ was returned or disputed and is being looked at. If that's a mistake, write to $CONTACT$.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "contact": {
+        "content": "$2",
+        "example": "hello@example.com"
+      }
+    }
+  },
+  "keykeeperPlanPaymentDisputedNoContact": {
+    "message": "A payment for $NAME$ was returned or disputed and is being looked at. If that's a mistake, write to whoever runs this server.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperPlanBannerEndsUnlessPaid": {
+    "message": "It ends on $DATE$ unless it's paid by then.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 15, 2026"
+      }
+    }
   },
   "keykeeperPlanInvoices": {
     "message": "Invoices"
   },
   "keykeeperPlanInvoicesHow": {
-    "message": "Billed after each month to the card on file: the month's seat-days (its seats each day, added up) divided by its days, times the price a seat. Adding a card charges nothing, and days before a trial or an offer ends aren't billed."
+    "message": "Billed after each month to the bank account or card on file: the month's seat-days (its seats each day, added up) divided by its days, times the price a seat. Adding one charges nothing, and days before a trial or an offer ends aren't billed."
   },
   "keykeeperPlanInvoicesNone": {
     "message": "No invoices yet."
@@ -2338,6 +2390,75 @@
   },
   "keykeeperPlanBannerFreePoolOwnersOnly": {
     "message": "$NAME$ is free until $DATE$. If it isn't paid for by then, nothing new can be added to your clients, and from $OWNERSONLY$ only each client's own owners can open its shared items until it is. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      },
+      "ownersonly": {
+        "content": "$3",
+        "example": "January 14, 2027"
+      }
+    }
+  },
+  "keykeeperPlanBannerPaidYou": {
+    "message": "What was paid for your Premium ends on $DATE$. If it isn't paid for again by then, attaching files, sending files, and the data breach report stop. Everything you saved stays.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 15, 2026"
+      }
+    }
+  },
+  "keykeeperPlanBannerPaidOrganization": {
+    "message": "What was paid for $NAME$ ends on $DATE$. If it isn't paid for again by then, nothing new can be added to it. Everything in it can still be opened, changed, exported, and deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      }
+    }
+  },
+  "keykeeperPlanBannerPaidOrganizationOwnersOnly": {
+    "message": "What was paid for $NAME$ ends on $DATE$. If it isn't paid for again by then, nothing new can be added to it, and from $OWNERSONLY$ only its owners can open its shared items until it is. Nothing is deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      },
+      "ownersonly": {
+        "content": "$3",
+        "example": "January 14, 2027"
+      }
+    }
+  },
+  "keykeeperPlanBannerPaidPool": {
+    "message": "What was paid for $NAME$ ends on $DATE$. If it isn't paid for again by then, nothing new can be added to your clients. Everything in them can still be opened, changed, exported, and deleted.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "date": {
+        "content": "$2",
+        "example": "December 15, 2026"
+      }
+    }
+  },
+  "keykeeperPlanBannerPaidPoolOwnersOnly": {
+    "message": "What was paid for $NAME$ ends on $DATE$. If it isn't paid for again by then, nothing new can be added to your clients, and from $OWNERSONLY$ only each client's own owners can open its shared items until it is. Nothing is deleted.",
     "placeholders": {
       "name": {
         "content": "$1",

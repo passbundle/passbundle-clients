@@ -68,7 +68,11 @@ function statusLines(plan: KeykeeperPlanEnforced, t: Translate, date: DateInWord
       }
       return [
         t(
-          plan.freeWhy === "offer" ? "keykeeperPlanFreeUntil" : "keykeeperPlanTrialUntil",
+          plan.freeWhy === "paid"
+            ? "keykeeperPlanPaidThrough"
+            : plan.freeWhy === "offer"
+              ? "keykeeperPlanFreeUntil"
+              : "keykeeperPlanTrialUntil",
           date(plan.freeUntil),
         ),
       ];
@@ -189,6 +193,17 @@ export type PlanPageWords = {
   note: string | null;
   /** Whether the note is about what Premium has, so the page links to the Pricing page. */
   noteIsPremium: boolean;
+  /**
+   * What's missing when a bank account was put on file and its small
+   * deposits haven't been confirmed yet, or null.
+   */
+  bankUnconfirmed: string | null;
+  /**
+   * How it's being paid, where there's something to say: a month not charged
+   * because the method on file had a payment disputed, or a payment disputed
+   * and being looked at. Null otherwise.
+   */
+  paymentNote: string | null;
   /** The button's label, or null for no button. */
   action: { action: PlanAction; label: string } | null;
 };
@@ -225,6 +240,32 @@ function endedNote(
   return after
     ? t("keykeeperPlanOrganizationOwnersOnly")
     : t("keykeeperPlanOrganizationEndedOwnersOnlyFrom", from);
+}
+
+/**
+ * What the Plan page, and the payment-due banner, say about how a plan billed
+ * by the day is being paid: a month we didn't charge because the card or bank
+ * account on file had a payment disputed, or a payment disputed and being
+ * looked at. Null when there's nothing to say.
+ */
+export function paymentNoteWords(
+  plan: KeykeeperPlanEnforced,
+  whose: PlanWhose,
+  t: Translate,
+): string | null {
+  const name = whose.kind === "person" ? "" : whose.name;
+  switch (plan.paymentNote) {
+    case "not_charged_card":
+      return t("keykeeperPlanNotChargedCard", name);
+    case "not_charged_bank_account":
+      return t("keykeeperPlanNotChargedBankAccount", name);
+    case "disputed":
+      return plan.billingContact != null
+        ? t("keykeeperPlanPaymentDisputed", name, plan.billingContact)
+        : t("keykeeperPlanPaymentDisputedNoContact", name);
+    default:
+      return null;
+  }
 }
 
 /**
@@ -274,6 +315,8 @@ export function planPageWords(
     gives,
     note,
     noteIsPremium,
+    bankUnconfirmed: plan.bankUnconfirmed ? t("keykeeperPlanBankUnconfirmed") : null,
+    paymentNote: paymentNoteWords(plan, whose, t),
     action:
       action == null
         ? null
@@ -283,7 +326,7 @@ export function planPageWords(
               action === "manage"
                 ? "keykeeperPlanManage"
                 : billedByTheDay(plan, whose)
-                  ? "keykeeperPlanAddCard"
+                  ? "keykeeperPlanAddBankOrCard"
                   : "keykeeperPlanPay",
             ),
           },

@@ -46,6 +46,9 @@ function plan(fields: Partial<KeykeeperPlanEnforced>): KeykeeperPlanEnforced {
     canPay: false,
     ownersOnlyFrom: null,
     sharedItemsOpen: true,
+    bankUnconfirmed: false,
+    paymentNote: null,
+    billingContact: null,
     ...fields,
   };
 }
@@ -67,7 +70,7 @@ function org(
 }
 
 /** A trial ending this far from now, as its owner sees it. */
-const trial = (ms: number, why: "trial" | "offer" = "trial") =>
+const trial = (ms: number, why: "trial" | "offer" | "paid" = "trial") =>
   plan({ state: "trial", freeUntil: at(ms), freeWhy: why, renews: false });
 
 /** As members see it: no dates, and nothing to manage. */
@@ -274,6 +277,28 @@ describe("what a plan banner says", () => {
     );
   });
 
+  it("for days paid by hand ending, never a trial", () => {
+    expect(say(free, [org("Acme Dental", trial(7 * DAY, "paid"))])).toEqual([
+      "What was paid for Acme Dental ends on December 15, 2026. If it isn't paid for again by then, nothing new can be added to it. Everything in it can still be opened, changed, exported, and deleted.",
+    ]);
+    expect(say(plan({ ...trial(7 * DAY, "paid"), plan: "premium" }), [])).toEqual([
+      `What was paid for your Premium ends on December 15, 2026. If it isn't paid for again by then, attaching files, sending files, and the data breach report stop. Everything you saved stays. ${CODES_YOURS}`,
+    ]);
+    expect(pool(plan({ ...trial(7 * DAY, "paid"), plan: "msp" }))).toBe(
+      "What was paid for Contoso IT ends on December 15, 2026. If it isn't paid for again by then, nothing new can be added to your clients. Everything in them can still be opened, changed, exported, and deleted.",
+    );
+    const ending = plan({ ...trial(7 * DAY, "paid"), ownersOnlyFrom: at(37 * DAY) });
+    const words = [
+      ...say(free, [org("Acme Dental", ending)]),
+      pool(plan({ ...ending, plan: "msp" })),
+    ];
+    expect(words).toEqual([
+      "What was paid for Acme Dental ends on December 15, 2026. If it isn't paid for again by then, nothing new can be added to it, and from January 14, 2027 only its owners can open its shared items until it is. Nothing is deleted.",
+      "What was paid for Contoso IT ends on December 15, 2026. If it isn't paid for again by then, nothing new can be added to your clients, and from January 14, 2027 only each client's own owners can open its shared items until it is. Nothing is deleted.",
+    ]);
+    expect(words.join(" ")).not.toContain("trial");
+  });
+
   it("for a payment due, with the end date where the server says it", () => {
     const due = plan({ state: "paymentDue", until: at(-7 * DAY), renews: true });
     const dueEnds = plan({ ...due, endsAt: at(7 * DAY) });
@@ -288,6 +313,29 @@ describe("what a plan banner says", () => {
     expect(pool(plan({ ...dueEnds, plan: "msp" }))).toBe(
       "A payment for Contoso IT is due. It was paid through December 1, 2026, and it ends on December 15, 2026 if it isn't paid by then.",
     );
+  });
+
+  it("for a month we didn't charge, says why and where to pay, not that a payment is due", () => {
+    const due = plan({
+      state: "paymentDue",
+      until: at(-7 * DAY),
+      renews: true,
+      endsAt: at(7 * DAY),
+    });
+    expect(
+      say(free, [org("Acme Dental", plan({ ...due, paymentNote: "not_charged_card" }))]),
+    ).toEqual([
+      "We didn't charge the card on file for Acme Dental, because an earlier payment with it was disputed. Choose Manage payment to pay this month or add another payment method. It ends on December 15, 2026 unless it's paid by then.",
+    ]);
+    expect(
+      pool(plan({ ...due, plan: "msp", paymentNote: "not_charged_bank_account", endsAt: null })),
+    ).toBe(
+      "We didn't charge the bank account on file for Contoso IT, because an earlier payment with it was disputed. Choose Manage payment to pay this month or add another payment method.",
+    );
+    // A dispute being looked at isn't a payment due: the usual words.
+    expect(say(free, [org("Acme Dental", plan({ ...due, paymentNote: "disputed" }))])).toEqual([
+      "A payment for Acme Dental is due. It was paid through December 1, 2026, and it ends on December 15, 2026 if it isn't paid by then.",
+    ]);
   });
 
   it("for Families, what happens to members' two-step codes, and for Business and a pool, nothing about them", () => {

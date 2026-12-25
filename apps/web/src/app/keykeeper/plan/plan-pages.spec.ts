@@ -43,6 +43,9 @@ function plan(fields: Partial<KeykeeperPlanEnforced>): KeykeeperPlanEnforced {
     canPay: false,
     ownersOnlyFrom: null,
     sharedItemsOpen: true,
+    bankUnconfirmed: false,
+    paymentNote: null,
+    billingContact: null,
     ...fields,
   };
 }

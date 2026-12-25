@@ -19,7 +19,7 @@
 import { KEYKEEPER_PLAN_DISK, UserKeyDefinition } from "@bitwarden/state";
 
 import { KeykeeperPlan, KeykeeperPlanEnforced } from "./keykeeper-plan";
-import { DateInWords, PlanWhose, Translate } from "./plan-words";
+import { DateInWords, paymentNoteWords, PlanWhose, Translate } from "./plan-words";
 
 /** How long before a trial or a free offer ends its banner shows. */
 export const TRIAL_BANNER_DAYS = 7;
@@ -232,6 +232,31 @@ function endedWords(
   );
 }
 
+/** The words of the banner before a trial, free time, or days paid by hand end. */
+const TIME_ENDING = {
+  trial: {
+    person: "keykeeperPlanBannerTrialYou",
+    organization: "keykeeperPlanBannerTrialOrganization",
+    organizationOwnersOnly: "keykeeperPlanBannerTrialOrganizationOwnersOnly",
+    pool: "keykeeperPlanBannerTrialPool",
+    poolOwnersOnly: "keykeeperPlanBannerTrialPoolOwnersOnly",
+  },
+  offer: {
+    person: "keykeeperPlanBannerFreeYou",
+    organization: "keykeeperPlanBannerFreeOrganization",
+    organizationOwnersOnly: "keykeeperPlanBannerFreeOrganizationOwnersOnly",
+    pool: "keykeeperPlanBannerFreePool",
+    poolOwnersOnly: "keykeeperPlanBannerFreePoolOwnersOnly",
+  },
+  paid: {
+    person: "keykeeperPlanBannerPaidYou",
+    organization: "keykeeperPlanBannerPaidOrganization",
+    organizationOwnersOnly: "keykeeperPlanBannerPaidOrganizationOwnersOnly",
+    pool: "keykeeperPlanBannerPaidPool",
+    poolOwnersOnly: "keykeeperPlanBannerPaidPoolOwnersOnly",
+  },
+} as const;
+
 function bannerWords(
   banner: KeykeeperPlanBanner,
   t: Translate,
@@ -242,50 +267,41 @@ function bannerWords(
   const name = whose.kind === "person" ? "" : whose.name;
   switch (banner.kind) {
     case "trialEnding": {
-      const offer = plan.freeWhy === "offer";
+      // A trial, free time (an offer), or days paid for by hand: never
+      // called a trial when it wasn't one.
+      const words =
+        TIME_ENDING[
+          plan.freeWhy === "offer" ? "offer" : plan.freeWhy === "paid" ? "paid" : "trial"
+        ];
       const when = date(plan.freeUntil!);
       // When only its own owners would open its shared items, where the
       // server says.
       const ownersOnly = plan.ownersOnlyFrom == null ? null : date(plan.ownersOnlyFrom);
       switch (whose.kind) {
         case "person":
-          return t(offer ? "keykeeperPlanBannerFreeYou" : "keykeeperPlanBannerTrialYou", when);
+          return t(words.person, when);
         case "organization":
-          if (ownersOnly != null) {
-            return t(
-              offer
-                ? "keykeeperPlanBannerFreeOrganizationOwnersOnly"
-                : "keykeeperPlanBannerTrialOrganizationOwnersOnly",
-              name,
-              when,
-              ownersOnly,
-            );
-          }
-          return t(
-            offer ? "keykeeperPlanBannerFreeOrganization" : "keykeeperPlanBannerTrialOrganization",
-            name,
-            when,
-          );
+          return ownersOnly != null
+            ? t(words.organizationOwnersOnly, name, when, ownersOnly)
+            : t(words.organization, name, when);
         case "msp":
-          if (ownersOnly != null) {
-            return t(
-              offer
-                ? "keykeeperPlanBannerFreePoolOwnersOnly"
-                : "keykeeperPlanBannerTrialPoolOwnersOnly",
-              name,
-              when,
-              ownersOnly,
-            );
-          }
-          return t(
-            offer ? "keykeeperPlanBannerFreePool" : "keykeeperPlanBannerTrialPool",
-            name,
-            when,
-          );
+          return ownersOnly != null
+            ? t(words.poolOwnersOnly, name, when, ownersOnly)
+            : t(words.pool, name, when);
       }
       break;
     }
     case "paymentDue": {
+      // A month we didn't charge says so, not that a payment didn't come.
+      const notCharged =
+        plan.paymentNote === "not_charged_card" || plan.paymentNote === "not_charged_bank_account"
+          ? paymentNoteWords(plan, whose, t)
+          : null;
+      if (notCharged != null) {
+        return plan.endsAt == null
+          ? notCharged
+          : `${notCharged} ${t("keykeeperPlanBannerEndsUnlessPaid", date(plan.endsAt))}`;
+      }
       const until = date(plan.until!);
       if (whose.kind === "person") {
         return plan.endsAt == null

@@ -32,6 +32,9 @@ function plan(fields: Partial<KeykeeperPlanEnforced>): KeykeeperPlanEnforced {
     canPay: false,
     ownersOnlyFrom: null,
     sharedItemsOpen: true,
+    bankUnconfirmed: false,
+    paymentNote: null,
+    billingContact: null,
     ...fields,
   };
 }
@@ -118,11 +121,42 @@ describe("KeykeeperPlanViewComponent", () => {
     expect(platformUtils.launchUri).toHaveBeenCalledWith("https://pay.example.test/session/1");
   });
 
-  it("adds a card for a Business organization billed by the day", async () => {
+  it("says a bank account isn't confirmed yet, above the button, and paid days as paid through", async () => {
+    await render(
+      plan({
+        state: "trial",
+        freeUntil: DEC_15,
+        freeWhy: "paid",
+        bankUnconfirmed: true,
+        canPay: true,
+      }),
+    );
+    expect(text("keykeeper-plan-status")).toEqual(["Paid through December 15, 2026"]);
+    expect(text("keykeeper-plan-bank-unconfirmed")).toEqual([
+      "Your bank account isn't confirmed yet, so it can't be charged. Look for two small deposits in it, which take 1 to 2 business days to arrive, and an email with a link to confirm them.",
+    ]);
+    expect(button().nativeElement.textContent.trim()).toBe("Add a bank account or card");
+  });
+
+  it("says a payment disputed is being looked at, and who to write to", async () => {
+    await render(
+      plan({
+        state: "active",
+        paymentNote: "disputed",
+        billingContact: "hello@passbundle.com",
+        canPay: true,
+      }),
+    );
+    expect(text("keykeeper-plan-payment-note")[0]).toContain(
+      "was returned or disputed and is being looked at. If that's a mistake, write to hello@passbundle.com.",
+    );
+  });
+
+  it("adds a bank account or card for a Business organization billed by the day", async () => {
     await render(plan({ state: "trial", freeUntil: DEC_15, freeWhy: "trial", canPay: true }));
     api.send.mockResolvedValue({ url: "https://pay.example.test/session/1" });
 
-    expect(button().nativeElement.textContent.trim()).toBe("Add a card");
+    expect(button().nativeElement.textContent.trim()).toBe("Add a bank account or card");
     button().nativeElement.click();
     await fixture.whenStable();
 
@@ -247,7 +281,7 @@ describe("KeykeeperPlanViewComponent", () => {
       );
       expect(text("keykeeper-plan-invoices").length).toBe(1);
       expect(fixture.nativeElement.textContent).toContain(
-        "Billed after each month to the card on file: the month's seat-days (its seats each day, added up) divided by its days, times the price a seat.",
+        "Billed after each month to the bank account or card on file: the month's seat-days (its seats each day, added up) divided by its days, times the price a seat.",
       );
       expect(rows()).toEqual([
         ["November 2026", "311", "10.37", "$1.50", "$15.56", "Invoiced"],
@@ -325,7 +359,7 @@ describe("KeykeeperPlanViewComponent", () => {
       );
       expect(text("keykeeper-plan-invoices-none")).toEqual(["No invoices yet."]);
       expect(rows()).toEqual([]);
-      expect(button().nativeElement.textContent.trim()).toBe("Add a card");
+      expect(button().nativeElement.textContent.trim()).toBe("Add a bank account or card");
     });
 
     it("isn't asked for where the person can't pay, for a client of an MSP, or for a plan paid a year ahead", async () => {

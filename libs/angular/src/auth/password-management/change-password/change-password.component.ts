@@ -1,7 +1,8 @@
 import { CommonModule } from "@angular/common";
-import { Component, inject, Input, OnInit, output } from "@angular/core";
-import { Router } from "@angular/router";
-import { firstValueFrom } from "rxjs";
+import { Component, DestroyRef, inject, Input, OnInit, output } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { NavigationEnd, Router } from "@angular/router";
+import { filter, firstValueFrom } from "rxjs";
 
 import { LockIcon } from "@bitwarden/assets/svg";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
@@ -31,6 +32,7 @@ import { LogService } from "@bitwarden/common/platform/abstractions/log.service"
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { UserId } from "@bitwarden/common/types/guid";
 import {
+  AnonLayoutWrapperData,
   AnonLayoutWrapperDataService,
   CalloutComponent,
   DialogService,
@@ -101,6 +103,23 @@ export class ChangePasswordComponent implements OnInit {
     }
   }
 
+  private readonly keykeeperDestroyRef = inject(DestroyRef);
+
+  /**
+   * Keykeeper: what the page says above the form. The layout around it clears that at every
+   * navigation, also one that ends on this page again: someone who tries to go to their vault is
+   * sent back here, and still has to read why.
+   */
+  private keykeeperSay(why: Partial<AnonLayoutWrapperData>) {
+    this.anonLayoutWrapperDataService.setAnonLayoutWrapperData(why);
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(this.keykeeperDestroyRef),
+      )
+      .subscribe(() => this.anonLayoutWrapperDataService.setAnonLayoutWrapperData(why));
+  }
+
   constructor(
     private accountService: AccountService,
     private changePasswordService: ChangePasswordService,
@@ -137,10 +156,13 @@ export class ChangePasswordComponent implements OnInit {
     );
 
     if (this.forceSetPasswordReason === ForceSetPasswordReason.AdminForcePasswordReset) {
-      this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
+      this.keykeeperSay({
         pageIcon: LockIcon,
-        pageTitle: { key: "updateMasterPassword" },
-        pageSubtitle: { key: "accountRecoveryUpdateMasterPasswordSubtitle" },
+        // Keykeeper: what happened and why it asks (DESIGN.md, "Someone
+        // recovered chooses their own").
+        pageTitle: { key: "keykeeperChooseOwnPasswordTitle" },
+        pageSubtitle: { key: "keykeeperChooseOwnPasswordLine" },
+        maxWidth: "lg",
       });
     } else if (this.forceSetPasswordReason === ForceSetPasswordReason.WeakMasterPassword) {
       // Keykeeper: an account "This wasn't me" marked comes here by this path
@@ -149,7 +171,7 @@ export class ChangePasswordComponent implements OnInit {
       const keykeeperNotMe =
         this.keykeeperMustChangePassword != null &&
         (await firstValueFrom(this.keykeeperMustChangePassword.marked$(this.userId)));
-      this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
+      this.keykeeperSay({
         pageIcon: LockIcon,
         pageTitle: { key: "updateMasterPassword" },
         pageSubtitle: {
@@ -202,18 +224,12 @@ export class ChangePasswordComponent implements OnInit {
           throw new Error("userId not found");
         }
 
-        // Handle account recovery follow-up (i.e. a user changing their own password AFTER one was set for them via account recovery)
-        if (this.forceSetPasswordReason === ForceSetPasswordReason.AdminForcePasswordReset) {
-          await this.changePasswordService.changePasswordForAccountRecovery(
-            passwordInputResult,
-            this.userId,
-          );
-        } else {
-          // Handle either of these cases:
-          // - a normal change password (with no key rotation), or
-          // - a user who has ForceSetPasswordReason.WeakMasterPassword (i.e. their password does not meet org policy requirements)
-          await this.changePasswordService.changePassword(passwordInputResult, this.userId);
-        }
+        // Handle any of these cases:
+        // - a normal change password (with no key rotation), or
+        // - a user who has ForceSetPasswordReason.WeakMasterPassword (i.e. their password does not meet org policy requirements)
+        // Keykeeper: or account recovery's follow-up, where upstream sends the new one by itself. Our server
+        // takes it as any other change, with the one they were given, so a session alone can't choose it.
+        await this.changePasswordService.changePassword(passwordInputResult, this.userId);
         await this.keykeeperCommitted(this.userId, passwordInputResult);
 
         this.toastService.showToast({
@@ -258,7 +274,10 @@ export class ChangePasswordComponent implements OnInit {
                 keykeeperNewSheetSurelyNotSaved(error.reason, true))
               ? `${plainErrorMessage(error)} ${this.i18nService.t("keykeeperKeyChangeMasterPasswordNotChanged")}`
               : plainErrorMessage(error)
-            : this.i18nService.t("errorOccurred"),
+            : // Keykeeper: someone who can't go on without it reads why it was refused.
+              this.forceSetPasswordReason === ForceSetPasswordReason.AdminForcePasswordReset
+              ? plainErrorMessage(error)
+              : this.i18nService.t("errorOccurred"),
         });
       }
     } finally {

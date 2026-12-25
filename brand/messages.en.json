@@ -4430,6 +4430,18 @@
   "keykeeperMustChangePasswordLine": {
     "message": "Someone used \"This wasn't me\" for this account, so set a new master password before you go on."
   },
+  "keykeeperChooseOwnPasswordTitle": {
+    "message": "Choose your own master password"
+  },
+  "keykeeperChooseOwnPasswordLine": {
+    "message": "Your organization recovered your account, so someone there knows the master password you were given. Enter that one, then choose a new one that only you know."
+  },
+  "keykeeperRecoverAccountNext": {
+    "message": "Give them this master password yourself, in person or on the phone. It's only for getting back in: when they sign in with it, they choose their own, and until then their vault stays closed."
+  },
+  "keykeeperRecoverAccountDone": {
+    "message": "Account recovered. Now give them the new master password. They'll choose their own when they sign in."
+  },
   "keykeeperKeyChangeCodeTitle": {
     "message": "Save your new recovery code"
   },

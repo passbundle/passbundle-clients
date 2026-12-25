@@ -59,6 +59,7 @@ import {
 } from "@bitwarden/vault";
 
 import { KeykeeperBrowserAutofillNoticeComponent } from "../../../../keykeeper/popup/browser-autofill-notice.component";
+import { KeykeeperNoticeTurns } from "../../../../keykeeper/popup/notice-turns.service";
 import { KeykeeperTwoStepNeededComponent } from "../../../../keykeeper/popup/two-step-needed.component";
 import { KeykeeperTwoStepNudgeComponent } from "../../../../keykeeper/popup/two-step-nudge.component";
 import { KeykeeperWayBackReminderComponent } from "../../../../keykeeper/popup/way-back-reminder.component";
@@ -221,7 +222,10 @@ class KeykeeperTwoStepNudgeStubComponent {
   template: "",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-class KeykeeperBrowserAutofillNoticeStubComponent {}
+class KeykeeperBrowserAutofillNoticeStubComponent {
+  readonly what = input<"note" | "offer">();
+  readonly showing = signal<boolean | null>(false);
+}
 
 @Component({
   selector: "auth-keykeeper-recovery-banners",
@@ -659,19 +663,27 @@ describe("VaultComponent", () => {
       flush();
     }));
 
-    it("shows one notice at a time: what keeps them out of an organization, the nudge, the reminder, then the welcome", fakeAsync(() => {
-      nudgesSvc.showNudgeSpotlight$.mockImplementation((type: NudgeType) =>
-        of(type === NudgeType.HasVaultItems),
-      );
-      const fixture = TestBed.createComponent(VaultComponent);
-      fixture.detectChanges();
-      const inTurn = [
-        "app-keykeeper-two-step-needed",
-        "auth-keykeeper-waiting-to-join",
-        "app-keykeeper-two-step-nudge",
-        "app-keykeeper-way-back-reminder",
-        "bit-callout",
-      ];
+    describe("one notice over the list at a time", () => {
+      const NEEDED = "app-keykeeper-two-step-needed";
+      const WAITING = "auth-keykeeper-waiting-to-join";
+      const NUDGE = "app-keykeeper-two-step-nudge";
+      const NOTE = 'app-keykeeper-browser-autofill-notice[what="note"]';
+      const OFFER = 'app-keykeeper-browser-autofill-notice[what="offer"]';
+      const REMINDER = "app-keykeeper-way-back-reminder";
+      const WELCOME = "bit-callout";
+      const inTurn = [NEEDED, WAITING, NUDGE, NOTE, OFFER, REMINDER, WELCOME];
+      let fixture: ComponentFixture<VaultComponent>;
+
+      const open = () => {
+        fixture = TestBed.createComponent(VaultComponent);
+        fixture.detectChanges();
+      };
+      /** The popup opened again: nothing kept in its memory. */
+      const openAgain = () => {
+        fixture.destroy();
+        TestBed.inject(KeykeeperNoticeTurns)["turns"].set({});
+        open();
+      };
       const shown = () => {
         fixture.detectChanges();
         return inTurn.filter((name) => {
@@ -682,39 +694,96 @@ describe("VaultComponent", () => {
       const says = (name: string, showing: boolean | null) =>
         fixture.debugElement.query(By.css(name)).componentInstance.showing.set(showing);
 
-      // Nothing until each one before has answered, so none shows for a moment and goes.
-      const [needed, waiting, nudge, reminder, welcome] = inTurn;
-      [needed, waiting, nudge, reminder].forEach((name) => says(name, null));
-      expect(shown()).toEqual([]);
-      says(waiting, true);
-      says(nudge, true);
-      expect(shown()).toEqual([]);
+      beforeEach(() => {
+        nudgesSvc.showNudgeSpotlight$.mockImplementation((type: NudgeType) =>
+          of(type === NudgeType.HasVaultItems),
+        );
+      });
+      afterEach(() => {
+        fixture.destroy();
+        nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
+      });
 
-      says(needed, true);
-      expect(shown()).toEqual([needed]);
-      says(needed, false);
-      expect(shown()).toEqual([waiting]);
-      says(waiting, false);
-      expect(shown()).toEqual([nudge]);
-      says(nudge, false);
-      expect(shown()).toEqual([]);
-      says(reminder, true);
-      expect(shown()).toEqual([reminder]);
+      it("first what keeps them out of an organization, then the nudge, the browser's autofill, the reminder, and the welcome", fakeAsync(() => {
+        open();
+        const asks = inTurn.slice(0, -1);
+        asks.forEach((name) => says(name, null));
+        expect(shown()).toEqual([]);
 
-      // Beside logins to fill it steps aside, and the welcome doesn't take the room instead.
-      itemsSvc.autoFillCiphers$.next([{ id: "1" }]);
-      expect(shown()).toEqual([]);
-      itemsSvc.autoFillCiphers$.next([]);
-      expect(shown()).toEqual([reminder]);
+        // None shows until each one before it has answered, so none shows for a moment and goes.
+        for (const name of asks) {
+          asks.forEach((other) => says(other, true));
+          asks.slice(0, asks.indexOf(name)).forEach((before) => says(before, false));
+          if (name !== NEEDED) {
+            says(NEEDED, null);
+            expect(shown()).toEqual([]);
+            says(NEEDED, false);
+          }
+          expect(shown()).toEqual([name]);
+          openAgain();
+        }
+        expect(shown()).toEqual([WELCOME]);
 
-      says(reminder, false);
-      expect(shown()).toEqual([welcome]);
+        // One that has to come first takes the turn of one after it.
+        says(REMINDER, true);
+        expect(shown()).toEqual([REMINDER]);
+        says(WAITING, true);
+        expect(shown()).toEqual([WAITING]);
 
-      selection.active.set(true);
-      expect(shown()).toEqual([]);
-      flush();
-      nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
-    }));
+        selection.active.set(true);
+        expect(shown()).toEqual([]);
+        flush();
+      }));
+
+      it("leaves the room to the list once one is answered, until the popup opens again", fakeAsync(() => {
+        open();
+        const after = () => [NOTE, OFFER, REMINDER].forEach((name) => says(name, true));
+        says(NUDGE, true);
+        after();
+        expect(shown()).toEqual([NUDGE]);
+        says(NUDGE, false);
+        expect(shown()).toEqual([]);
+
+        // Back from another page of the popup, whose notices answer from the start.
+        fixture.destroy();
+        open();
+        after();
+        expect(shown()).toEqual([]);
+
+        openAgain();
+        after();
+        expect(shown()).toEqual([NOTE]);
+        says(NOTE, false);
+        expect(shown()).toEqual([]);
+
+        openAgain();
+        says(OFFER, true);
+        says(REMINDER, true);
+        expect(shown()).toEqual([OFFER]);
+        says(OFFER, false);
+        expect(shown()).toEqual([]);
+
+        openAgain();
+        says(REMINDER, true);
+        expect(shown()).toEqual([REMINDER]);
+        says(REMINDER, false);
+        expect(shown()).toEqual([]);
+
+        openAgain();
+        expect(shown()).toEqual([WELCOME]);
+        flush();
+      }));
+
+      it("keeps the reminder's turn while it steps aside for logins to fill", fakeAsync(() => {
+        open();
+        says(REMINDER, true);
+        itemsSvc.autoFillCiphers$.next([{ id: "1" }]);
+        expect(shown()).toEqual([]);
+        itemsSvc.autoFillCiphers$.next([]);
+        expect(shown()).toEqual([REMINDER]);
+        flush();
+      }));
+    });
 
     it("offers no Select while the list shows nothing", fakeAsync(() => {
       itemsSvc.filteredCiphers$.next([]);

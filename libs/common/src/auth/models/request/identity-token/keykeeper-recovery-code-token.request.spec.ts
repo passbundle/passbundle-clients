@@ -148,6 +148,7 @@ describe("PasswordTokenRequest, a lost second step", () => {
     expect(start.toIdentityToken(ClientType.Web)).toEqual({
       scope: "api offline_access",
       client_id: ClientType.Web,
+      keykeeperChoosesPassword: "1",
       grant_type: "password",
       username: "ana@x.test",
       password: "HASH",
@@ -176,6 +177,9 @@ describe("PasswordTokenRequest, a lost second step", () => {
   it("sends none of them on an ordinary sign-in", () => {
     const form = request().toIdentityToken(ClientType.Web);
 
-    expect(Object.keys(form).filter((key) => key.startsWith("keykeeper"))).toEqual([]);
+    // Only what every sign-in says (keykeeper-chooses-password.spec.ts).
+    expect(Object.keys(form).filter((key) => key.startsWith("keykeeper"))).toEqual([
+      "keykeeperChoosesPassword",
+    ]);
   });
 });

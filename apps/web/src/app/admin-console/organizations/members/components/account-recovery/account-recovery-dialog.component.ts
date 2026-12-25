@@ -191,7 +191,10 @@ export class AccountRecoveryDialogComponent {
     this.toastService.showToast({
       variant: "success",
       title: "",
-      message: this.i18nService.t("recoverAccountSuccess"),
+      // Keykeeper: with a new master password, what's left to do.
+      message: this.i18nService.t(
+        resetMasterPassword ? "keykeeperRecoverAccountDone" : "recoverAccountSuccess",
+      ),
     });
 
     await this.dialogRef.close(AccountRecoveryDialogResultType.Ok);

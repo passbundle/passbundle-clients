@@ -175,6 +175,13 @@ export enum EventType {
   Keykeeper_PasskeyAskAgainOff = 1685,
   Keykeeper_PasskeyAskAgainEverySite = 1686,
   Keykeeper_PasskeyAskAgainChosenSites = 1687,
+  // Keykeeper: the organization turned "Browser extensions on computers" on
+  // or off, and a member's computer has a flagged browser extension new to it
+  // (the computer, the extension, and its flags, in keykeeperDetail). See
+  // DESIGN.md, "Browser extension management".
+  Keykeeper_ExtensionInventoryOn = 1677,
+  Keykeeper_ExtensionInventoryOff = 1678,
+  Keykeeper_ExtensionFlagged = 1679,
 
   Policy_Updated = 1700,
 

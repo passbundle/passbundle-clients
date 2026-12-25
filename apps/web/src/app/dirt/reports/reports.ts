@@ -26,6 +26,7 @@ export enum ReportType {
   // Keykeeper
   KeykeeperExpiringItems = "keykeeperExpiringItems",
   KeykeeperMemberHealth = "keykeeperMemberHealth",
+  KeykeeperExtensionInventory = "keykeeperExtensionInventory",
 }
 
 type ReportWithoutVariant = Omit<ReportEntry, "variant">;
@@ -91,5 +92,12 @@ export const reports: Record<ReportType, ReportWithoutVariant> = {
     description: "keykeeperMemberHealthReportDesc",
     route: "member-health-report",
     icon: UserLockIcon,
+  },
+  // Keykeeper: an organization's owners and admins only (DESIGN.md, "Browser extension management").
+  [ReportType.KeykeeperExtensionInventory]: {
+    title: "keykeeperExtensionInventoryReport",
+    description: "keykeeperExtensionInventoryReportDesc",
+    route: "browser-extensions-report",
+    icon: ReportUnsecuredWebsites,
   },
 };

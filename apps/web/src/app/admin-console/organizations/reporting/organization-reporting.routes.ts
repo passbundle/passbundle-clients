@@ -106,6 +106,18 @@ export const organizationReportingRoutes: Routes = [
               titleId: "keykeeperMemberHealthReport",
             },
           },
+          // Keykeeper: the browser extensions on the organization's computers, for owners and admins.
+          {
+            path: "browser-extensions-report",
+            loadComponent: () =>
+              import("../../../keykeeper/extensions/extension-inventory-report.component").then(
+                (m) => m.KeykeeperExtensionInventoryReportComponent,
+              ),
+            canActivate: [organizationPermissionsGuard((org) => org.isAdmin)],
+            data: {
+              titleId: "keykeeperExtensionInventoryReport",
+            },
+          },
           {
             path: "passkey-report",
             component: OrgPasskeyReportComponent,

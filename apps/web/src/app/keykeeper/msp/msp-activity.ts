@@ -79,6 +79,11 @@ export function describeEvent(
       return detail === "off"
         ? `${actor} turned off Members' own passwords in ${org}`
         : `${actor} turned on Members' own passwords in ${org}`;
+    // Browser extensions on computers, changed in the client's own settings.
+    case "client_extension_inventory_set":
+      return detail === "off"
+        ? `${actor} turned off Browser extensions on computers in ${org}`
+        : `${actor} turned on Browser extensions on computers in ${org}`;
     case "template_added":
       return `${actor} added ${theTemplate} for ${clients || "clients"}`;
     case "template_changed":

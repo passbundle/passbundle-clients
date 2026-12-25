@@ -489,6 +489,12 @@
     "logIn": {
       "message": "Sign in"
     },
+    "twoStepRecoveryCodeDesc": {
+      "message": "If you lose your two-step login method, your two-step recovery code gets you back in. It's shown only once, when it's made. If you didn't save it, make a new one: the old one stops working."
+    },
+    "yourSingleUseRecoveryCode": {
+      "message": "If you lose your two-step login method, your single-use recovery code gets you back in. Write it down and keep it in a safe place."
+    },
     "logInBelowUsingYourSingleUseRecoveryCode": {
       "message": "Sign in below using your single-use recovery code. This will turn off all two-step providers on your account."
     },

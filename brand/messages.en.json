@@ -1996,6 +1996,19 @@
   "keykeeperPlanInvoiceState": {
     "message": "State"
   },
+  "keykeeperPlanInvoicePaidDays": {
+    "message": "$PAID$ of $DAYS$ days already paid",
+    "placeholders": {
+      "paid": {
+        "content": "$1",
+        "example": "9"
+      },
+      "days": {
+        "content": "$2",
+        "example": "30"
+      }
+    }
+  },
   "keykeeperPlanInvoiceFreeDays": {
     "message": "$FREE$ of $DAYS$ days free",
     "placeholders": {

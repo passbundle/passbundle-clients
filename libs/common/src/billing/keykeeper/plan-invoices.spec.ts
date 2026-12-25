@@ -12,6 +12,7 @@ const november: KeykeeperPlanInvoice = {
   month: "2026-11",
   seatDays: 311,
   freeDays: 0,
+  freeDaysPaid: false,
   endedDays: 0,
   daysInMonth: 30,
   prorated: 10.37,
@@ -160,6 +161,22 @@ describe("a plan's invoices", () => {
     const older: Partial<KeykeeperPlanInvoice> = { ...november };
     delete older.endedDays;
     expect(planInvoicesFrom({ invoices: [older] })).toEqual([november]);
+  });
+
+  it("say days paid for by hand were already paid, and other first days free", () => {
+    const answer = (freeWhy: unknown) =>
+      planInvoicesFrom({ invoices: [{ ...november, freeDays: 4, freeWhy }] })[0];
+    expect(answer("paid")).toMatchObject({ freeDays: 4, freeDaysPaid: true });
+    expect(answer("trial").freeDaysPaid).toBe(false);
+    expect(answer("offer").freeDaysPaid).toBe(false);
+    expect(answer(null).freeDaysPaid).toBe(false);
+    expect(answer(undefined).freeDaysPaid).toBe(false);
+    expect(invoiceRows([answer("paid")], translate, "en-US")[0].freeDays).toBe(
+      "4 of 30 days already paid",
+    );
+    expect(invoiceRows([answer("trial")], translate, "en-US")[0].freeDays).toBe(
+      "4 of 30 days free",
+    );
   });
 
   it("are listed for whoever may pay for a plan billed by the day", () => {

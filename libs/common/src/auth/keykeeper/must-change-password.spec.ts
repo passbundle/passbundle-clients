@@ -62,6 +62,22 @@ describe("KeykeeperMustChangePassword", () => {
       },
     );
 
+    it("takes the path for a master password their organization gave them when the profile says so", async () => {
+      api.send.mockResolvedValue({
+        id: ANA,
+        keykeeperMustChangePassword: true,
+        forcePasswordReset: true,
+      });
+
+      expect(await service.askIfMarked(ANA, true)).toBe(true);
+
+      expect(masterPasswordService.setForceSetPasswordReason).toHaveBeenCalledTimes(1);
+      expect(masterPasswordService.setForceSetPasswordReason).toHaveBeenCalledWith(
+        ForceSetPasswordReason.AdminForcePasswordReset,
+        ANA,
+      );
+    });
+
     it("reads the PascalCase field too", async () => {
       api.send.mockResolvedValue({ Id: ANA, KeykeeperMustChangePassword: true });
 

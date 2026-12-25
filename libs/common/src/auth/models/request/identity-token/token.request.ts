@@ -1,5 +1,7 @@
 // FIXME: Update this file to be type safe and remove this and next line
 // @ts-strict-ignore
+import { ClientType } from "../../../../enums";
+
 import { DeviceRequest } from "./device.request";
 import { TokenTwoFactorRequest } from "./token-two-factor.request";
 
@@ -34,6 +36,15 @@ export abstract class TokenRequest {
       obj.deviceName = this.device.name;
       // no push tokens for browser apps yet
       // obj.devicePushToken = this.device.pushToken;
+    }
+
+    // Keykeeper: the web vault and the extension ask someone whose
+    // organization recovered their account to choose their own master password
+    // (DESIGN.md, "Someone recovered chooses their own"). The server signs
+    // them in only in an app that says so, and sends them to the web vault
+    // from any other, such as the CLI.
+    if (clientId === ClientType.Web || clientId === ClientType.Browser) {
+      obj.keykeeperChoosesPassword = "1";
     }
 
     //passswordless login

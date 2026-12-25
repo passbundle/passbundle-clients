@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   OnInit,
+  computed,
   inject,
   input,
   signal,
@@ -72,7 +73,13 @@ export class KeykeeperWaitingToJoinComponent implements OnInit {
   private readonly syncService = inject(SyncService);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly waiting = signal<WaitingToJoin[]>([]);
+  protected readonly waiting = signal<WaitingToJoin[] | null>(null);
+
+  /** Whether it has something to say; null until the server has answered. */
+  readonly showing = computed(() => {
+    const waiting = this.waiting();
+    return waiting == null ? null : waiting.length > 0;
+  });
 
   ngOnInit() {
     this.accountService.activeAccount$

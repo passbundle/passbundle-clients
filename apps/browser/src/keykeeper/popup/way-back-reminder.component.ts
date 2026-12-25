@@ -65,11 +65,17 @@ export class KeykeeperWayBackReminderComponent implements OnInit {
   private readonly environmentService = inject(EnvironmentService);
   protected readonly words = WAY_BACK_REMINDER;
   protected readonly found = signal<WayBack | null>(null);
+  private readonly asked = signal(false);
+
+  /** Whether it has something to say; null until the server has answered. */
+  readonly showing = computed(() => (this.asked() ? this.found()?.remind === true : null));
+
   /** The business to name: the first they're the only owner of. */
   protected readonly owned = computed(() => this.found()?.onlyOwnerOf[0] ?? null);
 
   async ngOnInit() {
     this.found.set(await this.wayBack.load());
+    this.asked.set(true);
   }
 
   protected makeRecoveryCode() {

@@ -88,13 +88,18 @@ describe("KeykeeperWaitingToJoinComponent", () => {
 
   it("goes away by itself once they're in, before the server is asked again", async () => {
     api.send.mockResolvedValue({ data: [harbor] });
-    await render();
+    fixture = TestBed.createComponent(KeykeeperWaitingToJoinComponent);
+    expect(fixture.componentInstance.showing()).toBeNull();
+    fixture.detectChanges();
+    await settle();
     expect(said()).toHaveLength(1);
+    expect(fixture.componentInstance.showing()).toBe(true);
 
     organizations$.next([{ id: "harbor" } as Organization]);
     await settle();
 
     expect(said()).toEqual([]);
+    expect(fixture.componentInstance.showing()).toBe(false);
     expect(api.send).toHaveBeenCalledTimes(1);
   });
 
@@ -137,6 +142,7 @@ describe("KeykeeperWaitingToJoinComponent", () => {
     api.send.mockRejectedValue(new Error("Not found"));
     await render();
     expect(said()).toEqual([]);
+    expect(fixture.componentInstance.showing()).toBe(false);
   });
 });
 

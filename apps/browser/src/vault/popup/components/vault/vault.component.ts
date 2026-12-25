@@ -12,6 +12,8 @@ import {
   Injector,
   OnDestroy,
   OnInit,
+  Signal,
+  viewChild,
 } from "@angular/core";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterModule } from "@angular/router";
@@ -129,6 +131,9 @@ const VaultState = {
 } as const;
 
 type VaultState = UnionOfValues<typeof VaultState>;
+
+/** Keykeeper: a notice that says whether it's showing, or null while it doesn't know. */
+type KeykeeperNotice = { readonly showing: Signal<boolean | null> };
 
 // FIXME(https://bitwarden.atlassian.net/browse/CL-764): Migrate to OnPush
 // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection
@@ -257,6 +262,34 @@ export class VaultComponent implements OnInit, OnDestroy {
     this.vaultPopupItemsService.autoFillCiphers$.pipe(map((ciphers) => ciphers.length > 0)),
     { initialValue: true },
   );
+
+  /**
+   * Keykeeper: whose turn it is among the notices about the person's own account and upstream's
+   * welcome, and null while the ones before haven't said. They stand over the list and take the
+   * room it has, so one shows at a time, first what keeps them out of an organization (DESIGN.md,
+   * "Nobody signs up without a way back in, or being told", "The reminder"). The reminder keeps
+   * its turn while it steps aside for logins to fill, which need the room more.
+   */
+  protected readonly noticeTurn = computed(() => {
+    const inTurn = [
+      ["twoStepNeeded", this.twoStepNeeded()],
+      ["waitingToJoin", this.waitingToJoin()],
+      ["twoStepNudge", this.twoStepNudge()],
+      ["wayBackReminder", this.wayBackReminder()],
+    ] as const;
+    for (const [name, notice] of inTurn) {
+      const showing = notice?.showing();
+      if (showing !== false) {
+        return showing ? name : null;
+      }
+    }
+    return "welcome";
+  });
+  private readonly twoStepNeeded = viewChild<KeykeeperNotice>("twoStepNeeded");
+  private readonly waitingToJoin = viewChild<KeykeeperNotice>("waitingToJoin");
+  private readonly twoStepNudge = viewChild<KeykeeperNotice>("twoStepNudge");
+  private readonly wayBackReminder = viewChild<KeykeeperNotice>("wayBackReminder");
+
   protected readonly moveToFolder = () => this.selection.moveToFolder();
   protected readonly archive = () => this.selection.archive();
   protected readonly moveToTrash = () => this.selection.moveToTrash();

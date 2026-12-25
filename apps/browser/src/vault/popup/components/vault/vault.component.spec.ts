@@ -181,7 +181,9 @@ class VaultOrganizationUserNotificationsStubComponent {}
   template: "",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-class KeykeeperTwoStepNeededStubComponent {}
+class KeykeeperTwoStepNeededStubComponent {
+  readonly showing = signal<boolean | null>(false);
+}
 
 @Component({
   selector: "auth-keykeeper-waiting-to-join",
@@ -189,7 +191,9 @@ class KeykeeperTwoStepNeededStubComponent {}
   template: "",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-class KeykeeperWaitingToJoinStubComponent {}
+class KeykeeperWaitingToJoinStubComponent {
+  readonly showing = signal<boolean | null>(false);
+}
 
 @Component({
   selector: "app-keykeeper-way-back-reminder",
@@ -197,7 +201,9 @@ class KeykeeperWaitingToJoinStubComponent {}
   template: "",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-class KeykeeperWayBackReminderStubComponent {}
+class KeykeeperWayBackReminderStubComponent {
+  readonly showing = signal<boolean | null>(false);
+}
 
 @Component({
   selector: "app-keykeeper-two-step-nudge",
@@ -205,7 +211,9 @@ class KeykeeperWayBackReminderStubComponent {}
   template: "",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-class KeykeeperTwoStepNudgeStubComponent {}
+class KeykeeperTwoStepNudgeStubComponent {
+  readonly showing = signal<boolean | null>(false);
+}
 
 @Component({
   selector: "app-keykeeper-browser-autofill-notice",
@@ -631,6 +639,10 @@ describe("VaultComponent", () => {
 
     it("keeps the reminder of having no way back out of the way of logins to fill here", fakeAsync(() => {
       const fixture = TestBed.createComponent(VaultComponent);
+      fixture.detectChanges();
+      fixture.debugElement
+        .query(By.css("app-keykeeper-way-back-reminder"))
+        .componentInstance.showing.set(true);
       const hidden = () => {
         fixture.detectChanges();
         return fixture.nativeElement
@@ -645,6 +657,63 @@ describe("VaultComponent", () => {
       itemsSvc.autoFillCiphers$.next([]);
       expect(hidden()).toBe(false);
       flush();
+    }));
+
+    it("shows one notice at a time: what keeps them out of an organization, the nudge, the reminder, then the welcome", fakeAsync(() => {
+      nudgesSvc.showNudgeSpotlight$.mockImplementation((type: NudgeType) =>
+        of(type === NudgeType.HasVaultItems),
+      );
+      const fixture = TestBed.createComponent(VaultComponent);
+      fixture.detectChanges();
+      const inTurn = [
+        "app-keykeeper-two-step-needed",
+        "auth-keykeeper-waiting-to-join",
+        "app-keykeeper-two-step-nudge",
+        "app-keykeeper-way-back-reminder",
+        "bit-callout",
+      ];
+      const shown = () => {
+        fixture.detectChanges();
+        return inTurn.filter((name) => {
+          const notice = fixture.nativeElement.querySelector(name);
+          return notice != null && !notice.classList.contains("!tw-hidden");
+        });
+      };
+      const says = (name: string, showing: boolean | null) =>
+        fixture.debugElement.query(By.css(name)).componentInstance.showing.set(showing);
+
+      // Nothing until each one before has answered, so none shows for a moment and goes.
+      const [needed, waiting, nudge, reminder, welcome] = inTurn;
+      [needed, waiting, nudge, reminder].forEach((name) => says(name, null));
+      expect(shown()).toEqual([]);
+      says(waiting, true);
+      says(nudge, true);
+      expect(shown()).toEqual([]);
+
+      says(needed, true);
+      expect(shown()).toEqual([needed]);
+      says(needed, false);
+      expect(shown()).toEqual([waiting]);
+      says(waiting, false);
+      expect(shown()).toEqual([nudge]);
+      says(nudge, false);
+      expect(shown()).toEqual([]);
+      says(reminder, true);
+      expect(shown()).toEqual([reminder]);
+
+      // Beside logins to fill it steps aside, and the welcome doesn't take the room instead.
+      itemsSvc.autoFillCiphers$.next([{ id: "1" }]);
+      expect(shown()).toEqual([]);
+      itemsSvc.autoFillCiphers$.next([]);
+      expect(shown()).toEqual([reminder]);
+
+      says(reminder, false);
+      expect(shown()).toEqual([welcome]);
+
+      selection.active.set(true);
+      expect(shown()).toEqual([]);
+      flush();
+      nudgesSvc.showNudgeSpotlight$.mockImplementation((_type: NudgeType) => of(false));
     }));
 
     it("offers no Select while the list shows nothing", fakeAsync(() => {

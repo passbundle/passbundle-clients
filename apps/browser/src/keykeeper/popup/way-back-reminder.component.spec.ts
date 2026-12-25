@@ -40,6 +40,7 @@ describe("the popup's reminder for someone with no way back in", () => {
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(KeykeeperWayBackReminderComponent);
+    expect(fixture.componentInstance.showing()).toBeNull();
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -89,9 +90,11 @@ describe("the popup's reminder for someone with no way back in", () => {
   it("goes away on No thanks, which the server keeps for every device", async () => {
     await show({ known: true, none: true, remind: true, onlyOwnerOf: [] });
 
+    expect(fixture.componentInstance.showing()).toBe(true);
     await click(WAY_BACK_REMINDER.noThanks);
 
     expect(reminder()).toBeNull();
+    expect(fixture.componentInstance.showing()).toBe(false);
     expect(send).toHaveBeenLastCalledWith("POST", "/keykeeper/way-back/dismiss", null, true, true);
   });
 
@@ -102,5 +105,6 @@ describe("the popup's reminder for someone with no way back in", () => {
   ])("shows nothing when %s", async (_why, answer) => {
     await show(answer);
     expect(reminder()).toBeNull();
+    expect(fixture.componentInstance.showing()).toBe(false);
   });
 });

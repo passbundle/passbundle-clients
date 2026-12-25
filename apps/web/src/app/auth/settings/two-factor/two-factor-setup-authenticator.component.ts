@@ -37,6 +37,7 @@ import {
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
+import { keykeeperLastMethodStays } from "./keykeeper-last-method";
 import { showMadeRecoveryCode } from "./keykeeper-made-recovery-code";
 import { TwoFactorSetupMethodBaseComponent } from "./two-factor-setup-method-base.component";
 
@@ -80,6 +81,8 @@ export class TwoFactorSetupAuthenticatorComponent
   extends TwoFactorSetupMethodBaseComponent
   implements OnInit, OnDestroy
 {
+  /** Keykeeper: the server's refusal to turn off the last method that counts. */
+  protected keykeeperRefused: string | null = null;
   // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
   // eslint-disable-next-line @angular-eslint/prefer-output-emitter-ref
   @Output() onChangeStatus = new EventEmitter<boolean>();
@@ -154,6 +157,10 @@ export class TwoFactorSetupAuthenticatorComponent
     }
     if (this.enabled) {
       await this.disableMethod();
+      // Keykeeper: refused, the window stays open with the server's words.
+      if (this.keykeeperRefused != null) {
+        return;
+      }
       await this.dialogRef.close(this.enabled);
     } else {
       await this.enable();
@@ -193,7 +200,17 @@ export class TwoFactorSetupAuthenticatorComponent
       this.key,
       this.requireUserVerificationToken(),
     );
-    await this.twoFactorService.deleteTwoFactorAuthenticator(request);
+    try {
+      await this.twoFactorService.deleteTwoFactorAuthenticator(request);
+    } catch (e) {
+      // Keykeeper: the last method that counts stays while a rule covers
+      // them; the window says so, and what to do, until it's closed.
+      this.keykeeperRefused = keykeeperLastMethodStays(e);
+      if (this.keykeeperRefused != null) {
+        return;
+      }
+      throw e;
+    }
     this.enabled = false;
     this.toastService.showToast({
       variant: "success",

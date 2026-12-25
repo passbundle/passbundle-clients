@@ -241,7 +241,7 @@ export class AccountRecoveryDialogComponent {
       newPassword = passwordInputResult.newPassword;
     }
 
-    await this.resetPasswordService.recoverAccount({
+    const next = await this.resetPasswordService.recoverAccount({
       organizationUserId: this.dialogData.organizationUserId,
       userId: this.dialogData.userId,
       organizationId: this.dialogData.organizationId,
@@ -254,10 +254,11 @@ export class AccountRecoveryDialogComponent {
     this.toastService.showToast({
       variant: "success",
       title: "",
-      // Keykeeper: with a new master password, what's left to do.
-      message: this.i18nService.t(
-        resetMasterPassword ? "keykeeperRecoverAccountDone" : "recoverAccountSuccess",
-      ),
+      // Keykeeper: with a new master password, what's left to do; with only
+      // two-step login reset, what the person does next, as the server says.
+      message: resetMasterPassword
+        ? this.i18nService.t("keykeeperRecoverAccountDone")
+        : (next ?? this.i18nService.t("recoverAccountSuccess")),
     });
 
     await this.dialogRef.close(AccountRecoveryDialogResultType.Ok);

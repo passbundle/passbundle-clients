@@ -49,6 +49,10 @@
       <br />
       <code appA11yTitle="{{ 'key' | i18n }}">{{ key }}</code>
     </p>
+    <!-- Keykeeper: why it stays, under the code to scan with a new phone. -->
+    <bit-callout *ngIf="keykeeperRefused" type="warning" data-testid="two-step-last-method">{{
+      keykeeperRefused
+    }}</bit-callout>
     <bit-form-field *ngIf="!enabled" [disableMargin]="true">
       <bit-label>{{ "twoStepAuthenticatorEnterCodeV2" | i18n }}</bit-label>
       <input bitInput type="text" formControlName="token" appInputVerbatim />

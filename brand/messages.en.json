@@ -1151,6 +1151,9 @@
   "keykeeperTwoStepSetupTitle": {
     "message": "Set up two-step login"
   },
+  "keykeeperTakeoverDone": {
+    "message": "Takeover done"
+  },
   "keykeeperOwnRecovery": {
     "message": "You can't recover your own account. If you know your master password, change it in Settings, Security."
   },

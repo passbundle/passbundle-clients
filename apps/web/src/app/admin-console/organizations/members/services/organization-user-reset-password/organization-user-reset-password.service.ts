@@ -135,7 +135,7 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
    * Recovers an organization user's account by optionally resetting their master password
    * and/or two-step login.
    */
-  async recoverAccount(request: RecoverAccountRequest): Promise<void> {
+  async recoverAccount(request: RecoverAccountRequest): Promise<string | null> {
     const passwordData = request.resetMasterPassword
       ? await this.makeAuthAndUnlockData(request)
       : undefined;
@@ -147,11 +147,14 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
       passwordData?.unlockData,
     );
 
-    await this.organizationUserApiService.putOrganizationUserRecoverAccount(
+    // Keykeeper: what the person does next, in the server's words, after
+    // resetting only two-step login.
+    const answer = await this.organizationUserApiService.putOrganizationUserRecoverAccount(
       request.organizationId,
       request.organizationUserId,
       organizationUserResetPasswordRequest,
     );
+    return answer?.next ?? null;
   }
 
   async getPublicKeys(userId: UserId): Promise<OrganizationUserResetPasswordEntry[]> {

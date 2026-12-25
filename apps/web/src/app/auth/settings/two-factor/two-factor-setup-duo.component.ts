@@ -33,6 +33,7 @@ import {
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
+import { keykeeperLastMethodStays } from "./keykeeper-last-method";
 import { showMadeRecoveryCode } from "./keykeeper-made-recovery-code";
 import { TwoFactorSetupMethodBaseComponent } from "./two-factor-setup-method-base.component";
 
@@ -63,6 +64,8 @@ export class TwoFactorSetupDuoComponent
   extends TwoFactorSetupMethodBaseComponent
   implements OnInit
 {
+  /** Keykeeper: the server's refusal to turn off the last method that counts. */
+  protected keykeeperRefused: string | null = null;
   // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
   // eslint-disable-next-line @angular-eslint/prefer-output-emitter-ref
   @Output() onChangeStatus: EventEmitter<boolean> = new EventEmitter();
@@ -144,10 +147,21 @@ export class TwoFactorSetupDuoComponent
     if (this.formGroup.invalid) {
       return;
     }
-    if (this.enabled) {
-      await this.disableMethod();
-    } else {
-      await this.enable();
+    try {
+      if (this.enabled) {
+        await this.disableMethod();
+      } else {
+        await this.enable();
+      }
+    } catch (e) {
+      // Keykeeper: the last method that counts stays while a rule covers
+      // them (turning Duo off, or putting one's own Duo in place of the
+      // server's); the window says so, and what to do, until it's closed.
+      this.keykeeperRefused = keykeeperLastMethodStays(e);
+      if (this.keykeeperRefused != null) {
+        return;
+      }
+      throw e;
     }
     this.onChangeStatus.emit(this.enabled);
   };

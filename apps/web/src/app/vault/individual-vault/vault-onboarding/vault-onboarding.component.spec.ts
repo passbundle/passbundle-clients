@@ -13,6 +13,7 @@ import { StateProvider } from "@bitwarden/common/platform/state";
 import { FakeAccountService, mockAccountServiceWith } from "@bitwarden/common/spec";
 import { UserId } from "@bitwarden/common/types/guid";
 import { VaultMessages } from "@bitwarden/common/vault/enums/vault-messages.enum";
+import { CipherViewLike } from "@bitwarden/common/vault/utils/cipher-view-like-utils";
 
 import { VaultOnboardingService as VaultOnboardingServiceAbstraction } from "./services/abstraction/vault-onboarding.service";
 import { VaultOnboardingComponent } from "./vault-onboarding.component";
@@ -101,6 +102,28 @@ describe("VaultOnboardingComponent", () => {
       await component.ngOnInit();
       await (component as any).hideOnboarding();
       expect((component as any).showOnboarding()).toBe(false);
+    });
+  });
+
+  // Keykeeper
+  describe("Import your passwords", () => {
+    const item = (organizationId?: string) => ({ organizationId }) as CipherViewLike;
+
+    /** What the checklist last saved, with these items in the vault. */
+    async function savedWith(ciphers: CipherViewLike[]) {
+      fixture.componentRef.setInput("ciphers", ciphers);
+      await component.ngOnInit();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      return mockVaultOnboardingService.setVaultOnboardingTasks.mock.lastCall?.[1];
+    }
+
+    it("isn't done for someone who only has their organization's logins", async () => {
+      expect((await savedWith([item("org-1"), item("org-1")]))?.importData).toBe(false);
+    });
+
+    it("is done once something of their own is there", async () => {
+      expect((await savedWith([item("org-1"), item()]))?.importData).toBe(true);
     });
   });
 

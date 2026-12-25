@@ -1115,9 +1115,6 @@
     "onboardingInstallExtensionSubtitle": {
       "message": "Pin the extension to your browser. It fills your passwords on websites and offers to save new ones."
     },
-    "setupExtensionContentAlt": {
-      "message": "With the {brand} browser extension you can save new logins, open your saved logins from your browser's toolbar, and sign in to sites with autofill."
-    },
     "centralizeDataOwnershipBenefit1": {
       "message": "See the health of every item, shared or not."
     },

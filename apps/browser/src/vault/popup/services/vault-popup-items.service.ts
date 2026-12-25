@@ -15,8 +15,8 @@ import {
   startWith,
   Subject,
   switchMap,
+  take,
   tap,
-  withLatestFrom,
 } from "rxjs";
 
 import { CollectionService } from "@bitwarden/admin-console/common";
@@ -241,9 +241,18 @@ export class VaultPopupItemsService {
    * Ciphers are sorted by name.
    */
   favoriteCiphers$: Observable<PopupCipherViewLike[]> = this.autoFillCiphers$.pipe(
-    withLatestFrom(this._filteredCipherList$),
-    map(([autoFillCiphers, ciphers]) =>
-      ciphers.filter((cipher) => cipher.favorite && !autoFillCiphers.includes(cipher)),
+    // Keykeeper: takes the list the autofill one was made from, each time that one answers. With no
+    // page to fill, it answers in the same step as the list. `withLatestFrom` hadn't been told of
+    // the list by then when something else listened to `autoFillCiphers$` first, so it dropped the
+    // answer and `loading$` never ended: the vault kept loading for someone who had just signed in
+    // in a window of its own, as single sign-on always does.
+    switchMap((autoFillCiphers) =>
+      this._filteredCipherList$.pipe(
+        take(1),
+        map((ciphers) =>
+          ciphers.filter((cipher) => cipher.favorite && !autoFillCiphers.includes(cipher)),
+        ),
+      ),
     ),
     shareReplay({ refCount: false, bufferSize: 1 }),
   );

@@ -1,5 +1,5 @@
 import { mock } from "jest-mock-extended";
-import { BehaviorSubject, of } from "rxjs";
+import { BehaviorSubject, of, Subject } from "rxjs";
 
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import {
@@ -409,6 +409,64 @@ describe("Keeping clients' templates current", () => {
     // Asking again says it again, and still copies nothing.
     expect(await work.run(true)).toHaveLength(1);
     expect(sender.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("When it looks", () => {
+  const MINUTE = 60 * 1000;
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  /** An unlocked vault that looked once at the start, as after an unlock. */
+  async function open(status = AuthenticationStatus.Unlocked) {
+    const all = setup();
+    all.authService.authStatusFor$.mockReturnValue(of(status));
+    all.cipherService.ciphers$.mockReturnValue(of({}));
+    const messages = new Subject<Record<string, unknown>>();
+    all.work.start(messages);
+    await jest.advanceTimersByTimeAsync(MINUTE);
+    const looks = () => all.requests.organizationsWaiting.mock.calls.length;
+    return { ...all, messages, looks, before: looks() };
+  }
+
+  it("looks seconds after the server says to, once for a burst", async () => {
+    const { messages, looks, before } = await open();
+    expect(before).toBe(1);
+
+    for (let n = 0; n < 20; n++) {
+      messages.next({ command: "keykeeperSyncSettings", userId: USER });
+    }
+    await jest.advanceTimersByTimeAsync(5000);
+
+    expect(looks()).toBe(2);
+  });
+
+  it("doesn't look for another account's notice, or another message", async () => {
+    const { messages, looks, before } = await open();
+
+    messages.next({ command: "keykeeperSyncSettings", userId: "user-2" });
+    messages.next({ command: "syncCompleted", userId: USER });
+    await jest.advanceTimersByTimeAsync(5000);
+
+    expect(looks()).toBe(before);
+  });
+
+  it("still looks every five minutes when no notice comes", async () => {
+    const { looks, before } = await open();
+
+    await jest.advanceTimersByTimeAsync(5 * MINUTE);
+
+    expect(looks()).toBe(before + 1);
+  });
+
+  it("doesn't look while the vault is locked", async () => {
+    const { messages, looks } = await open(AuthenticationStatus.Locked);
+
+    messages.next({ command: "keykeeperSyncSettings", userId: USER });
+    await jest.advanceTimersByTimeAsync(5000);
+
+    expect(looks()).toBe(0);
   });
 });
 

@@ -124,9 +124,9 @@ import { KeykeeperMspWorkService } from "../msp/msp-work.service";
             <p bitTypography="body2">
               Entra invited these people. Joining means getting this organization's key from an
               owner's or admin's browser, which does it only for people one of you chose, so check
-              these are people you know and let them in. They get in within a few minutes of
-              joining, or right away if they already have. People who join with your install command
-              at your email domains don't wait here.
+              these are people you know and let them in. They get in soon after they join, while one
+              of you has PassBundle open in a browser, or right away if they already have. People
+              who join with your install command at your email domains don't wait here.
             </p>
             <ul class="tw-mb-3 tw-list-none tw-p-0" data-testid="provisioning-waiting">
               @for (p of v.waiting; track p.memberId) {

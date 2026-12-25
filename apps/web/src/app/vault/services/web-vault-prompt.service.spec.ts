@@ -12,13 +12,9 @@ import { Account, AccountService } from "@bitwarden/common/auth/abstractions/acc
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
 import { ServerSettings } from "@bitwarden/common/platform/models/domain/server-settings";
 import { UserId } from "@bitwarden/common/types/guid";
-import { DialogRef, DialogService, SideNavService } from "@bitwarden/components";
+import { DialogRef, DialogService } from "@bitwarden/components";
 import { LogService } from "@bitwarden/logging";
-import {
-  CoachmarkService,
-  NewExperienceDialogService,
-  VaultItemsTransferService,
-} from "@bitwarden/vault";
+import { CoachmarkService, VaultItemsTransferService } from "@bitwarden/vault";
 
 import {
   AutoConfirmPolicy,
@@ -51,8 +47,6 @@ describe("WebVaultPromptService", () => {
   const conditionallyShowWelcomeDialog = jest.fn().mockResolvedValue(false);
   const logError = jest.fn();
   const conditionallyPromptUserForExtension = jest.fn().mockResolvedValue(false);
-  const conditionallyOpenNewExperience = jest.fn().mockResolvedValue(false);
-  const sideNavOpen = signal(false);
   const tourRunning = signal(false);
 
   let serverSettings$: BehaviorSubject<ServerSettings | null>;
@@ -96,11 +90,6 @@ describe("WebVaultPromptService", () => {
           provide: WelcomeDialogService,
           useValue: { conditionallyShowWelcomeDialog, conditionallyPromptUserForExtension },
         },
-        {
-          provide: NewExperienceDialogService,
-          useValue: { conditionallyOpen: conditionallyOpenNewExperience },
-        },
-        { provide: SideNavService, useValue: { open: sideNavOpen } },
         { provide: CoachmarkService, useValue: { isRunning: tourRunning.asReadonly() } },
       ],
     });
@@ -141,7 +130,6 @@ describe("WebVaultPromptService", () => {
       expect(enforceOrganizationDataOwnership).toHaveBeenCalledWith(mockUserId);
       expect(displayUpgradePromptConditionally).not.toHaveBeenCalled();
       expect(conditionallyShowWelcomeDialog).not.toHaveBeenCalled();
-      expect(conditionallyOpenNewExperience).not.toHaveBeenCalled();
       expect(conditionallyPromptUserForExtension).not.toHaveBeenCalled();
     });
 
@@ -153,59 +141,16 @@ describe("WebVaultPromptService", () => {
       expect(enforceOrganizationDataOwnership).toHaveBeenCalledWith(mockUserId);
       expect(displayUpgradePromptConditionally).not.toHaveBeenCalled();
       expect(conditionallyShowWelcomeDialog).not.toHaveBeenCalled();
-      expect(conditionallyOpenNewExperience).not.toHaveBeenCalled();
       expect(conditionallyPromptUserForExtension).not.toHaveBeenCalled();
     });
   });
 
-  describe("new experience dialog", () => {
-    it("offers it the redesigned vault screenshots", async () => {
-      await service.conditionallyPromptUser();
+  it("holds back the extension prompt for someone just welcomed, so the two do not stack", async () => {
+    conditionallyShowWelcomeDialog.mockResolvedValueOnce(true);
 
-      expect(conditionallyOpenNewExperience).toHaveBeenCalledWith(mockUserId, {
-        lightImgSrc: "images/new-experience/new-experience.light.png",
-        darkImgSrc: "images/new-experience/new-experience.dark.png",
-      });
-    });
+    await service.conditionallyPromptUser();
 
-    it("skips it for a user who was just welcomed to Bitwarden", async () => {
-      conditionallyShowWelcomeDialog.mockResolvedValueOnce(true);
-
-      await service.conditionallyPromptUser();
-
-      expect(conditionallyOpenNewExperience).not.toHaveBeenCalled();
-    });
-
-    it("opens the side nav once it has opened, so the tour callout is visible", async () => {
-      sideNavOpen.set(false);
-      conditionallyOpenNewExperience.mockResolvedValueOnce(true);
-
-      await service.conditionallyPromptUser();
-
-      expect(sideNavOpen()).toBe(true);
-    });
-
-    it("leaves the side nav alone when it did not open", async () => {
-      sideNavOpen.set(false);
-
-      await service.conditionallyPromptUser();
-
-      expect(sideNavOpen()).toBe(false);
-    });
-
-    it("holds back the extension prompt when it opened, so the two do not stack", async () => {
-      conditionallyOpenNewExperience.mockResolvedValueOnce(true);
-
-      await service.conditionallyPromptUser();
-
-      expect(conditionallyPromptUserForExtension).not.toHaveBeenCalled();
-    });
-
-    it("lets the extension prompt through when it did not open", async () => {
-      await service.conditionallyPromptUser();
-
-      expect(conditionallyPromptUserForExtension).toHaveBeenCalledWith(mockUserId);
-    });
+    expect(conditionallyPromptUserForExtension).not.toHaveBeenCalled();
   });
 
   describe("setupAutoConfirm", () => {

@@ -86,7 +86,7 @@ export class VaultOnboardingComponent implements OnInit, OnDestroy {
     }
     await this.saveCompletedTasks({
       createAccount: true,
-      importData: ciphers.length > 0,
+      importData: hasOwnItems(ciphers),
       installExtension: currentTasks.installExtension,
     });
   }
@@ -143,7 +143,7 @@ export class VaultOnboardingComponent implements OnInit, OnDestroy {
     if (currentTasks == null) {
       await this.saveCompletedTasks({
         createAccount: true,
-        importData: (this.ciphers()?.length ?? 0) > 0,
+        importData: hasOwnItems(this.ciphers()),
         installExtension: false,
       });
     } else {
@@ -188,4 +188,13 @@ export class VaultOnboardingComponent implements OnInit, OnDestroy {
   navigateToExtension() {
     window.open(this.extensionUrl(), "_blank");
   }
+}
+
+/**
+ * Keykeeper: whether they brought in, or added, anything themselves. An
+ * organization's shared logins arrive once someone lets them in, and say
+ * nothing about their own.
+ */
+function hasOwnItems(ciphers: CipherViewLike[] | undefined): boolean {
+  return ciphers?.some((c) => c.organizationId == null) ?? false;
 }

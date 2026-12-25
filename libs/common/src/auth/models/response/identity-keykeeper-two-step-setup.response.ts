@@ -14,6 +14,13 @@ export class IdentityKeykeeperTwoStepSetupResponse extends BaseResponse {
   requiredBy: string[];
   /** The server's sentence about it, which names the web vault. */
   message: string;
+  /**
+   * The device's token, when this sign-in passed the new-device check: kept
+   * as from a finished sign-in, so the next one from this device isn't new
+   * (DESIGN.md, "The two-step recovery code where a company requires
+   * two-step login").
+   */
+  deviceToken: string | null;
 
   constructor(response: any) {
     super(response);
@@ -23,5 +30,6 @@ export class IdentityKeykeeperTwoStepSetupResponse extends BaseResponse {
       this.getResponseProperty("ErrorModel")?.Message ??
       this.getResponseProperty("error_description") ??
       "";
+    this.deviceToken = this.getResponseProperty("TwoFactorToken") ?? null;
   }
 }

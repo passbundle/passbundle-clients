@@ -41,6 +41,15 @@ export function keykeeperKdfProblem(config: KdfConfig): string | null {
   return null;
 }
 
+/**
+ * Keykeeper: the refusal of a KDF type from the server that's neither PBKDF2
+ * nor Argon2id, in the core's words (passbundle-apps `Kdf::from_prelogin`,
+ * `Error::NewerApp`). Such a type is refused, never taken for either.
+ */
+export function keykeeperUnknownKdfType(): Error {
+  return new Error("This was made by a newer PassBundle app. Update this one.");
+}
+
 /** Keykeeper: refuses KDF settings from the server outside the bounds, with the core's sentence. */
 export function keykeeperCheckServerKdf(config: KdfConfig): void {
   const why = keykeeperKdfProblem(config);

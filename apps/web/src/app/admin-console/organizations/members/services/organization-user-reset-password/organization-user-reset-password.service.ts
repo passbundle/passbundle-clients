@@ -39,6 +39,7 @@ import {
   KdfConfig,
   KdfType,
   keykeeperCheckServerKdf,
+  keykeeperUnknownKdfType,
   PBKDF2KdfConfig,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
@@ -239,7 +240,8 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
           response.kdfParallelism,
         );
       default:
-        throw new Error("Unsupported KDF type");
+        // Keykeeper: refused in the core's words, as the core refuses it.
+        throw keykeeperUnknownKdfType();
     }
   }
 

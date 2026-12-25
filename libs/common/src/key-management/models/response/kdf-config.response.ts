@@ -4,6 +4,7 @@ import {
   KdfConfig,
   KdfType,
   keykeeperCheckServerKdf,
+  keykeeperUnknownKdfType,
   PBKDF2KdfConfig,
 } from "@bitwarden/legacy-crypto";
 
@@ -45,10 +46,18 @@ export class KdfConfigResponse extends BaseResponse {
   }
 
   toKdfConfig(): KdfConfig {
-    const config =
-      this.kdfType === KdfType.Argon2id
-        ? new Argon2KdfConfig(this.iterations, this.memory!, this.parallelism!)
-        : new PBKDF2KdfConfig(this.iterations);
+    let config: KdfConfig;
+    switch (this.kdfType) {
+      case KdfType.Argon2id:
+        config = new Argon2KdfConfig(this.iterations, this.memory!, this.parallelism!);
+        break;
+      case KdfType.PBKDF2_SHA256:
+        config = new PBKDF2KdfConfig(this.iterations);
+        break;
+      default:
+        // Keykeeper: no other type is taken, as the core takes none.
+        throw keykeeperUnknownKdfType();
+    }
     // Keykeeper: KDF settings from the server, held to what an account can have.
     keykeeperCheckServerKdf(config);
     return config;

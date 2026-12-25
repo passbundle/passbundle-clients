@@ -54,6 +54,7 @@ import {
   KdfConfig,
   KdfType,
   keykeeperCheckServerKdf,
+  keykeeperUnknownKdfType,
   PBKDF2KdfConfig,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
@@ -114,10 +115,18 @@ type Opened = {
 
 /** The account's KDF settings as upstream's KdfConfig. */
 export function keykeeperRecoveryKdfConfig(kdf: KeykeeperRecoveryKdf): KdfConfig {
-  const config =
-    kdf.kdfType === KdfType.Argon2id
-      ? new Argon2KdfConfig(kdf.iterations, kdf.memory ?? 0, kdf.parallelism ?? 0)
-      : new PBKDF2KdfConfig(kdf.iterations);
+  let config: KdfConfig;
+  switch (kdf.kdfType) {
+    case KdfType.Argon2id:
+      config = new Argon2KdfConfig(kdf.iterations, kdf.memory ?? 0, kdf.parallelism ?? 0);
+      break;
+    case KdfType.PBKDF2_SHA256:
+      config = new PBKDF2KdfConfig(kdf.iterations);
+      break;
+    default:
+      // No other type is taken, as the core takes none.
+      throw keykeeperUnknownKdfType();
+  }
   // The release's KDF settings come from the server: a new master password is
   // never made with weaker ones than an account can have.
   keykeeperCheckServerKdf(config);

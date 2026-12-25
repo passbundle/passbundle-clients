@@ -394,6 +394,32 @@ describe("OrganizationUserResetPasswordService", () => {
         expect(organizationUserApiService.putOrganizationUserRecoverAccount).not.toHaveBeenCalled();
       });
 
+      it("refuses the member's KDF type when it's neither PBKDF2 nor Argon2id, in the core's words", async () => {
+        organizationUserApiService.getOrganizationUserResetPasswordDetails.mockResolvedValue(
+          new OrganizationUserResetPasswordDetailsResponse({
+            organizationUserId: orgUserId,
+            kdf: 2,
+            kdfIterations: 600_000,
+            resetPasswordKey: memberRecoveryKey,
+            encryptedPrivateKey: "test-encrypted-private-key",
+            keykeeperKemPrivateKey: "2.organization-private-form",
+            keykeeperUserId: MEMBER_USER_ID,
+          }),
+        );
+        await expect(
+          sut.recoverAccount({
+            organizationUserId: orgUserId,
+            userId: MEMBER_USER_ID,
+            organizationId: orgId,
+            resetMasterPassword: true,
+            resetTwoFactor: false,
+            newMasterPassword,
+            email,
+          }),
+        ).rejects.toThrow("This was made by a newer PassBundle app. Update this one.");
+        expect(organizationUserApiService.putOrganizationUserRecoverAccount).not.toHaveBeenCalled();
+      });
+
       it("should call putOrganizationUserRecoverAccount with resetMasterPassword: true and resetTwoFactor: false", async () => {
         await sut.recoverAccount({
           organizationUserId: orgUserId,

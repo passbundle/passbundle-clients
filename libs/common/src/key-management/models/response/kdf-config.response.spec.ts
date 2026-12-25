@@ -20,6 +20,12 @@ describe("KdfConfigResponse", () => {
     ).toThrow("(Argon2id needs 16 to 1,024 MiB of memory)");
   });
 
+  it("refuses a KDF type that's neither PBKDF2 nor Argon2id, in the core's words", () => {
+    expect(() => new KdfConfigResponse({ KdfType: 2, Iterations: 600_000 }).toKdfConfig()).toThrow(
+      "This was made by a newer PassBundle app. Update this one.",
+    );
+  });
+
   it("should throw error when kdf type not provided", () => {
     expect(() => {
       new KdfConfigResponse({

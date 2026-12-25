@@ -161,6 +161,7 @@ describe("the email links", () => {
 
     expect(await keykeeperDeleteByEmailLink(api, { userId: "u-1", token: "a.jwt.token" })).toEqual({
       endsAt: "2026-12-29T10:41:00.000000Z",
+      onlyOwnerOf: [],
     });
     expect(api.send).toHaveBeenCalledWith(
       "POST",
@@ -173,6 +174,17 @@ describe("the email links", () => {
     api.send.mockResolvedValue(null);
     expect(await keykeeperDeleteByEmailLink(api, { userId: "u-1", token: "t" })).toEqual({
       endsAt: null,
+      onlyOwnerOf: [],
+    });
+
+    // An organization's only owner: the account stays.
+    api.send.mockResolvedValue({
+      endsAt: "2026-12-29T10:41:00.000000Z",
+      onlyOwnerOf: ["Harbor Print Co", 7, ""],
+    });
+    expect(await keykeeperDeleteByEmailLink(api, { userId: "u-1", token: "t" })).toEqual({
+      endsAt: "2026-12-29T10:41:00.000000Z",
+      onlyOwnerOf: ["Harbor Print Co"],
     });
   });
 

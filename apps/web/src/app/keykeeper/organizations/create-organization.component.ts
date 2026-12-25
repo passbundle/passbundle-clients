@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, OnInit, signal } from "@a
 import { FormBuilder, Validators } from "@angular/forms";
 import { Router } from "@angular/router";
 
+import { KeykeeperWayBackService } from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { DialogService, ToastService } from "@bitwarden/components";
 
@@ -9,7 +10,6 @@ import { HeaderModule } from "../../layouts/header/header.module";
 import { SharedModule } from "../../shared";
 import { KeykeeperMspApiService, OrganizationPreset } from "../msp/msp-api.service";
 import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
-import { KeykeeperWayBackService } from "../way-back/way-back.service";
 
 /**
  * Keykeeper: "New organization" on our own server. Upstream asks a self-hosted
@@ -29,9 +29,10 @@ import { KeykeeperWayBackService } from "../way-back/way-back.service";
     <app-header></app-header>
     <bit-container>
       <p bitTypography="body1">
-        An organization shares items with the people you invite. Invite them from its Members page:
-        they get in as soon as they accept, unless you ask for approval in its settings, under
-        Joining and security.
+        An organization shares items with the people you invite. Invite them from its Members page.
+        Once they accept, they get in while you, or another owner or admin, have PassBundle open in
+        a browser. To approve each person first, change that in its settings, under Joining and
+        security.
       </p>
       <form [formGroup]="form" [bitSubmit]="submit" class="tw-max-w-xl">
         <bit-form-field>

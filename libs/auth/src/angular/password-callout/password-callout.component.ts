@@ -5,6 +5,7 @@ import { Component, Input } from "@angular/core";
 
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
+import { MASTER_PASSWORD_FEWEST } from "@bitwarden/common/key-management/keykeeper/master-password-rules";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
@@ -26,6 +27,11 @@ export class PasswordCalloutComponent {
   @Input() policy: MasterPasswordPolicyOptions;
 
   constructor(private i18nService: I18nService) {}
+
+  /** Keykeeper: the length that's really taken, never a policy's below the master password rules' own. */
+  protected get keykeeperFewest(): string {
+    return Math.max(this.policy?.minLength ?? 0, MASTER_PASSWORD_FEWEST).toString();
+  }
 
   getPasswordScoreAlertDisplay() {
     let str: string;

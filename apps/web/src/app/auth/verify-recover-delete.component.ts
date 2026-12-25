@@ -1,14 +1,16 @@
 // FIXME: Update this file to be type safe and remove this and next line
 // @ts-strict-ignore
-import { Component, OnInit } from "@angular/core";
+import { Component, OnInit, signal } from "@angular/core";
 import { FormGroup, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { first } from "rxjs/operators";
 
+import { KeykeeperWhoCanHelpComponent } from "@bitwarden/angular/auth/keykeeper/who-can-help.component";
 import { JslibModule } from "@bitwarden/angular/jslib.module";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { keykeeperDeleteByEmailLink } from "@bitwarden/common/auth/keykeeper/email-links";
 import {
+  keykeeperOnlyOwnerDelete,
   keykeeperRecoveryErrorText,
   keykeeperRecoveryWhen,
 } from "@bitwarden/common/auth/keykeeper/recovery-request";
@@ -34,11 +36,18 @@ import {
     AsyncActionsModule,
     ButtonModule,
     CalloutComponent,
+    KeykeeperWhoCanHelpComponent,
     TypographyModule,
   ],
 })
 export class VerifyRecoverDeleteComponent implements OnInit {
   email: string;
+
+  /**
+   * Keykeeper: what's said instead of a date to someone whose account stays,
+   * because they're an organization's only owner.
+   */
+  protected readonly keykeeperStays = signal<string | null>(null);
 
   private userId: string;
   private token: string;
@@ -70,16 +79,24 @@ export class VerifyRecoverDeleteComponent implements OnInit {
     // Keykeeper: the link no longer deletes at once: it starts a 7-day wait
     // that any signed-in device and the email can cancel (DESIGN.md, "Deleting
     // an account", "By the emailed link"), and the answer says when it ends,
-    // which the page says. Its refusals are the server's words (an ended link,
-    // an account set to Strict).
+    // which the page says. An organization's only owner isn't deleted then, so
+    // the page stays, and says that and what they can do instead. Its refusals
+    // are the server's words (an ended link, an account set to Strict).
     let endsAt: string | null;
+    let onlyOwnerOf: string[];
     try {
-      ({ endsAt } = await keykeeperDeleteByEmailLink(this.apiService, request));
+      ({ endsAt, onlyOwnerOf } = await keykeeperDeleteByEmailLink(this.apiService, request));
     } catch (e) {
       this.toastService.showToast({ variant: "error", message: keykeeperRecoveryErrorText(e) });
       return;
     }
-    const when = keykeeperRecoveryWhen(endsAt, this.i18nService.translationLocale);
+    const locale = this.i18nService.translationLocale;
+    const when = keykeeperRecoveryWhen(endsAt, locale);
+    if (onlyOwnerOf.length > 0) {
+      const t = (key: string, ...args: string[]) => this.i18nService.t(key, ...args);
+      this.keykeeperStays.set(keykeeperOnlyOwnerDelete(onlyOwnerOf, when, t, locale));
+      return;
+    }
     this.toastService.showToast({
       variant: "success",
       message:

@@ -102,6 +102,7 @@ function translate(key: string, ...args: string[]): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule],
   template: `
+    <span data-testid="stub-organization-resets">{{ keykeeperOrganizationResets() }}</span>
     <input data-testid="stub-password-input" [formControl]="typedPassword" />
     <button type="button" data-testid="stub-password-submit" (click)="submit()">
       Create account
@@ -111,6 +112,7 @@ function translate(key: string, ...args: string[]): string {
 class StubInputPasswordComponent {
   readonly email = input<string | undefined>();
   readonly keykeeperAccount = input<unknown>();
+  readonly keykeeperOrganizationResets = input<boolean>(false);
   readonly flow = input<InputPasswordFlow | undefined>();
   readonly masterPasswordPolicyOptions = input<MasterPasswordPolicyOptions | null | undefined>();
   readonly loading = input<boolean>(false);
@@ -801,6 +803,10 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
     ])("tells a business's new member who could reset it: %s", async (_, about, line) => {
       await createComponent({ email: EMAIL }, invite(), about);
       expect(textOf(forgotten())).toBe(line);
+      // The guide above says only that PassBundle can't, where the organization could.
+      expect(textOf(el().querySelector('[data-testid="stub-organization-resets"]'))).toBe(
+        String(about.resetBy != null),
+      );
 
       submit();
       await settle(() => accountApiService.registerFinish.mock.calls.length === 1);
@@ -892,6 +898,20 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
         expect(stepShown()).toBe(false);
       });
 
+      it("goes on as a sign-up of their own after Try again, if the invitation is gone", async () => {
+        await createComponent({ email: EMAIL }, operators(), new Error("offline"));
+        expect(noAnswer()).not.toBeNull();
+        // Signed out in another tab, which forgets it.
+        organizationInviteService.getOrganizationInvite.mockResolvedValue(null);
+        await tryAgain();
+
+        expect(noAnswer()).toBeNull();
+        expect(lastTitles()?.pageTitle).toEqual({ key: "setAStrongPassword" });
+        submit();
+        await settle();
+        expect(stepShown()).toBe(true);
+      });
+
       it("says it ended after Try again, if it did", async () => {
         await createComponent({ email: EMAIL }, operators(), [new Error("offline"), ended()]);
         await tryAgain();
@@ -905,6 +925,12 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
       await createComponent({ email: EMAIL }, operators(), saidOperators({ hasAccount: true }));
       expect(router.navigate).toHaveBeenCalledWith(["/login"], { queryParams: { email: EMAIL } });
       expect(organizationInviteService.clearOrganizationInvite).toHaveBeenCalled();
+    });
+
+    it("keeps an organization's invitation for signing in to finish joining, where the account is there already", async () => {
+      await createComponent({ email: EMAIL }, invite(), said({ hasAccount: true }));
+      expect(router.navigate).toHaveBeenCalledWith(["/login"], { queryParams: { email: EMAIL } });
+      expect(organizationInviteService.clearOrganizationInvite).not.toHaveBeenCalled();
     });
 
     it("asks for a name, and sends it", async () => {

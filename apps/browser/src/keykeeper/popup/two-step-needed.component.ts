@@ -43,10 +43,16 @@ import { BrowserApi } from "../../platform/browser/browser-api";
 export class KeykeeperTwoStepNeededComponent implements OnInit {
   private readonly requests = new KeykeeperMspRequests(inject(ApiService));
   private readonly environmentService = inject(EnvironmentService);
-  private readonly waiting = signal<TwoStepNeeded[]>([]);
+  private readonly waiting = signal<TwoStepNeeded[] | null>(null);
+
+  /** Whether it has something to say; null until the server has answered. */
+  readonly showing = computed(() => {
+    const waiting = this.waiting();
+    return waiting == null ? null : waiting.length > 0;
+  });
 
   protected readonly names = computed(() => {
-    const names = this.waiting().map((o) => o.name);
+    const names = (this.waiting() ?? []).map((o) => o.name);
     return names.length <= 2
       ? names.join(" and ")
       : `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;

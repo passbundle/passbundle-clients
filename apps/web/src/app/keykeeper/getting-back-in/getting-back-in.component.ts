@@ -19,6 +19,11 @@ import { firstValueFrom } from "rxjs";
 import { keykeeperAnswerRecoveredNotMe } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovered-not-me";
 import { KeykeeperRecoveryPromptDialogComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-prompt-dialog.component";
 import {
+  KeykeeperWayBackService,
+  WAY_BACK_REMINDER,
+  WayBack,
+} from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
+import {
   UserVerificationDialogComponent,
   UserVerificationDialogOptions,
 } from "@bitwarden/auth/angular";
@@ -65,8 +70,6 @@ import { EmergencyAccessService } from "../../auth/emergency-access";
 import { EmergencyAccessStatusType } from "../../auth/emergency-access/enums/emergency-access-status-type";
 import { EmergencyAccessType } from "../../auth/emergency-access/enums/emergency-access-type";
 import { KeykeeperTwoStepDetourComponent } from "../two-step-setup/two-step-detour";
-import { WAY_BACK_REMINDER } from "../way-back/way-back-reminder.component";
-import { KeykeeperWayBackService, WayBack } from "../way-back/way-back.service";
 
 import {
   formatRecoveryCodeDate,

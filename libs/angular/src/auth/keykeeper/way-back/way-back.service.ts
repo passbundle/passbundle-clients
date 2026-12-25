@@ -2,6 +2,16 @@ import { Injectable, inject } from "@angular/core";
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 
+/** What the reminder says, in the web vault and the extension alike. */
+export const WAY_BACK_REMINDER = {
+  nobody: "If you forget your master password, nobody can reset it for you.",
+  onlyOwner: (name: string) =>
+    `You're the only owner of ${name}, and its account recovery covers everyone but you.`,
+  make: "Make a recovery code",
+  addOwner: "Add a second owner",
+  noThanks: "No thanks",
+} as const;
+
 /** What gets the signed-in person back in without their master password. */
 export type WayBack = {
   /** Whether nothing does, or will once an organization lets them in. */

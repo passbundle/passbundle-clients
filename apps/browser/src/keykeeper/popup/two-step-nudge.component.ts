@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from "@angular/core";
 import { firstValueFrom } from "rxjs";
 
 import {
@@ -87,8 +94,22 @@ export class KeykeeperTwoStepNudgeComponent implements OnInit {
   protected readonly checkup = signal<TwoStepCheckupDue | null>(null);
   protected readonly shown = signal<ShownNudge | null>(null);
   protected readonly words = TWO_STEP_NUDGE;
+  private readonly asked = signal(false);
+
+  /** Whether the nudge or the check-up shows; null until it's known. */
+  readonly showing = computed(() =>
+    this.asked() ? this.checkup() != null || this.shown() != null : null,
+  );
 
   async ngOnInit() {
+    try {
+      await this.load();
+    } finally {
+      this.asked.set(true);
+    }
+  }
+
+  private async load() {
     const due = await this.twoStepCheckup.load();
     if (due != null) {
       this.checkup.set(due);

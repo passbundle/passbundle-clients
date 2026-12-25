@@ -6,6 +6,7 @@ import { DialogService, ToastService } from "@bitwarden/components";
 
 import { KeykeeperMspApiService } from "../msp/msp-api.service";
 import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
+import { KeykeeperWayBackService } from "../way-back/way-back.service";
 
 import { KeykeeperCreateOrganizationComponent } from "./create-organization.component";
 
@@ -20,6 +21,7 @@ describe("New organization", () => {
   let router: MockProxy<Router>;
   let detour: MockProxy<KeykeeperTwoStepDetour>;
   let dialogs: MockProxy<DialogService>;
+  let wayBack: MockProxy<KeykeeperWayBackService>;
   let page: any;
 
   beforeEach(() => {
@@ -31,6 +33,8 @@ describe("New organization", () => {
     detour = mock<KeykeeperTwoStepDetour>();
     detour.take.mockReturnValue(null);
     dialogs = mock<DialogService>();
+    wayBack = mock<KeykeeperWayBackService>();
+    wayBack.load.mockResolvedValue(null);
     page = new KeykeeperCreateOrganizationComponent(
       new FormBuilder(),
       api,
@@ -38,6 +42,7 @@ describe("New organization", () => {
       mock<ToastService>(),
       dialogs,
       detour,
+      wayBack,
     );
   });
 
@@ -75,5 +80,29 @@ describe("New organization", () => {
     await page.ngOnInit();
 
     expect(page.form.getRawValue()).toEqual({ name: "Okafor family", preset: "family" });
+  });
+
+  it.each([
+    [{ none: true, remind: true, onlyOwnerOf: [] as { id: string; name: string }[] }, true],
+    // "No thanks" on the vault page doesn't make this page's promise cover them.
+    [{ none: true, remind: false, onlyOwnerOf: [] }, true],
+    [{ none: false, remind: false, onlyOwnerOf: [] }, false],
+    [null, false],
+  ])("knows whether its maker has a way back (%j)", async (found, says) => {
+    wayBack.load.mockResolvedValue(found);
+    await page.ngOnInit();
+    expect(page.noWayBack()).toBe(says);
+  });
+
+  it("leaves to make a recovery code, keeping the form", async () => {
+    page.form.setValue({ name: "Harbor Print Co", preset: "business" });
+    await page.makeRecoveryCode();
+    expect(detour.start).toHaveBeenCalledWith({
+      path: "/create-organization",
+      label: "New organization",
+      name: "Harbor Print Co",
+      preset: "business",
+      recoveryCode: true,
+    });
   });
 });

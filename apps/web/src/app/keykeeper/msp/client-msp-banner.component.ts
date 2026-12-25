@@ -72,11 +72,12 @@ import { describeStaffRole } from "./technician-access";
         }
       </bit-callout>
     }
-    @if (info() != null) {
-      <!-- Keykeeper: an MSP's code, to join one or move to another. -->
+    @if (info()?.msp != null) {
+      <!-- Keykeeper: another MSP's code, to move to it. Where there's no MSP, the
+           page's way to join one is at its end, for the few who have a code. -->
       <app-keykeeper-client-msp-join
         [organization]="organization()"
-        [hasMsp]="info()?.msp != null"
+        [hasMsp]="true"
         (joined)="changed.emit()"
       />
     }
@@ -90,6 +91,9 @@ export class KeykeeperClientMspBannerComponent {
   readonly removed = output<void>();
   /** The organization joined an MSP, moved to another, or confirmed one of its people: the member list has changed. */
   readonly changed = output<void>();
+
+  /** Whether an MSP manages the organization, each time the server says. */
+  readonly hasMsp = output<boolean>();
 
   protected readonly info = signal<ClientMsp | null>(null);
 
@@ -129,7 +133,10 @@ export class KeykeeperClientMspBannerComponent {
       this.members();
       if (org.isOwner || org.isAdmin) {
         this.mspApi.getOrganizationMsp(org.id).then(
-          (info) => this.info.set(info),
+          (info) => {
+            this.info.set(info);
+            this.hasMsp.emit(info?.msp != null);
+          },
           // Not shown to anyone the server won't tell.
           () => this.info.set(null),
         );

@@ -20,12 +20,13 @@ import {
 } from "./msp-link";
 
 /**
- * Keykeeper: on an organization's Members page, below where "Your MSP" shows,
- * its own owners enter a code an MSP gave them to join the organization to
- * that MSP, or to move it there from the MSP it has now. Before anything
- * changes, the page says which MSP it is and what joining means; only "Join"
- * (or "Move") changes anything. An owner here then confirms one of the MSP's
- * admins, under the banner, after comparing fingerprint phrases; once that
+ * Keykeeper: on an organization's Members page, below its MSP's people or, with
+ * no MSP, as a small link after the list, its own owners enter a code an MSP
+ * gave them to join the organization to that MSP, or to move it there from the
+ * MSP it has now. Before anything changes, the page says which MSP it is and
+ * what joining means; only "Join" (or "Move") changes anything. An owner here
+ * then confirms one of the MSP's admins, under the banner, after comparing
+ * fingerprint phrases; once that
  * admin confirms the client in the console, the rest of the MSP's people are
  * let in automatically, with no phrase compared, where the organization lets
  * people in without approval (DESIGN.md, "An organization that already uses
@@ -40,7 +41,11 @@ import {
       <section class="tw-mb-4" data-testid="client-msp-join">
         @if (!open()) {
           <button bitLink type="button" (click)="open.set(true)" data-testid="client-msp-join-open">
-            {{ hasMsp() ? "Moving to another MSP? Enter its code" : "Have a code from an MSP?" }}
+            {{
+              hasMsp()
+                ? "Moving to another MSP? Enter its code"
+                : "Have a code from an IT company (MSP)?"
+            }}
           </button>
         } @else {
           <bit-callout type="info" [title]="null">

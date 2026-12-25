@@ -1,7 +1,15 @@
-import { ChangeDetectionStrategy, Component, Injectable, inject, signal } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Injectable,
+  computed,
+  inject,
+  input,
+  signal,
+} from "@angular/core";
 import { Router } from "@angular/router";
 
-import { SharedModule } from "../../shared";
+import { ButtonModule, CalloutModule } from "@bitwarden/components";
 
 /**
  * Where someone was when they went to set up two-step login, and what they
@@ -18,12 +26,14 @@ export type TwoStepDetour = {
   name: string;
   /** For a new organization, what it's for. */
   preset?: "business" | "family";
+  /** Left to make a recovery code rather than to set up two-step login. */
+  recoveryCode?: boolean;
 };
 
 /**
  * Keykeeper: remembers, for this tab and in memory only, the form someone
- * left to set up two-step login, so the Two-step login page can offer the
- * way back and the form comes back as they left it.
+ * left to set up two-step login, or to make a recovery code, so that page can
+ * offer the way back and the form comes back as they left it.
  */
 @Injectable({ providedIn: "root" })
 export class KeykeeperTwoStepDetour {
@@ -31,10 +41,11 @@ export class KeykeeperTwoStepDetour {
   private readonly detour = signal<TwoStepDetour | null>(null);
   readonly current = this.detour.asReadonly();
 
-  /** Goes to the Two-step login page, remembering the way back. */
+  /** Goes to the Two-step login page, or Getting back in, remembering the way back. */
   async start(detour: TwoStepDetour) {
     this.detour.set(detour);
-    await this.router.navigate(["/settings/security/two-factor"]);
+    const page = detour.recoveryCode ? "getting-back-in" : "two-factor";
+    await this.router.navigate([`/settings/security/${page}`]);
   }
 
   /** The form left on this page, once: coming back takes it. */
@@ -55,17 +66,24 @@ export class KeykeeperTwoStepDetour {
   }
 }
 
-/** Keykeeper: on the Two-step login page, the way back to the form someone left to come here. */
+/** Keykeeper: on the Two-step login page and Getting back in, the way back to the form someone left to come here. */
 @Component({
   selector: "app-keykeeper-two-step-detour",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SharedModule],
+  imports: [ButtonModule, CalloutModule],
   template: `
-    @if (detour.current(); as d) {
+    @if (left(); as d) {
       <bit-callout type="info" [title]="null" data-testid="two-step-detour">
         <p>
-          Turn on an authenticator app, a security key or passkey, or Duo below (email codes don't
-          count here), then go back to finish: {{ d.name }} is still filled in.
+          @if (recoveryCode()) {
+            Make a recovery code below, then go back to finish.
+          } @else {
+            Turn on an authenticator app, a security key or passkey, or Duo below (email codes don't
+            count here), then go back to finish.
+          }
+          @if (d.name.trim() !== "") {
+            {{ d.name }} is still filled in.
+          }
         </p>
         <button bitButton buttonType="primary" type="button" (click)="detour.goBack()">
           Back to {{ d.label }}
@@ -75,5 +93,12 @@ export class KeykeeperTwoStepDetour {
   `,
 })
 export class KeykeeperTwoStepDetourComponent {
+  /** On Getting back in: for someone who left the form to make a recovery code. */
+  readonly recoveryCode = input(false);
   protected readonly detour = inject(KeykeeperTwoStepDetour);
+  /** The form left for this page, not for the other one. */
+  protected readonly left = computed(() => {
+    const detour = this.detour.current();
+    return (detour?.recoveryCode ?? false) === this.recoveryCode() ? detour : null;
+  });
 }

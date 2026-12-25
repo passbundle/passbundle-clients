@@ -65,6 +65,7 @@ import { I18nPipe } from "@bitwarden/ui-common";
 import { EmergencyAccessService } from "../../auth/emergency-access";
 import { EmergencyAccessStatusType } from "../../auth/emergency-access/enums/emergency-access-status-type";
 import { EmergencyAccessType } from "../../auth/emergency-access/enums/emergency-access-type";
+import { KeykeeperTwoStepDetourComponent } from "../two-step-setup/two-step-detour";
 
 import {
   formatRecoveryCodeDate,
@@ -98,6 +99,7 @@ const CONFIRMED_EMERGENCY_STATUSES = new Set<EmergencyAccessStatusType>([
     I18nPipe,
     IconModule,
     InputModule,
+    KeykeeperTwoStepDetourComponent,
     LinkModule,
     ReactiveFormsModule,
     SectionComponent,
@@ -107,6 +109,8 @@ const CONFIRMED_EMERGENCY_STATUSES = new Set<EmergencyAccessStatusType>([
   ],
   template: `
     <div data-testid="keykeeper-getting-back-in">
+      <!-- Back to a new organization's form, for someone who left it to make a recovery code. -->
+      <app-keykeeper-two-step-detour [recoveryCode]="true" />
       @if (loading()) {
         <div
           class="tw-flex tw-items-center tw-justify-center tw-py-8"

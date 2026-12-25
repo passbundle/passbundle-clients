@@ -1,5 +1,5 @@
 import { AsyncPipe, NgIf } from "@angular/common";
-import { ChangeDetectionStrategy, Component, Inject, viewChild } from "@angular/core";
+import { ChangeDetectionStrategy, Component, Inject, signal, viewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { map, of, switchMap } from "rxjs";
 
@@ -24,6 +24,7 @@ import {
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
+import { KeykeeperMspApiService } from "../../../../../keykeeper/msp/msp-api.service";
 import { OrganizationUserResetPasswordService } from "../../services/organization-user-reset-password/organization-user-reset-password.service";
 
 /**
@@ -147,12 +148,17 @@ export class AccountRecoveryDialogComponent {
 
   protected readonly form = this.formBuilder.group({
     resetMasterPassword: [true],
-    // Keykeeper: offered to someone with no two-step login too, where it gives
-    // them 7 days to sign in with a code sent to their email and set it up
-    // (DESIGN.md, "The two-step recovery code where a company requires
-    // two-step login").
-    resetTwoFactor: [false],
+    resetTwoFactor: [{ value: false, disabled: !this.dialogData.twoFactorEnabled }],
   });
+
+  /**
+   * Keykeeper: the member has no two-step login, and the organization's rule
+   * requires it of them. Resetting it then gives them 7 days to sign in with
+   * a code sent to their email and set it up, so it's offered (DESIGN.md,
+   * "Has to set up two-step login"). Read from who the rule covers without a
+   * method that counts, as the organization's settings page shows them.
+   */
+  protected readonly coveredWithoutTwoStep = signal(false);
 
   constructor(
     @Inject(DIALOG_DATA) protected readonly dialogData: AccountRecoveryDialogData,
@@ -163,7 +169,30 @@ export class AccountRecoveryDialogComponent {
     private readonly policyService: PolicyService,
     private readonly resetPasswordService: OrganizationUserResetPasswordService,
     private readonly toastService: ToastService,
-  ) {}
+    private readonly keykeeperApi: KeykeeperMspApiService,
+  ) {
+    if (!this.dialogData.twoFactorEnabled) {
+      void this.offerResetWhereTheRuleCovers();
+    }
+  }
+
+  /** Keykeeper: offers "Reset two-step login" where the rule covers the member. */
+  private async offerResetWhereTheRuleCovers() {
+    const setting = await this.keykeeperApi
+      .getOrgAdminTwoStep(this.dialogData.organizationId)
+      .catch((): null => null);
+    if (setting == null) {
+      return;
+    }
+    const id = this.dialogData.organizationUserId;
+    const covered =
+      (setting.required && setting.notSetUp.some((p) => p.id === id)) ||
+      (setting.everyone === true && (setting.membersNotSetUp ?? []).some((p) => p.id === id));
+    if (covered) {
+      this.coveredWithoutTwoStep.set(true);
+      this.form.controls.resetTwoFactor.enable();
+    }
+  }
 
   readonly handlePrimaryButtonClick = async () => {
     const { resetMasterPassword, resetTwoFactor } = this.form.value;

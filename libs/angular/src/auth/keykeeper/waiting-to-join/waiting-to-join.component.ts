@@ -31,21 +31,24 @@ import { CalloutModule } from "@bitwarden/components";
 /**
  * An organization the person joined and isn't in yet: whether an owner's or
  * admin's app lets them in on its own, or someone has to, and whether only an
- * owner can.
+ * owner can. Or the one whose invitation they made their account from and
+ * haven't accepted (`invited`), having closed the tab first.
  */
 export type WaitingToJoin = {
   organizationId: string;
   name: string;
   automatic: boolean;
   ownersOnly: boolean;
+  invited: boolean;
 };
 
 /**
  * Keykeeper: for someone who joined an organization and isn't in it yet, why
  * none of its logins show, and what lets them in: an owner's or admin's web
  * vault or extension the next time it's open, or one of them choosing to.
- * Never how long, since that's up to them. It goes away by itself once they're
- * in, and nothing shows otherwise. See DESIGN.md, "Joining".
+ * Never how long, since that's up to them. Someone whose invitation still
+ * waits reads how to join instead. It goes away by itself once they're in, and
+ * nothing shows otherwise. See DESIGN.md, "Joining".
  */
 @Component({
   selector: "auth-keykeeper-waiting-to-join",
@@ -117,7 +120,10 @@ export class KeykeeperWaitingToJoinComponent implements OnInit {
 }
 
 export function waitingToJoinSentence(organization: WaitingToJoin, where = "here"): string {
-  const { name, automatic, ownersOnly } = organization;
+  const { name, automatic, ownersOnly, invited } = organization;
+  if (invited) {
+    return `${name} invited you. To join, open the link in its invitation email. If the link has ended, ask an owner or admin to send it again.`;
+  }
   const who = ownersOnly ? "an owner" : "an owner or admin";
   const joined = `You've joined ${name}${/[.!?]$/.test(name) ? "" : "."}`;
   return `${joined} Its shared logins show up ${where} once ${who} ${

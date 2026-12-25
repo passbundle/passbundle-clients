@@ -927,6 +927,12 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
       expect(organizationInviteService.clearOrganizationInvite).toHaveBeenCalled();
     });
 
+    it("keeps an organization's invitation for signing in to finish joining, where the account is there already", async () => {
+      await createComponent({ email: EMAIL }, invite(), said({ hasAccount: true }));
+      expect(router.navigate).toHaveBeenCalledWith(["/login"], { queryParams: { email: EMAIL } });
+      expect(organizationInviteService.clearOrganizationInvite).not.toHaveBeenCalled();
+    });
+
     it("asks for a name, and sends it", async () => {
       await createComponent({ email: EMAIL }, invite(), said());
       nameInput()!.value = "  Ana Reyes ";

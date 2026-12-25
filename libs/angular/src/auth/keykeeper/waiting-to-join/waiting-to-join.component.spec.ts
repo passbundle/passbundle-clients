@@ -23,6 +23,7 @@ const harbor: WaitingToJoin = {
   name: "Harbor Print Co.",
   automatic: true,
   ownersOnly: false,
+  invited: false,
 };
 
 describe("KeykeeperWaitingToJoinComponent", () => {
@@ -36,7 +37,9 @@ describe("KeykeeperWaitingToJoinComponent", () => {
       ...(fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="waiting-to-join"]'),
     ].map((e) => e.textContent?.replace(/\s+/g, " ").trim());
 
+  /** Long enough for the server's answer to come and be shown. */
   async function settle() {
+    await new Promise((resolve) => setTimeout(resolve));
     await fixture.whenStable();
     fixture.detectChanges();
   }
@@ -107,6 +110,23 @@ describe("KeykeeperWaitingToJoinComponent", () => {
     lastSync$.next(new Date(3));
     await settle();
     expect(api.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("says how to join while the invitation they signed up with waits, and what they wait for once they have", async () => {
+    api.send
+      .mockResolvedValueOnce({ data: [{ ...harbor, automatic: false, invited: true }] })
+      .mockResolvedValue({ data: [harbor] });
+    await render();
+    expect(said()).toEqual([
+      "Harbor Print Co. invited you. To join, open the link in its invitation email. If the link has ended, ask an owner or admin to send it again.",
+    ]);
+
+    // They joined, in another tab.
+    lastSync$.next(new Date(2));
+    await settle();
+    expect(said()).toEqual([
+      "You've joined Harbor Print Co. Its shared logins show up here once an owner or admin next opens PassBundle in a browser.",
+    ]);
   });
 
   it("says nothing to anyone else, or when the server doesn't answer", async () => {

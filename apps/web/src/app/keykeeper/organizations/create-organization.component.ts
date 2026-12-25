@@ -28,9 +28,10 @@ import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
     <app-header></app-header>
     <bit-container>
       <p bitTypography="body1">
-        An organization shares items with the people you invite. Invite them from its Members page:
-        they get in as soon as they accept, unless you ask for approval in its settings, under
-        Joining and security.
+        An organization shares items with the people you invite. Invite them from its Members page.
+        Once they accept, they get in while you, or another owner or admin, have PassBundle open in
+        a browser. To approve each person first, change that in its settings, under Joining and
+        security.
       </p>
       <!-- Keykeeper: the way into the MSP console for someone who isn't on an MSP yet. -->
       <p bitTypography="body2" data-testid="create-org-msp">

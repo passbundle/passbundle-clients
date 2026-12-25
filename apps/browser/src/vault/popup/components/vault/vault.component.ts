@@ -33,6 +33,7 @@ import {
 
 import { CollectionService } from "@bitwarden/admin-console/common";
 import { KeykeeperRecoveryBannersComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-banners.component";
+import { KeykeeperWaitingToJoinComponent } from "@bitwarden/angular/auth/keykeeper/waiting-to-join/waiting-to-join.component";
 import {
   KeykeeperPlanBannersComponent,
   KeykeeperPricingLinkComponent,
@@ -138,6 +139,7 @@ type VaultState = UnionOfValues<typeof VaultState>;
     KeykeeperPlanBannersComponent,
     KeykeeperPricingLinkComponent,
     KeykeeperTwoStepNeededComponent,
+    KeykeeperWaitingToJoinComponent,
     KeykeeperTwoStepNudgeComponent,
     KeykeeperBrowserAutofillNoticeComponent,
     BlockedInjectionBanner,

@@ -16,6 +16,7 @@ import { BehaviorSubject, Observable, Subject, of } from "rxjs";
 
 import { CollectionService } from "@bitwarden/admin-console/common";
 import { KeykeeperRecoveryBannersComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-banners.component";
+import { KeykeeperWaitingToJoinComponent } from "@bitwarden/angular/auth/keykeeper/waiting-to-join/waiting-to-join.component";
 import { PremiumUpgradeDialogComponent } from "@bitwarden/angular/billing/components";
 import { KeykeeperPlanBannersComponent } from "@bitwarden/angular/billing/keykeeper";
 import { NudgeType, NudgesService, PremiumUpsellService } from "@bitwarden/angular/vault";
@@ -180,6 +181,14 @@ class VaultOrganizationUserNotificationsStubComponent {}
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class KeykeeperTwoStepNeededStubComponent {}
+
+@Component({
+  selector: "auth-keykeeper-waiting-to-join",
+  standalone: true,
+  template: "",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class KeykeeperWaitingToJoinStubComponent {}
 
 @Component({
   selector: "app-keykeeper-two-step-nudge",
@@ -528,6 +537,7 @@ describe("VaultComponent", () => {
           VaultOrganizationUserNotificationsComponent,
           // Keykeeper
           KeykeeperTwoStepNeededComponent,
+          KeykeeperWaitingToJoinComponent,
           KeykeeperTwoStepNudgeComponent,
           KeykeeperBrowserAutofillNoticeComponent,
           KeykeeperRecoveryBannersComponent,
@@ -554,6 +564,7 @@ describe("VaultComponent", () => {
           VaultListItemsContainerStubComponent,
           VaultOrganizationUserNotificationsStubComponent,
           KeykeeperTwoStepNeededStubComponent,
+          KeykeeperWaitingToJoinStubComponent,
           KeykeeperTwoStepNudgeStubComponent,
           KeykeeperBrowserAutofillNoticeStubComponent,
           KeykeeperRecoveryBannersStubComponent,

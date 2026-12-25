@@ -2199,7 +2199,7 @@ export default class MainBackground {
         this.accountService,
       ),
     );
-    startMspWork(this.keykeeperMspWork);
+    startMspWork(this.keykeeperMspWork, this.messageListener);
     // Keykeeper: enrolls people in account recovery at unlock, where their
     // organization turned it on after they joined, only to the organization
     // key the install command names (recovery-at-unlock.ts).

@@ -424,6 +424,18 @@ export type MspSiteFixes = {
 export type TwoStepNeeded = { organizationId: string; name: string };
 
 /**
+ * An organization the person joined and isn't in yet: whether an owner's or
+ * admin's app lets them in on its own, or someone has to, and whether only an
+ * owner can.
+ */
+export type WaitingToJoin = {
+  organizationId: string;
+  name: string;
+  automatic: boolean;
+  ownersOnly: boolean;
+};
+
+/**
  * Which nudge about two-step login the vault page shows: "setUp" for someone
  * with none at all, "stronger" for someone whose only second step is email
  * codes. See DESIGN.md, "A nudge for everyone else".

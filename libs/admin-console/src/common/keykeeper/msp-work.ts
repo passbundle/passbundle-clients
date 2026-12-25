@@ -14,6 +14,7 @@ import {
   Observable,
   Subject,
   debounceTime,
+  filter,
   firstValueFrom,
   interval,
   merge,
@@ -93,8 +94,11 @@ export class KeykeeperMspWork {
    * few minutes while unlocked, so someone who accepts an invitation gets in
    * soon even if nothing else happens. (The extension's background can sleep,
    * so it also sets a browser alarm; see apps/browser/src/keykeeper/msp-work.ts.)
+   *
+   * With the app's `messages`, also when the server says to look, as it does
+   * the moment someone joins an organization where the person can let them in.
    */
-  start() {
+  start(messages: Observable<Record<string, unknown>> = EMPTY) {
     this.accountService.activeAccount$
       .pipe(
         switchMap((account) =>
@@ -105,7 +109,16 @@ export class KeykeeperMspWork {
                 .pipe(
                   switchMap((status) =>
                     status === AuthenticationStatus.Unlocked
-                      ? merge(this.cipherService.ciphers$(account.id), interval(EVERY_MS))
+                      ? merge(
+                          this.cipherService.ciphers$(account.id),
+                          interval(EVERY_MS),
+                          messages.pipe(
+                            filter(
+                              (m) =>
+                                m?.command === "keykeeperSyncSettings" && m.userId === account.id,
+                            ),
+                          ),
+                        )
                       : EMPTY,
                   ),
                 ),

@@ -28,6 +28,7 @@ import {
 
 import { CollectionService } from "@bitwarden/admin-console/common";
 import { KeykeeperRecoveryBannersComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-banners.component";
+import { KeykeeperWaitingToJoinComponent } from "@bitwarden/angular/auth/keykeeper/waiting-to-join/waiting-to-join.component";
 import {
   attachingOffSentence,
   KeykeeperPlanNoticeDialogComponent,
@@ -190,6 +191,7 @@ type EmptyStateMap = Record<EmptyStateType, EmptyStateItem>;
   imports: [
     KeykeeperRecoveryBannersComponent,
     KeykeeperTwoStepNeededComponent,
+    KeykeeperWaitingToJoinComponent,
     KeykeeperLegacyContactSuggestionComponent,
     KeykeeperTwoStepNudgeComponent,
     KeykeeperAcceptRoleComponent,

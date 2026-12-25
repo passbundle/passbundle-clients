@@ -24,6 +24,7 @@ import {
   TwoStepNeeded,
   TwoStepNudge,
   TwoStepNudgeKind,
+  WaitingToJoin,
 } from "./msp-types";
 
 /** Upstream's membership status for someone confirmed, who has the organization's key. */
@@ -139,6 +140,25 @@ export class KeykeeperMspRequests {
           true,
         )
       ).data;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * The organizations the person joined and isn't in yet. None from a server
+   * that doesn't say, or one that can't be reached.
+   */
+  async waitingToJoin(): Promise<WaitingToJoin[]> {
+    try {
+      const answer = await this.apiService.send(
+        "GET",
+        "/keykeeper/organizations/waiting-to-join",
+        null,
+        true,
+        true,
+      );
+      return answer?.data ?? [];
     } catch {
       return [];
     }

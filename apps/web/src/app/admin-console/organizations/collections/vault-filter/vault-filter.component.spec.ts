@@ -18,6 +18,8 @@ import {
 import {
   VaultFilterServiceAbstraction as VaultFilterService,
   CipherTypeFilter,
+  CollectionFilter,
+  VaultFilter,
   VaultFilterSection,
   Vfo1TerminologyService,
 } from "@bitwarden/vault";
@@ -105,7 +107,7 @@ describe("OrganizationVaultFilterComponent", () => {
     })
       .overrideComponent(VaultFilterComponent, {
         // Empty imports so no module providers leak in via the component's import chain.
-        set: { imports: [], schemas: [NO_ERRORS_SCHEMA] },
+        set: { template: "", imports: [], schemas: [NO_ERRORS_SCHEMA] },
       })
       .compileComponents();
 
@@ -270,6 +272,59 @@ describe("OrganizationVaultFilterComponent", () => {
 
         expect((component as any).addTypeFilter).toHaveBeenCalledWith(["favorites"], ORG_ID);
       });
+    });
+  });
+
+  // Keykeeper: DESIGN.md, "Thrown out of a shared folder by a sync".
+  describe("the open shared folder", () => {
+    const allCollections = new TreeNode<CollectionFilter>(
+      { id: "AllCollections", name: "collections" } as CollectionFilter,
+      null,
+    );
+    const suppliers = new TreeNode<CollectionFilter>(
+      { id: "col-1", name: "Suppliers" } as CollectionFilter,
+      null,
+    );
+    let activeFilter: VaultFilter;
+
+    /** What a sync does: the same organization again, as a new object. */
+    async function handOver(id: OrganizationId) {
+      const organization = new Organization();
+      organization.id = id;
+      fixture.componentRef.setInput("organization", organization);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+
+    beforeEach(async () => {
+      activeFilter = new VaultFilter();
+      fixture.componentRef.setInput("activeFilter", activeFilter);
+      jest
+        .spyOn(component, "buildAllFilters")
+        .mockResolvedValue({ collectionFilter: { data$: of(allCollections) } } as any);
+      await handOver(ORG_ID);
+    });
+
+    it("is every shared folder when the organization is first shown", () => {
+      expect(activeFilter.selectedCollectionNode).toBe(allCollections);
+    });
+
+    it("stays open when a sync hands over the same organization again", async () => {
+      activeFilter.selectedCollectionNode = suppliers;
+
+      await handOver(ORG_ID);
+
+      expect(component.buildAllFilters).toHaveBeenCalledTimes(2);
+      expect(activeFilter.selectedCollectionNode).toBe(suppliers);
+    });
+
+    it("is every shared folder again when another organization is shown", async () => {
+      activeFilter.selectedCollectionNode = suppliers;
+
+      await handOver("org-2" as OrganizationId);
+
+      expect(activeFilter.selectedCollectionNode).toBe(allCollections);
     });
   });
 

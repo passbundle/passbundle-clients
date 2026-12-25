@@ -90,4 +90,12 @@
       }
     </bit-form-field>
   </div>
+
+  <!-- Keykeeper: Assign stopped before it asked the server (see submit). -->
+  @if (nothingSent()) {
+    <p class="tw-mb-0 tw-mt-4 tw-text-danger" role="alert" data-testid="assign-nothing-sent">
+      Nothing was shared: the item couldn't be encrypted, so nothing was sent. What you chose is
+      still here. Try again.
+    </p>
+  }
 </form>

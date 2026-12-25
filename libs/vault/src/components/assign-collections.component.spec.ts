@@ -17,6 +17,7 @@ import { Organization } from "@bitwarden/common/admin-console/models/domain/orga
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { ProductTierType } from "@bitwarden/common/billing/enums";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
 import { FakeAccountService, mockAccountServiceWith } from "@bitwarden/common/spec";
 import { CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/guid";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
@@ -137,6 +138,7 @@ describe("AssignCollectionsComponent", () => {
         { provide: ToastService, useValue: toastService },
         { provide: AccountService, useValue: accountService },
         { provide: I18nService, useValue: { t: (...keys: string[]) => keys.join(" ") } },
+        { provide: LogService, useValue: mock<LogService>() },
         {
           provide: Vfo1TerminologyService,
           useValue: { iconClass: (icon: string) => icon, enabled: () => vfo1Enabled },
@@ -291,6 +293,9 @@ describe("AssignCollectionsComponent", () => {
         of([
           tieredOrg("family-org", ProductTierType.Families),
           tieredOrg("business-org", ProductTierType.Enterprise),
+          // Keykeeper: the window's own too. Without it, opening the window fails after this test
+          // is done, which counts against a later one.
+          tieredOrg("org-id", ProductTierType.Enterprise),
         ]),
       );
       TestBed.resetTestingModule();
@@ -543,6 +548,98 @@ describe("AssignCollectionsComponent", () => {
 
     it("counts one with share in a shared folder it's in as one it can", async () => {
       expect(await editableWith({ seePasswords: true, share: true, viewHistory: true })).toBe(1);
+    });
+  });
+
+  // Keykeeper: Assign on one item stops before the request when the item can't be encrypted
+  // (DESIGN.md, "When Assign can't send anything").
+  describe.each([
+    ["an admin's", true, "saveCollectionsWithServerAdmin"],
+    ["anyone else's", false, "saveCollectionsWithServer"],
+  ] as const)("Keykeeper: %s Assign when the item can't be encrypted", (_who, admin, save) => {
+    const message = () =>
+      fixture.debugElement
+        .query(By.css('[data-testid="assign-nothing-sent"]'))
+        ?.nativeElement.textContent.replace(/\s+/g, " ")
+        .trim();
+    const encrypted = { id: "encrypted" };
+    let cipherService: MockProxy<CipherService>;
+    let item: CipherView;
+    let results: string[];
+
+    const press = async () => {
+      fixture.debugElement.query(By.css("form")).triggerEventHandler("submit", {});
+      await new Promise((resolve) => setTimeout(resolve));
+      fixture.detectChanges();
+    };
+
+    beforeEach(async () => {
+      TestBed.resetTestingModule();
+      await setup(true);
+      fixture.destroy();
+
+      cipherService = TestBed.inject(CipherService) as MockProxy<CipherService>;
+      cipherService.encrypt.mockRejectedValue(new Error("no elements in sequence"));
+      item = Object.assign(new CipherView(), {
+        id: "org-cipher-id",
+        organizationId: "org-id",
+        collectionIds: [readOnlyCollection1.id],
+        edit: true,
+      });
+
+      fixture = TestBed.createComponent(AssignCollectionsComponent);
+      component = fixture.componentInstance;
+      component.params = { ...params, ciphers: [item], isSingleCipherAdmin: admin };
+      results = [];
+      component.onCollectionAssign.subscribe((result) => results.push(result));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      component.selectCollections(component["availableCollections"]);
+      fixture.detectChanges();
+      expect(message()).toBeUndefined();
+
+      await press();
+    });
+
+    it("sends nothing, says so in the window, and keeps what was chosen", () => {
+      expect(cipherService.encrypt).toHaveBeenCalledTimes(1);
+      expect(cipherService.saveCollectionsWithServerAdmin).not.toHaveBeenCalled();
+      expect(cipherService.saveCollectionsWithServer).not.toHaveBeenCalled();
+      expect(message()).toBe(
+        "Nothing was shared: the item couldn't be encrypted, so nothing was sent. What you chose is still here. Try again.",
+      );
+      expect(component.formGroup.getRawValue().collections.map((c) => c.id)).toEqual([
+        editCollection.id,
+      ]);
+      expect(results).toEqual([]);
+      expect(toastService.showToast).not.toHaveBeenCalled();
+    });
+
+    it("leaves the item in the folders it's in", () => {
+      expect(item.collectionIds).toEqual([readOnlyCollection1.id]);
+    });
+
+    it("sends it on another press, and the message goes", async () => {
+      cipherService.encrypt.mockResolvedValue({ cipher: encrypted } as any);
+
+      await press();
+
+      expect(cipherService[save]).toHaveBeenCalledTimes(1);
+      expect(cipherService[save].mock.calls[0][0]).toBe(encrypted);
+      expect(item.collectionIds).toEqual([editCollection.id]);
+      expect(message()).toBeUndefined();
+      expect(results).toEqual(["saved"]);
+    });
+
+    it("leaves the server's own answer to be shown as it is", async () => {
+      cipherService.encrypt.mockResolvedValue({ cipher: encrypted } as any);
+      cipherService[save].mockRejectedValue(new Error("You can't change this item."));
+
+      await expect(component.submit()).rejects.toThrow("You can't change this item.");
+      fixture.detectChanges();
+
+      expect(message()).toBeUndefined();
+      expect(results).toEqual([]);
     });
   });
 

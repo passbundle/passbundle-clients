@@ -571,7 +571,11 @@ export class VaultCipherActionsService {
         ciphers: items,
         organizationId: organization.id,
         availableCollections,
-        activeCollection: activeFilter?.selectedCollectionNode?.node,
+        // Keykeeper: the open shared folder, only if it's one on offer: never the top of their
+        // list, which isn't a folder (DESIGN.md, "Thrown out of a shared folder by a sync").
+        activeCollection: availableCollections.find(
+          (c) => c.id === activeFilter?.selectedCollectionNode?.node.id,
+        ),
         isSingleCipherAdmin:
           items.length === 1 && (organization.canEditAllCiphers || items[0].isUnassigned),
       },

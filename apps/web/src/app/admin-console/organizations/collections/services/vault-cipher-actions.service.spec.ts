@@ -109,6 +109,7 @@ describe("VaultCipherActionsService", () => {
   let navigate: jest.Mock;
   let mockFormConfig: CipherFormConfig;
   let activeFilterSubject: BehaviorSubject<VaultFilter>;
+  const everyone = { id: "col-1", name: "Everyone" } as CollectionAdminView;
 
   function initService(org = organization) {
     organizationService.organizations$.mockReturnValue(of([org]));
@@ -185,7 +186,7 @@ describe("VaultCipherActionsService", () => {
         },
         {
           provide: VaultCollectionService,
-          useValue: { editableCollections$: of([] as CollectionAdminView[]) },
+          useValue: { editableCollections$: of([everyone]) },
         },
         { provide: CipherAuthorizationService, useValue: cipherAuthorizationService },
       ],
@@ -908,6 +909,22 @@ describe("VaultCipherActionsService", () => {
       await service.bulkAssignToCollections(items);
 
       expect(refresh).toHaveBeenCalled();
+    });
+
+    // Keykeeper: the list's top, all shared folders, isn't one to put items in (DESIGN.md, "Thrown
+    // out of a shared folder by a sync").
+    it.each([
+      ["the open shared folder", { id: "col-1", name: "Everyone" }, everyone],
+      ["no folder at the top of the list", { id: "AllCollections", name: "" }, undefined],
+    ])("has %s chosen from the start", async (_, node, activeCollection) => {
+      const open = jest
+        .spyOn(AssignCollectionsModule.AssignCollectionsWebComponent, "open")
+        .mockReturnValue(makeDialogRef(undefined) as any);
+      activeFilterSubject.next({ selectedCollectionNode: { node } } as unknown as VaultFilter);
+
+      await service.bulkAssignToCollections([buildCipher()]);
+
+      expect(open.mock.lastCall![1].data).toMatchObject({ activeCollection });
     });
 
     it("does not call refresh when assignment dialog is cancelled", async () => {

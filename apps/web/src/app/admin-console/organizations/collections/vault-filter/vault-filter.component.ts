@@ -113,6 +113,11 @@ export class VaultFilterComponent {
   }
 
   constructor() {
+    // Keykeeper: whose filters are shown. A sync hands over the same organization as a new object,
+    // and upstream then went back to every shared folder, out of the one that was open (DESIGN.md,
+    // "Thrown out of a shared folder by a sync").
+    let shownFor: string | undefined;
+
     toObservable(this.organization)
       .pipe(
         filter((org): org is Organization => !!org),
@@ -126,16 +131,17 @@ export class VaultFilterComponent {
               )) as TreeNode<CollectionFilter>)
             : null;
 
-          return { filters, defaultCollectionNode };
+          return { organizationId: org.id, filters, defaultCollectionNode };
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(({ filters, defaultCollectionNode }) => {
+      .subscribe(({ organizationId, filters, defaultCollectionNode }) => {
         this.filters.set(filters);
-        if (defaultCollectionNode) {
+        if (defaultCollectionNode && organizationId !== shownFor) {
           this.activeFilter().resetFilter();
           this.activeFilter().selectedCollectionNode = defaultCollectionNode;
         }
+        shownFor = organizationId;
         this.isLoaded.set(true);
       });
   }

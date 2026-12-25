@@ -898,6 +898,20 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
         expect(stepShown()).toBe(false);
       });
 
+      it("goes on as a sign-up of their own after Try again, if the invitation is gone", async () => {
+        await createComponent({ email: EMAIL }, operators(), new Error("offline"));
+        expect(noAnswer()).not.toBeNull();
+        // Signed out in another tab, which forgets it.
+        organizationInviteService.getOrganizationInvite.mockResolvedValue(null);
+        await tryAgain();
+
+        expect(noAnswer()).toBeNull();
+        expect(lastTitles()?.pageTitle).toEqual({ key: "setAStrongPassword" });
+        submit();
+        await settle();
+        expect(stepShown()).toBe(true);
+      });
+
       it("says it ended after Try again, if it did", async () => {
         await createComponent({ email: EMAIL }, operators(), [new Error("offline"), ended()]);
         await tryAgain();

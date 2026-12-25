@@ -271,6 +271,9 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   }
 
   private async keykeeperOpenForm(qParams: Params): Promise<void> {
+    // Keykeeper: what the last try learned, which says nothing of this one:
+    // the invitation may be gone since, and then nothing is asked.
+    this.keykeeperInvitationUnknown = false;
     const invitePresent = await this.initOrgInviteFlowIfPresent();
     // Keykeeper: until the server has said what the invitation is, nobody
     // chooses a master password: the page couldn't tell whether to offer a way
@@ -754,7 +757,6 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   }
 
   private async keykeeperAskAbout(invite: OrganizationInvite): Promise<void> {
-    this.keykeeperInvitationUnknown = false;
     if (invite.kind !== OrgInviteKind.Direct) {
       return;
     }

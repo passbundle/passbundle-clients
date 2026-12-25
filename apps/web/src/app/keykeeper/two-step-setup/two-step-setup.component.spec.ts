@@ -104,6 +104,21 @@ describe("Set up two-step login to continue", () => {
     page["authenticatorForm"].controls.code.setValue("123 456");
   }
 
+  it.each([
+    [["Acme Dental"], "Acme Dental."],
+    [["Harbor Print Co."], "Harbor Print Co."],
+    [["Acme Dental", "Harbor Print Co."], "Acme Dental and Harbor Print Co."],
+  ])("ends the sentence naming %j with one period", async (requiredBy, ending) => {
+    server([
+      `GET ${API}/keykeeper/two-step-setup`,
+      async () => answer(200, { ...info, requiredBy }),
+    ]);
+    const page = setUp();
+    await page.ngOnInit();
+
+    expect(page["requiredBy"]()).toBe(ending);
+  });
+
   it("says a wrong code is wrong in plain words, never with the server's time or the address", async () => {
     server(
       [`GET ${API}/keykeeper/two-step-setup`, async () => answer(200, info)],

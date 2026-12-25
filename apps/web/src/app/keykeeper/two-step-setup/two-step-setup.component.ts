@@ -13,6 +13,7 @@ import { firstValueFrom } from "rxjs";
 import {
   KEYKEEPER_TWO_STEP_SETUP,
   KeykeeperTwoStepSetupSession,
+  keykeeperEndSentence,
   keykeeperNamesPhrase,
   keykeeperTakeTwoStepHandoff,
 } from "@bitwarden/auth/angular";
@@ -68,7 +69,7 @@ const qrious = () => (window as unknown as { QRious?: QRiousConstructor }).QRiou
           <h2 bitTypography="h4">Set up two-step login to continue</h2>
           <p bitTypography="body1" data-testid="two-step-setup-why">
             @if (requiredBy()) {
-              Two-step login is required for your role by {{ requiredBy() }}.
+              Two-step login is required for your role by {{ requiredBy() }}
             } @else {
               Two-step login is required for your role.
             }
@@ -314,7 +315,9 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
     try {
       const info = (await this.call("GET", "/keykeeper/two-step-setup")) as SetupInfo;
       this.info.set(info);
-      this.requiredBy.set(keykeeperNamesPhrase(info.requiredBy ?? session.requiredBy));
+      // The sentence ends with the names, and its period with them.
+      const names = keykeeperNamesPhrase(info.requiredBy ?? session.requiredBy);
+      this.requiredBy.set(names ? keykeeperEndSentence(names) : "");
       this.step.set("choose");
     } catch (e) {
       if (e instanceof SessionEnded) {

@@ -89,78 +89,49 @@ describe("OverlayNotificationsContentService", () => {
       expect(document.querySelector("#bit-notification-bar-iframe")).toBeNull();
     });
 
-    it("sets up a slide in animation when the notification is fresh", async () => {
+    // Keykeeper: the prompt never moves, so a click on it can't miss (DESIGN.md, "A click on Save
+    // lost while the prompt slid in").
+    it.each([
+      ["just asked for", { launchTimestamp: Date.now() }],
+      ["asked for a while ago", { launchTimestamp: Date.now() - 60_000 }],
+      ["shown with animations turned off", { launchTimestamp: Date.now(), showAnimations: false }],
+    ])("shows a prompt %s in its final place, once it has loaded", async (_, typeData) => {
       sendMockExtensionMessage({
         command: "openNotificationBar",
-        data: {
-          type: NotificationType.ChangePassword,
-          typeData: mock<NotificationTypeData>({
-            launchTimestamp: Date.now(),
-          }),
-        },
+        data: { type: NotificationType.AddLogin, typeData },
       });
       await flushPromises();
+      const { style } = overlayNotificationsContentService["notificationBarIframeElement"]!;
 
-      expect(
-        overlayNotificationsContentService["notificationBarIframeElement"]?.style.transform,
-      ).toBe("translateX(100%)");
-    });
-
-    it("triggers the iframe animation on load of the element", async () => {
-      sendMockExtensionMessage({
-        command: "openNotificationBar",
-        data: {
-          type: NotificationType.ChangePassword,
-          typeData: mock<NotificationTypeData>(),
-        },
-      });
-      await flushPromises();
+      expect(style).toMatchObject({ transform: "", transition: "", opacity: "0" });
 
       overlayNotificationsContentService["notificationBarIframeElement"]?.dispatchEvent(
         new Event("load"),
       );
 
-      expect(
-        overlayNotificationsContentService["notificationBarIframeElement"]?.style.transform,
-      ).toBe("translateX(0)");
+      expect(style).toMatchObject({ transform: "", transition: "", opacity: "1" });
     });
 
-    it("skips the slide in animation when showAnimations is false", async () => {
+    it("never takes a click while the prompt can't be seen", async () => {
       sendMockExtensionMessage({
         command: "openNotificationBar",
-        data: {
-          type: NotificationType.ChangePassword,
-          typeData: mock<NotificationTypeData>({
-            launchTimestamp: Date.now(),
-            showAnimations: false,
-          }),
-        },
+        data: { type: NotificationType.AddLogin, typeData: { launchTimestamp: Date.now() } },
       });
       await flushPromises();
+      const iframe = overlayNotificationsContentService["notificationBarIframeElement"]!;
 
-      expect(
-        overlayNotificationsContentService["notificationBarIframeElement"]?.style.transform,
-      ).toBe("translateX(0)");
-      expect(
-        overlayNotificationsContentService["notificationBarIframeElement"]?.style.transition,
-      ).toBe("none");
-    });
+      expect(iframe.style).toMatchObject({ opacity: "0", pointerEvents: "none" });
 
-    it("sets iframe opacity to 1 immediately when showAnimations is false", async () => {
+      iframe.dispatchEvent(new Event("load"));
+
+      expect(iframe.style).toMatchObject({ opacity: "1", pointerEvents: "auto" });
+
       sendMockExtensionMessage({
-        command: "openNotificationBar",
-        data: {
-          type: NotificationType.ChangePassword,
-          typeData: mock<NotificationTypeData>({
-            showAnimations: false,
-          }),
-        },
+        command: "closeNotificationBar",
+        data: { fadeOutNotification: true, closedByUser: false },
       });
-      await flushPromises();
 
-      expect(
-        overlayNotificationsContentService["notificationBarIframeElement"]?.style.opacity,
-      ).toBe("1");
+      expect(iframe.style).toMatchObject({ opacity: "0", pointerEvents: "none" });
     });
 
     it("removes transition styles from the container when showAnimations is false", async () => {

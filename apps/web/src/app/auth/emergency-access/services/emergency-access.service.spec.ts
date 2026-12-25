@@ -4,6 +4,7 @@ import { of } from "rxjs";
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { Policy } from "@bitwarden/common/admin-console/models/domain/policy";
+import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { InternalMasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
 import {
   MasterKeyWrappedUserKey,
@@ -60,6 +61,7 @@ import { EmergencyAccessPasswordRequest } from "../request/emergency-access-pass
 import {
   EmergencyAccessGranteeDetailsResponse,
   EmergencyAccessGrantorDetailsResponse,
+  EmergencyAccessPasswordResponse,
   EmergencyAccessTakeoverResponse,
   EmergencyAccessViewResponse,
 } from "../response/emergency-access.response";
@@ -92,6 +94,7 @@ describe("EmergencyAccessService", () => {
   let sdkService: MockSdkService;
   let configService: MockProxy<ConfigService>;
   let sdkClientFactory: MockProxy<SdkClientFactory>;
+  let tokenService: MockProxy<TokenService>;
 
   const mockNewUserKey = new SymmetricCryptoKey(new Uint8Array(64)) as UserKey;
   const mockUserId = newGuid() as UserId;
@@ -108,6 +111,7 @@ describe("EmergencyAccessService", () => {
     sdkService = new MockSdkService();
     configService = mock<ConfigService>();
     sdkClientFactory = mock<SdkClientFactory>();
+    tokenService = mock<TokenService>();
 
     emergencyAccessService = new EmergencyAccessService(
       emergencyAccessApiService,
@@ -122,6 +126,7 @@ describe("EmergencyAccessService", () => {
       mockAccountServiceWith(mockUserId),
       configService,
       sdkClientFactory,
+      tokenService,
     );
   });
 
@@ -567,6 +572,53 @@ describe("EmergencyAccessService", () => {
         id,
         request,
       );
+    });
+
+    // Keykeeper: the device token the takeover's answer carries is kept by the
+    // grantor's email, as a finished sign-in's is, so signing in to the account
+    // from this device isn't a new device.
+    it("should keep the device token the answer carries, by the grantor's email", async () => {
+      // Arrange
+      emergencyAccessApiService.postEmergencyAccessPassword.mockResolvedValue(
+        new EmergencyAccessPasswordResponse({ TwoFactorToken: "device-token" }),
+      );
+
+      // Act
+      await emergencyAccessService.takeover(id, masterPassword, "User@Example.com", activeUserId);
+
+      // Assert
+      expect(tokenService.setTwoFactorToken).toHaveBeenCalledTimes(1);
+      expect(tokenService.setTwoFactorToken).toHaveBeenCalledWith(
+        "user@example.com",
+        "device-token",
+      );
+    });
+
+    it("should keep nothing when the answer carries no device token", async () => {
+      // Arrange
+      emergencyAccessApiService.postEmergencyAccessPassword.mockResolvedValue(
+        new EmergencyAccessPasswordResponse(null),
+      );
+
+      // Act
+      await emergencyAccessService.takeover(id, masterPassword, email, activeUserId);
+
+      // Assert
+      expect(tokenService.setTwoFactorToken).not.toHaveBeenCalled();
+    });
+
+    it("should keep nothing when the new master password is refused", async () => {
+      // Arrange
+      emergencyAccessApiService.postEmergencyAccessPassword.mockRejectedValue(
+        new Error("Emergency access not valid."),
+      );
+
+      // Act
+      const promise = emergencyAccessService.takeover(id, masterPassword, email, activeUserId);
+
+      // Assert
+      await expect(promise).rejects.toThrow("Emergency access not valid.");
+      expect(tokenService.setTwoFactorToken).not.toHaveBeenCalled();
     });
 
     it("should use server-provided salt when present in takeover response", async () => {

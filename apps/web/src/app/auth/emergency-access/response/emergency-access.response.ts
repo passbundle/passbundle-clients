@@ -77,6 +77,22 @@ export class EmergencyAccessTakeoverResponse extends BaseResponse {
 }
 
 /**
+ * Keykeeper: the answer to a takeover's new master password. It carries a
+ * device token for this device, which the server gives the grantor's account
+ * in the takeover's transaction, so signing in to it from here isn't a new
+ * device to the new-device check (DESIGN.md, "Legacy contacts"). Null from a
+ * server that sends none.
+ */
+export class EmergencyAccessPasswordResponse extends BaseResponse {
+  deviceToken: string | null;
+
+  constructor(response: any) {
+    super(response);
+    this.deviceToken = this.getResponseProperty("TwoFactorToken") ?? null;
+  }
+}
+
+/**
  * Keykeeper: the grantor's items for a View contact, and the grantor's user key
  * wrapped to the contact (`pq1.`, DESIGN.md, "Legacy contacts", "On the hybrid
  * wrap"), which the contact's web vault opens itself.

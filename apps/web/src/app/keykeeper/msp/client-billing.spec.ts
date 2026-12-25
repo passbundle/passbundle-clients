@@ -46,7 +46,7 @@ describe("who pays for a client", () => {
     expect(billingChange("Acme Dental", "client", t)).toEqual({
       title: "Have Acme Dental pay directly?",
       content:
-        "From now, Acme Dental pays for PassBundle itself: its own owners see its plan and pay for it on its Plan page, and its seats leave your pool from today's count. If it has never had a plan of its own, its 30-day trial starts now. If it has one, that plan applies as it stands, and if it has ended, nothing new can be added to Acme Dental until its owners pay. Acme Dental's owners can see this change.",
+        "From now, Acme Dental pays for PassBundle itself: its own owners see its plan and pay for it on its Plan page, and its seats leave your pool from today's count. If it has never had a plan of its own, its trial starts now. If it has one, that plan applies as it stands, and if it has ended, nothing new can be added to Acme Dental until its owners pay. Acme Dental's owners can see this change.",
       accept: "Have it pay directly",
     });
     expect(billingChange("Acme Dental", "pool", t)).toEqual({

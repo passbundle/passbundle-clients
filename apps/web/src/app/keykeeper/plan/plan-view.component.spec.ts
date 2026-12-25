@@ -306,6 +306,17 @@ describe("KeykeeperPlanViewComponent", () => {
       ).toEqual([["Your own company", "300", "10.00", "$0.00", "$0.00", ""]]);
     });
 
+    it("says the first days were already paid when they were paid for by hand", async () => {
+      const [november, october] = invoices.invoices;
+      await renderWith(
+        { invoices: [{ ...november, seatDays: 171, freeDays: 4, freeWhy: "paid" }, october] },
+        plan({ plan: "msp", storageGb: null, canPay: true }),
+        pool,
+      );
+      expect(rows()[0][1]).toBe("171 (4 of 30 days already paid)");
+      expect(rows()[1][1]).toBe("120 (9 of 31 days free)");
+    });
+
     it("says how many days weren't billed because the plan had ended", async () => {
       const [november, october] = invoices.invoices;
       await renderWith(

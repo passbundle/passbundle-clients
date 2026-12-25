@@ -20,6 +20,12 @@ export type KeykeeperPlanInvoice = {
   /** How many of the month's first days were free. */
   freeDays: number;
   /**
+   * Whether those days were already paid for by hand, rather than free (a
+   * trial or an offer): the server's `freeWhy` is `paid`. False from an older
+   * server.
+   */
+  freeDaysPaid: boolean;
+  /**
    * How many of the month's days after those weren't billed because the plan
    * had ended then. 0 from an older server.
    */
@@ -92,6 +98,7 @@ export function planInvoicesFrom(value: unknown): KeykeeperPlanInvoice[] {
         month: v.month,
         seatDays: v.seatDays,
         freeDays: v.freeDays,
+        freeDaysPaid: v.freeWhy === "paid",
         endedDays,
         daysInMonth: v.daysInMonth,
         prorated: v.prorated,
@@ -118,7 +125,7 @@ export function listsInvoices(plan: KeykeeperPlanEnforced, whose: PlanWhose): bo
 export type InvoiceRow = {
   month: string;
   seatDays: string;
-  /** "9 of 30 days free", or null when none was free. */
+  /** "9 of 30 days free" (or "already paid"), or null when none was free. */
   freeDays: string | null;
   /** "10 days the plan had ended, not billed", or null when there were none. */
   endedDays: string | null;
@@ -176,7 +183,13 @@ export function invoiceRows(
       seatDays: String(invoice.seatDays),
       freeDays:
         invoice.freeDays > 0
-          ? t("keykeeperPlanInvoiceFreeDays", String(invoice.freeDays), String(invoice.daysInMonth))
+          ? t(
+              invoice.freeDaysPaid
+                ? "keykeeperPlanInvoicePaidDays"
+                : "keykeeperPlanInvoiceFreeDays",
+              String(invoice.freeDays),
+              String(invoice.daysInMonth),
+            )
           : null,
       endedDays:
         invoice.endedDays === 1

@@ -2048,6 +2048,19 @@
   "keykeeperPlanInvoiceState": {
     "message": "State"
   },
+  "keykeeperPlanInvoicePaidDays": {
+    "message": "$PAID$ of $DAYS$ days already paid",
+    "placeholders": {
+      "paid": {
+        "content": "$1",
+        "example": "9"
+      },
+      "days": {
+        "content": "$2",
+        "example": "30"
+      }
+    }
+  },
   "keykeeperPlanInvoiceFreeDays": {
     "message": "$FREE$ of $DAYS$ days free",
     "placeholders": {
@@ -3179,7 +3192,7 @@
     }
   },
   "keykeeperMspBillingDirectContent": {
-    "message": "From now, $CLIENT$ pays for PassBundle itself: its own owners see its plan and pay for it on its Plan page, and its seats leave your pool from today's count. If it has never had a plan of its own, its 30-day trial starts now. If it has one, that plan applies as it stands, and if it has ended, nothing new can be added to $CLIENT$ until its owners pay.",
+    "message": "From now, $CLIENT$ pays for PassBundle itself: its own owners see its plan and pay for it on its Plan page, and its seats leave your pool from today's count. If it has never had a plan of its own, its trial starts now. If it has one, that plan applies as it stands, and if it has ended, nothing new can be added to $CLIENT$ until its owners pay.",
     "placeholders": {
       "client": {
         "content": "$1",

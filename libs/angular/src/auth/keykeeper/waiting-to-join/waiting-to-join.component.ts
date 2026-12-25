@@ -56,7 +56,7 @@ export type WaitingToJoin = {
   imports: [CalloutModule],
   template: `
     @for (organization of waiting(); track organization.organizationId) {
-      <bit-callout type="info" class="tw-block" data-testid="waiting-to-join">
+      <bit-callout type="info" class="tw-mb-4 tw-block" data-testid="waiting-to-join">
         {{ sentence(organization) }}
       </bit-callout>
     }

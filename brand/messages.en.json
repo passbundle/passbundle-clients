@@ -3222,7 +3222,7 @@
     "message": "This invitation has ended"
   },
   "keykeeperInvitationEnded": {
-    "message": "It ran out of time or was canceled. Ask whoever sent it for a new one."
+    "message": "If you've already joined, sign in. If not, it ran out of time or was canceled: ask whoever sent it for a new one."
   },
   "keykeeperYourName": {
     "message": "Your name (optional)"

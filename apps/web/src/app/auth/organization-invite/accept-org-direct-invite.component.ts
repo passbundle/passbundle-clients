@@ -1,8 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit } from "@angular/core";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from "@angular/core";
+import { ActivatedRoute, Params, Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
 import { AcceptFlowService } from "@bitwarden/angular/auth/accept-flow";
+import { askAboutInvitation } from "@bitwarden/auth/angular";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import {
   DirectOrganizationInvite,
@@ -10,13 +13,15 @@ import {
 } from "@bitwarden/common/auth/organization-invite";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
-import { IconModule, ToastService } from "@bitwarden/components";
+import { ButtonModule, IconModule, ToastService, TypographyModule } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
+
+import { RouterService } from "../../core/router.service";
 
 @Component({
   templateUrl: "accept-org-direct-invite.component.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconModule, I18nPipe],
+  imports: [ButtonModule, IconModule, I18nPipe, TypographyModule],
 })
 export class AcceptOrgDirectInviteComponent implements OnInit {
   private readonly router = inject(Router);
@@ -26,11 +31,20 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
   private readonly organizationInviteService = inject(OrganizationInviteService);
   private readonly accountService = inject(AccountService);
   private readonly toastService = inject(ToastService);
+  private readonly apiService = inject(ApiService);
+  private readonly routerService = inject(RouterService);
+  private readonly organizationService = inject(OrganizationService);
 
   private readonly failedMessage = "inviteAcceptFailed";
 
+  /** Keykeeper: the server didn't say whose invitation it is, so nothing goes on until it does. */
+  protected readonly keykeeperNoAnswer = signal(false);
+
   async ngOnInit() {
     const qParams = await firstValueFrom(this.route.queryParams);
+    if ((await this.keykeeperWhose(qParams)) !== "organization") {
+      return;
+    }
     await this.acceptFlowService.run<DirectOrganizationInvite>(qParams, {
       failedMessage: this.failedMessage,
       parse: (p) => DirectOrganizationInvite.fromUrlParams(p ?? {}),
@@ -42,6 +56,67 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
       // the stash would let its policies bleed into the voluntary change-password component.
       onError: () => this.organizationInviteService.clearOrganizationInvite(),
     });
+  }
+
+  /**
+   * Keykeeper: before the server's operator's invitations had a link of their
+   * own, they were sent as an organization's. The server says which this is,
+   * from the token it signed, and the operator's goes to its own page. When it
+   * doesn't say, the page offers to ask again: going on as an organization's
+   * would skip the operator's recovery steps. One that ended goes on, for
+   * upstream's page to say so, unless they're signed in and in already. See
+   * DESIGN.md, "An invitation from the server's operator".
+   */
+  private async keykeeperWhose(
+    params: Params,
+  ): Promise<"organization" | "operator" | "unknown" | "joined"> {
+    this.keykeeperNoAnswer.set(false);
+    const token: string | undefined = params.token;
+    if (!token) {
+      return "organization";
+    }
+    const answer = await askAboutInvitation(this.apiService, token);
+    if (answer.state === "unknown") {
+      this.keykeeperNoAnswer.set(true);
+      return "unknown";
+    }
+    if (answer.state === "ended") {
+      // The page says to sign in if they've joined, and that opens their
+      // vault: coming back here would only say this link can't be used.
+      await this.routerService.getAndClearLoginRedirectUrl();
+      if (await this.keykeeperIsInAlready(params)) {
+        await this.organizationInviteService.clearOrganizationInvite();
+        await this.router.navigate(["/"]);
+        return "joined";
+      }
+      return "organization";
+    }
+    if (answer.invitation.kind !== "server") {
+      return "organization";
+    }
+    // The guard kept this address to come back to once they're signed in, to
+    // join an organization there isn't.
+    await this.routerService.getAndClearLoginRedirectUrl();
+    await this.router.navigate(["/accept-invitation"], {
+      queryParams: { token },
+      replaceUrl: true,
+    });
+    return "operator";
+  }
+
+  /**
+   * Keykeeper: whether whoever is signed in here is a member already of the
+   * organization their old link is from. Asked only once the server has said
+   * the link has nothing left to accept, so a list that's out of date never
+   * costs someone an invitation.
+   */
+  private async keykeeperIsInAlready(params: Params): Promise<boolean> {
+    const account = await firstValueFrom(this.accountService.activeAccount$);
+    if (account == null || account.email.toLowerCase() !== params.email?.toLowerCase()) {
+      return false;
+    }
+    const organizations = await firstValueFrom(this.organizationService.organizations$(account.id));
+    return organizations.some(({ id, isMember }) => id === params.organizationId && isMember);
   }
 
   private async authedHandler(invite: DirectOrganizationInvite): Promise<void> {

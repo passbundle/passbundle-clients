@@ -1,19 +1,23 @@
 // Keykeeper: an MSP's background work in the browser extension: confirming
 // members waiting for their org key, and keeping clients' copies of the MSP's
 // templates current (see KeykeeperMspWork in @bitwarden/admin-console). It
-// runs when the person unlocks, when their items change, and every few
-// minutes, because a member joining a client doesn't change anything in the
-// MSP staff member's own vault.
+// runs when the person unlocks, when their items change, when the server says
+// someone joined, and every few minutes, because a member joining a client
+// doesn't change anything in the MSP staff member's own vault.
 
 import { KeykeeperMspWork } from "@bitwarden/admin-console/common";
+import { MessageListener } from "@bitwarden/common/platform/messaging";
 
 import { BrowserApi } from "../platform/browser/browser-api";
 
 export const MSP_WORK_ALARM = "keykeeper-msp-work";
 const EVERY_MINUTES = 5;
 
-export function startMspWork(work: KeykeeperMspWork) {
-  work.start();
+export function startMspWork(
+  work: KeykeeperMspWork,
+  messages: Pick<MessageListener, "allMessages$">,
+) {
+  work.start(messages.allMessages$);
   // Said on this device, so an unexpected one is seen where it happened.
   work.letIn$.subscribe(({ email, organizationName }) => {
     void chrome.notifications?.create(`${MSP_WORK_ALARM}-${email}-${organizationName}`, {

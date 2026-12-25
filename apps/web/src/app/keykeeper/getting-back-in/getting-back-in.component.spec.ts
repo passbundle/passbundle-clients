@@ -177,6 +177,8 @@ describe("KeykeeperGettingBackInComponent", () => {
       initialSettings?: RawSettings | ErrorResponse;
       initialWaiting?: Record<string, unknown>;
       organizations?: Partial<Organization>[];
+      /** What the server says of their ways back; an Error, or nothing, when it can't be asked. */
+      wayBack?: unknown;
       trustedContacts?: Partial<GranteeEmergencyAccess>[];
     } = {},
   ) {
@@ -216,6 +218,12 @@ describe("KeykeeperGettingBackInComponent", () => {
         options.initialWaiting !== undefined
       ) {
         return options.initialWaiting;
+      }
+      if (method === "GET" && path === "/keykeeper/way-back" && options.wayBack !== undefined) {
+        if (options.wayBack instanceof Error) {
+          throw options.wayBack;
+        }
+        return options.wayBack;
       }
       throw new Error(`Unexpected API call: ${method} ${path}`);
     });
@@ -651,6 +659,7 @@ describe("KeykeeperGettingBackInComponent", () => {
     it("shows the Strict sentence without helpers, plus legacy-contact and org-recovery lines when applicable", async () => {
       await mount({
         organizations: [{ resetPasswordEnrolled: true }],
+        wayBack: { known: true, ways: ["organization", "legacyContact"], onlyOwnerOf: [] },
         trustedContacts: [
           {
             type: EmergencyAccessType.Takeover,
@@ -671,6 +680,53 @@ describe("KeykeeperGettingBackInComponent", () => {
         "Your organization can still reset your master password.",
       );
       expect(byTestId("getting-back-in-passkey-only-section")).toBeNull();
+    });
+
+    describe("what an organization can do, from the server's answer and never from being enrolled", () => {
+      const HARBOR = { id: "harbor", name: "Harbor Print Co" };
+      const COVERS_OTHERS =
+        "You're the only owner of Harbor Print Co, and its account recovery covers everyone but you.";
+      const CAN = "Your organization can still reset your master password.";
+      const answer = (extra: object) => ({
+        known: true,
+        ways: [] as string[],
+        strict: false,
+        waitingFor: null as string | null,
+        onlyOwnerOf: [] as (typeof HARBOR)[],
+        none: false,
+        remind: false,
+        ...extra,
+      });
+
+      it.each([
+        ["a business's only person", answer({ none: true, onlyOwnerOf: [HARBOR] }), COVERS_OTHERS],
+        [
+          "its only owner of their own, beside its MSP's people",
+          answer({ ways: ["code"], onlyOwnerOf: [HARBOR] }),
+          COVERS_OTHERS,
+        ],
+        ["an owner, once a second one is confirmed", answer({ ways: ["organization"] }), CAN],
+        ["a confirmed member", answer({ ways: ["code", "organization"] }), CAN],
+        [
+          "the only owner of one, whom another can recover",
+          answer({ ways: ["organization"], onlyOwnerOf: [HARBOR] }),
+          CAN,
+        ],
+        [
+          "someone waiting to be let in",
+          answer({ waitingFor: "Harbor Print Co" }),
+          "Harbor Print Co can reset your master password once it has let you in.",
+        ],
+        ["someone no organization can recover", answer({ none: true }), null],
+        ["a session that hasn't proved whose it is", { known: false, none: false }, null],
+        ["no answer", new Error("no answer"), null],
+        ["an older server's answer", {}, null],
+      ])("for %s", async (_who, wayBack, says) => {
+        await mount({ organizations: [{ resetPasswordEnrolled: true }], wayBack });
+
+        const note = byTestId("getting-back-in-org-recovery-note")?.textContent?.trim() ?? null;
+        expect(note).toBe(says);
+      });
     });
 
     it("turns Strict on immediately after the warning dialog and master password, and opens key rotation only when ticked", async () => {

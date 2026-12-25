@@ -12,7 +12,10 @@ import { BehaviorSubject, of, Subject } from "rxjs";
 import { CollectionService } from "@bitwarden/admin-console/common";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
-import { CollectionAdminView } from "@bitwarden/common/admin-console/models/collections";
+import {
+  CollectionAdminView,
+  Unassigned,
+} from "@bitwarden/common/admin-console/models/collections";
 import { Organization } from "@bitwarden/common/admin-console/models/domain/organization";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
@@ -22,7 +25,7 @@ import { CollectionId, OrganizationId, UserId } from "@bitwarden/common/types/gu
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { TreeNode } from "@bitwarden/common/vault/models/domain/tree-node";
 import { DialogRef, DialogService, ToastService } from "@bitwarden/components";
-import { RoutedVaultFilterService, Vfo1TerminologyService } from "@bitwarden/vault";
+import { All, RoutedVaultFilterService, Vfo1TerminologyService } from "@bitwarden/vault";
 
 import {
   CollectionDialogAction,
@@ -85,6 +88,8 @@ describe("VaultCollectionActionsService", () => {
   let vaultCollectionService: MockProxy<VaultCollectionService>;
 
   let selectedCollection$: BehaviorSubject<TreeNode<CollectionAdminView> | undefined>;
+  let allCollections$: Subject<CollectionAdminView[]>;
+  let filter$: BehaviorSubject<any>;
   let messageSubject: Subject<{ command: string; [key: string]: unknown }>;
   let refreshEmitted: boolean;
   let vfo1Enabled: boolean;
@@ -112,13 +117,19 @@ describe("VaultCollectionActionsService", () => {
     cipherService.clear.mockResolvedValue(undefined);
 
     selectedCollection$ = new BehaviorSubject<TreeNode<CollectionAdminView> | undefined>(undefined);
+    allCollections$ = new Subject();
+    filter$ = new BehaviorSubject({ organizationId: ORG_ID });
     messageSubject = new Subject();
 
     accountService.activeAccount$ = of({ id: USER_ID } as any);
-    routedVaultFilterService.filter$ = of({ organizationId: ORG_ID } as any);
+    routedVaultFilterService.filter$ = filter$;
     organizationService.organizations$.mockReturnValue(of([organization]));
     Object.defineProperty(vaultCollectionService, "selectedCollection$", {
       get: () => selectedCollection$,
+      configurable: true,
+    });
+    Object.defineProperty(vaultCollectionService, "allCollectionsWithoutUnassigned$", {
+      get: () => allCollections$,
       configurable: true,
     });
 
@@ -523,6 +534,79 @@ describe("VaultCollectionActionsService", () => {
       messageSubject.next({ command: "loggedIn" });
 
       expect(refreshEmitted).toBe(false);
+    });
+  });
+
+  // DESIGN.md, "Thrown out of a shared folder by a sync".
+  describe("Keykeeper: the open shared folder when the organization's list is loaded again", () => {
+    const ovens = buildCollection({ id: "ovens" as CollectionId });
+    const fridges = buildCollection({ id: "fridges" as CollectionId });
+
+    it("goes to all of them when it isn't there anymore", () => {
+      filter$.next({ organizationId: ORG_ID, collectionId: "ovens" });
+      allCollections$.next([ovens, fridges]);
+      expect(router.navigate).not.toHaveBeenCalled();
+
+      allCollections$.next([fridges]);
+
+      expect(router.navigate).toHaveBeenCalledTimes(1);
+      expect(router.navigate).toHaveBeenCalledWith([], {
+        queryParams: { collectionId: null, sharedFolderId: null },
+        queryParamsHandling: "merge",
+        replaceUrl: true,
+      });
+    });
+
+    it.each([
+      ["a folder that's still there", { collectionId: "ovens" }],
+      ["all of them", { collectionId: All }],
+      ["the unassigned items", { collectionId: Unassigned }],
+      ["the top of the page", {}],
+      ["the trash", { type: "trash" }],
+    ])("stays at %s", (_where, open) => {
+      filter$.next({ organizationId: ORG_ID, ...open });
+
+      allCollections$.next([ovens]);
+
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it("stays until the list is there, and when it couldn't be loaded", () => {
+      filter$.next({ organizationId: ORG_ID, collectionId: "ovens" });
+      expect(router.navigate).not.toHaveBeenCalled();
+
+      const failed = new Error("Failed to fetch");
+      allCollections$.error(failed);
+
+      expect(router.navigate).not.toHaveBeenCalled();
+      expect(logService.error).toHaveBeenCalledWith(failed);
+    });
+
+    it("stays when the list is empty, as an answer that isn't a list reads", () => {
+      filter$.next({ organizationId: ORG_ID, collectionId: "ovens" });
+
+      allCollections$.next([]);
+
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it("leaves an item's window open, and its item in the address", () => {
+      filter$.next({ organizationId: ORG_ID, collectionId: "ovens" });
+
+      allCollections$.next([fridges]);
+
+      const [, extras] = router.navigate.mock.calls[0];
+      expect(Object.keys(extras!.queryParams!).sort()).toEqual(["collectionId", "sharedFolderId"]);
+      expect(extras!.queryParamsHandling).toBe("merge");
+      expect(dialogService.closeAll).not.toHaveBeenCalled();
+    });
+
+    it("waits for the list of the organization that's opened next", () => {
+      allCollections$.next([ovens]);
+
+      filter$.next({ organizationId: "org-2", collectionId: "coffee" });
+
+      expect(router.navigate).not.toHaveBeenCalled();
     });
   });
 });

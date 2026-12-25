@@ -28,6 +28,12 @@ done
 for s in 19 38; do
   render "#6F9A8F" "$s" "$OUT/browser/icon${s}_locked.png"
 done
+# With a dot, when the site that's open has a password to change.
+for s in 19 38; do
+  square "$COLOR" |
+    sed 's#</svg>#<circle cx="23" cy="25.5" r="6.5" fill="\#FFFFFF"/><circle cx="23" cy="25.5" r="5" fill="\#C01176"/></svg>#' |
+    rsvg-convert -w "$s" -h "$s" -o "$OUT/browser/berry$s.png"
+done
 # Safari toolbar icons are template images: black on transparent.
 render "#000000" 18 "$OUT/browser/icon18_safari.png"
 render "#000000" 36 "$OUT/browser/icon18_safari@2x.png"

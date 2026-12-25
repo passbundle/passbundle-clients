@@ -233,6 +233,36 @@ describe("DefaultRegistrationFinishService", () => {
       expect("keykeeperStrict" in registerCall).toBe(false);
     });
 
+    // Keykeeper: an emailed invitation's sign-up asks for a name itself.
+    it("sends the name given, only when there is one, and never through the SDK, which can't", async () => {
+      legacyCompatKeyService.makeUserKey.mockResolvedValue([userKey, userKeyEncString]);
+      legacyCompatKeyService.makeKeyPair.mockResolvedValue(userKeyPair);
+      accountApiService.registerFinish.mockResolvedValue();
+      const named = (name?: string) =>
+        service.finishRegistration(
+          email,
+          passwordInputResult,
+          emailVerificationToken,
+          ...([
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+          ] as const),
+          name,
+        );
+
+      await named();
+      expect("keykeeperName" in accountApiService.registerFinish.mock.calls[0][0]).toBe(false);
+
+      configService.getFeatureFlag.mockResolvedValue(true);
+      await named("Maria Reyes");
+      expect(accountApiService.registerFinish.mock.calls[1][0].keykeeperName).toBe("Maria Reyes");
+    });
+
     it("uses the given user key and encrypted user key and sends proof hash and wrap when a recovery code is given", async () => {
       const givenBytes = new Uint8Array(64).fill(7);
       const givenUserKey = new SymmetricCryptoKey(givenBytes) as UserKey;

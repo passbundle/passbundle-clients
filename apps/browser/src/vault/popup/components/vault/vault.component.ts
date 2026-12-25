@@ -12,6 +12,8 @@ import {
   Injector,
   OnDestroy,
   OnInit,
+  Signal,
+  viewChild,
 } from "@angular/core";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterModule } from "@angular/router";
@@ -33,6 +35,7 @@ import {
 
 import { CollectionService } from "@bitwarden/admin-console/common";
 import { KeykeeperRecoveryBannersComponent } from "@bitwarden/angular/auth/keykeeper/recovery-notices/recovery-banners.component";
+import { KeykeeperWaitingToJoinComponent } from "@bitwarden/angular/auth/keykeeper/waiting-to-join/waiting-to-join.component";
 import {
   KeykeeperPlanBannersComponent,
   KeykeeperPricingLinkComponent,
@@ -77,7 +80,6 @@ import {
   ALL_ITEMS_SCOPE,
   DecryptionFailureDialogComponent,
   DefaultVaultItemsTransferService,
-  NewExperienceDialogService,
   resolveVaultScope,
   type VaultScope,
   VaultItemsTransferService,
@@ -90,6 +92,7 @@ import { CurrentAccountComponent } from "../../../../auth/popup/account-switchin
 import { KeykeeperBrowserAutofillNoticeComponent } from "../../../../keykeeper/popup/browser-autofill-notice.component";
 import { KeykeeperTwoStepNeededComponent } from "../../../../keykeeper/popup/two-step-needed.component";
 import { KeykeeperTwoStepNudgeComponent } from "../../../../keykeeper/popup/two-step-nudge.component";
+import { KeykeeperWayBackReminderComponent } from "../../../../keykeeper/popup/way-back-reminder.component";
 import { PopOutComponent } from "../../../../platform/popup/components/pop-out.component";
 import { PopupFooterComponent } from "../../../../platform/popup/layout/popup-footer.component";
 import { PopupPageComponent } from "../../../../platform/popup/layout/popup-page.component";
@@ -129,9 +132,8 @@ const VaultState = {
 
 type VaultState = UnionOfValues<typeof VaultState>;
 
-// Resolved against the popup document at the extension root, not this file.
-const NEW_EXPERIENCE_LIGHT_IMG = "../../../../images/new-experience/new-experience.light.png";
-const NEW_EXPERIENCE_DARK_IMG = "../../../../images/new-experience/new-experience.dark.png";
+/** Keykeeper: a notice that says whether it's showing, or null while it doesn't know. */
+type KeykeeperNotice = { readonly showing: Signal<boolean | null> };
 
 // FIXME(https://bitwarden.atlassian.net/browse/CL-764): Migrate to OnPush
 // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection
@@ -143,6 +145,8 @@ const NEW_EXPERIENCE_DARK_IMG = "../../../../images/new-experience/new-experienc
     KeykeeperPlanBannersComponent,
     KeykeeperPricingLinkComponent,
     KeykeeperTwoStepNeededComponent,
+    KeykeeperWaitingToJoinComponent,
+    KeykeeperWayBackReminderComponent,
     KeykeeperTwoStepNudgeComponent,
     KeykeeperBrowserAutofillNoticeComponent,
     BlockedInjectionBanner,
@@ -253,6 +257,39 @@ export class VaultComponent implements OnInit, OnDestroy {
     this.vaultPopupItemsService.filteredCiphers$.pipe(map((ciphers) => ciphers.length)),
     { initialValue: 0 },
   );
+  /** Keykeeper: whether the page in front has logins to fill, which reminders step aside for. */
+  protected readonly hasLoginsToFill = toSignal(
+    this.vaultPopupItemsService.autoFillCiphers$.pipe(map((ciphers) => ciphers.length > 0)),
+    { initialValue: true },
+  );
+
+  /**
+   * Keykeeper: whose turn it is among the notices about the person's own account and upstream's
+   * welcome, and null while the ones before haven't said. They stand over the list and take the
+   * room it has, so one shows at a time, first what keeps them out of an organization (DESIGN.md,
+   * "Nobody signs up without a way back in, or being told", "The reminder"). The reminder keeps
+   * its turn while it steps aside for logins to fill, which need the room more.
+   */
+  protected readonly noticeTurn = computed(() => {
+    const inTurn = [
+      ["twoStepNeeded", this.twoStepNeeded()],
+      ["waitingToJoin", this.waitingToJoin()],
+      ["twoStepNudge", this.twoStepNudge()],
+      ["wayBackReminder", this.wayBackReminder()],
+    ] as const;
+    for (const [name, notice] of inTurn) {
+      const showing = notice?.showing();
+      if (showing !== false) {
+        return showing ? name : null;
+      }
+    }
+    return "welcome";
+  });
+  private readonly twoStepNeeded = viewChild<KeykeeperNotice>("twoStepNeeded");
+  private readonly waitingToJoin = viewChild<KeykeeperNotice>("waitingToJoin");
+  private readonly twoStepNudge = viewChild<KeykeeperNotice>("twoStepNudge");
+  private readonly wayBackReminder = viewChild<KeykeeperNotice>("wayBackReminder");
+
   protected readonly moveToFolder = () => this.selection.moveToFolder();
   protected readonly archive = () => this.selection.archive();
   protected readonly moveToTrash = () => this.selection.moveToTrash();
@@ -336,7 +373,6 @@ export class VaultComponent implements OnInit, OnDestroy {
 
   private readonly activatedRoute = inject(ActivatedRoute);
   private readonly vaultNavService = inject(VaultNavService);
-  private readonly newExperienceDialogService = inject(NewExperienceDialogService);
 
   /** The account's vaults; `undefined` until they load. */
   private readonly vaultNav = toSignal(
@@ -467,12 +503,6 @@ export class VaultComponent implements OnInit, OnDestroy {
   async ngOnInit() {
     this.activeUserId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
 
-    // Read before the call below marks it dismissed, so this reflects whether the user had already
-    // been through onboarding when they opened the popup.
-    const onboardingWelcomeDismissed = await firstValueFrom(
-      this.introCarouselService.introCarouselState$,
-    );
-
     await this.introCarouselService.setIntroCarouselDismissed();
 
     this.cipherService
@@ -542,25 +572,8 @@ export class VaultComponent implements OnInit, OnDestroy {
 
     this.readySubject.next(true);
 
-    await this.openNewExperienceDialog(this.activeUserId, onboardingWelcomeDismissed);
-  }
-
-  /**
-   * Opens the new experience dialog once, for accounts that predate the GA release.
-   *
-   * Gated on the intro carousel — the extension's onboarding welcome — so a user who has not yet
-   * been introduced to the product is not told what changed about it. The remaining rules are
-   * shared with web and desktop, and live in {@link NewExperienceDialogService}.
-   */
-  private async openNewExperienceDialog(userId: UserId, onboardingWelcomeDismissed: boolean) {
-    if (!onboardingWelcomeDismissed) {
-      return;
-    }
-
-    await this.newExperienceDialogService.conditionallyOpen(userId, {
-      lightImgSrc: NEW_EXPERIENCE_LIGHT_IMG,
-      darkImgSrc: NEW_EXPERIENCE_DARK_IMG,
-    });
+    // Keykeeper: upstream announces its own redesign here, with pictures of its
+    // own product. Ours doesn't.
   }
 
   ngOnDestroy() {

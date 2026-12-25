@@ -2,6 +2,7 @@ import { FormBuilder } from "@angular/forms";
 import { Router } from "@angular/router";
 import { mock, MockProxy } from "jest-mock-extended";
 
+import { KeykeeperWayBackService } from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
 import { DialogService, ToastService } from "@bitwarden/components";
 
 import { KeykeeperMspApiService } from "../msp/msp-api.service";
@@ -20,6 +21,7 @@ describe("New organization", () => {
   let router: MockProxy<Router>;
   let detour: MockProxy<KeykeeperTwoStepDetour>;
   let dialogs: MockProxy<DialogService>;
+  let wayBack: MockProxy<KeykeeperWayBackService>;
   let page: any;
 
   beforeEach(() => {
@@ -31,6 +33,8 @@ describe("New organization", () => {
     detour = mock<KeykeeperTwoStepDetour>();
     detour.take.mockReturnValue(null);
     dialogs = mock<DialogService>();
+    wayBack = mock<KeykeeperWayBackService>();
+    wayBack.load.mockResolvedValue(null);
     page = new KeykeeperCreateOrganizationComponent(
       new FormBuilder(),
       api,
@@ -38,6 +42,7 @@ describe("New organization", () => {
       mock<ToastService>(),
       dialogs,
       detour,
+      wayBack,
     );
   });
 
@@ -75,5 +80,34 @@ describe("New organization", () => {
     await page.ngOnInit();
 
     expect(page.form.getRawValue()).toEqual({ name: "Okafor family", preset: "family" });
+  });
+
+  it.each([
+    [{ none: true, remind: true }, "none", true],
+    // "No thanks" on the vault page doesn't make this page's promise cover them.
+    [{ none: true, remind: false }, "none", true],
+    [{ none: false, remind: false }, "there", false],
+    // The server didn't say, and the page still promises account recovery.
+    [null, "unknown", true],
+  ])("knows whether its maker has a way back (%j)", async (found, is, says) => {
+    wayBack.load.mockResolvedValue(
+      found && { byOrganization: false, waitingFor: null, onlyOwnerOf: [], ...found },
+    );
+    expect(page.saysNoWayBack()).toBe(false);
+    await page.ngOnInit();
+    expect(page.wayBackIs()).toBe(is);
+    expect(page.saysNoWayBack()).toBe(says);
+  });
+
+  it("leaves to make a recovery code, keeping the form", async () => {
+    page.form.setValue({ name: "Harbor Print Co", preset: "business" });
+    await page.makeRecoveryCode();
+    expect(detour.start).toHaveBeenCalledWith({
+      path: "/create-organization",
+      label: "New organization",
+      name: "Harbor Print Co",
+      preset: "business",
+      recoveryCode: true,
+    });
   });
 });

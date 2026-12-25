@@ -454,6 +454,10 @@ function apply() {
     ["provider-portal.ts", "const ProviderPortalLogo", "logo-nav.svg"],
     ["secrets-manager.ts", "const SecretsManagerLogo", "logo-nav.svg"],
     ["bitwarden-icon.ts", "export const BitwardenIcon", "icon-square.svg"],
+    // Only for upstream's coming left menu and its test builds, but in our code.
+    ["side-nav-logo.ts", "const SideNavLogo", "logo-nav.svg"],
+    ["side-nav-logo-beta.ts", "const SideNavLogoBeta", "logo-nav.svg"],
+    ["bitwarden-logo-beta.icon.ts", "export const BitwardenLogoBeta", "wordmark-themed.svg"],
   ];
   for (const [file, declaration, asset] of svgModules) {
     const markup = fs.readFileSync(path.join(GEN, asset), "utf8");

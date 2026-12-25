@@ -222,10 +222,6 @@ export class ProductSwitcherService {
             name: "Secrets Manager",
             icon: "bwi-cli",
             appRoute: ["/sm", smOrg?.id],
-            marketingRoute: {
-              route: "/sm-landing",
-              external: false,
-            },
             isActive: this.router.url.includes("/sm/"),
             otherProductOverrides: {
               name: vfo1Enabled ? this.i18nService.t("getSecretsManager") : undefined,

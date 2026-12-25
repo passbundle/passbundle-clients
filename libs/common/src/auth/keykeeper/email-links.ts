@@ -13,7 +13,7 @@
 import { ApiService } from "../../abstractions/api.service";
 
 import { KeykeeperLocationSource } from "./new-device-check";
-import { keykeeperParseServerDate } from "./recovery-request";
+import { keykeeperNames, keykeeperParseServerDate } from "./recovery-request";
 import { keykeeperParseLocationSource } from "./sign-ins";
 
 /** An email link's token: 32 random bytes, base64url without padding. */
@@ -41,13 +41,14 @@ export type KeykeeperCanceledByEmail = {
  * Upstream's emailed delete link (`POST /api/accounts/delete-recover-token`
  * with the link's user id and token), which starts a 7-day wait instead of
  * deleting: when the account will be deleted, the request's end, or null when
- * the answer doesn't say. The same end comes back for a link followed again
- * while it waits.
+ * the answer doesn't say; and the organizations that keep the account, since
+ * its person is their only owner. The same comes back for a link followed
+ * again while it waits.
  */
 export async function keykeeperDeleteByEmailLink(
   api: Pick<ApiService, "send">,
   link: { userId: string; token: string },
-): Promise<{ endsAt: string | null }> {
+): Promise<{ endsAt: string | null; onlyOwnerOf: string[] }> {
   const r = await api.send(
     "POST",
     "/accounts/delete-recover-token",
@@ -57,6 +58,7 @@ export async function keykeeperDeleteByEmailLink(
   );
   return {
     endsAt: keykeeperParseServerDate(r?.endsAt) == null ? null : (r.endsAt as string),
+    onlyOwnerOf: keykeeperNames(r?.onlyOwnerOf),
   };
 }
 

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
 import { Router } from "@angular/router";
 
+import { KeykeeperWaitingToJoinComponent } from "@bitwarden/angular/auth/keykeeper/waiting-to-join/waiting-to-join.component";
 import {
   DefaultImportMetadataService,
   ImportMetadataServiceAbstraction,
@@ -108,7 +109,12 @@ const SOURCES: Source[] = [
 @Component({
   selector: "app-keykeeper-setup-import",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SharedModule, ImportComponent, KeykeeperBrowserImportComponent],
+  imports: [
+    SharedModule,
+    ImportComponent,
+    KeykeeperBrowserImportComponent,
+    KeykeeperWaitingToJoinComponent,
+  ],
   providers: [
     ...ImporterProviders,
     safeProvider({
@@ -119,6 +125,8 @@ const SOURCES: Source[] = [
   ],
   template: `
     <section class="tw-mx-auto tw-mt-4 tw-max-w-3xl" data-testid="setup-import">
+      <!-- Before anyone imports, where their organization's logins are. -->
+      <auth-keykeeper-waiting-to-join where="in your vault" />
       @if (source(); as s) {
         <button
           type="button"

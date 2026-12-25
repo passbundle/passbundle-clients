@@ -169,7 +169,6 @@ module.exports.buildConfig = function buildConfig(params) {
         { from: path.resolve(__dirname, "src/app-id.json") },
         { from: path.resolve(__dirname, "src/images"), to: "images" },
         { from: path.resolve(__dirname, "src/images/icons"), to: "images" },
-        { from: path.resolve(__dirname, "src/videos"), to: "videos" },
         { from: path.resolve(__dirname, "src/locales"), to: "locales" },
         {
           from: path.resolve(__dirname, "../../node_modules/qrious/dist/qrious.min.js"),

@@ -3167,6 +3167,24 @@
   "keykeeperMasterPasswordGuide": {
     "message": "Long beats complicated. Write a sentence or phrase only you would think of, at least 15 characters. Spaces are fine. We can't reset it, so make it one you'll remember."
   },
+  "keykeeperMasterPasswordGuideLonger": {
+    "message": "Long beats complicated. Write a sentence or phrase only you would think of, at least $COUNT$ characters. Spaces are fine. We can't reset it, so make it one you'll remember.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "20"
+      }
+    }
+  },
+  "keykeeperMasterPasswordGuideJoining": {
+    "message": "Long beats complicated. Write a sentence or phrase only you would think of, at least $COUNT$ characters. Spaces are fine. PassBundle can't reset it, so make it one you'll remember.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "15"
+      }
+    }
+  },
   "keykeeperMspBillingWhoPays": {
     "message": "Who pays for $CLIENT$",
     "placeholders": {
@@ -3296,6 +3314,81 @@
   },
   "keykeeperConfirmOrgPasskeyAskAgain": {
     "message": "Confirm it's you to change when this organization's people are asked again before signing in with a passkey."
+  },
+  "keykeeperYourInvitation": {
+    "message": "Your invitation"
+  },
+  "keykeeperYourInvitationTo": {
+    "message": "Your invitation to $SERVER$",
+    "placeholders": {
+      "server": {
+        "content": "$1",
+        "example": "Harbor IT's passwords"
+      }
+    }
+  },
+  "keykeeperYourInvitationSubtitle": {
+    "message": "Choose the master password for $EMAIL$. It opens your vault, and only you know it.",
+    "placeholders": {
+      "email": {
+        "content": "$1",
+        "example": "dana@example.com"
+      }
+    }
+  },
+  "keykeeperNoAnswer": {
+    "message": "The server didn't answer. Check your connection, then try again."
+  },
+  "keykeeperInvitationEndedTitle": {
+    "message": "This invitation has ended"
+  },
+  "keykeeperInvitationEnded": {
+    "message": "If you've already joined, sign in. If not, it ran out of time or was canceled: ask whoever sent it for a new one."
+  },
+  "keykeeperYourName": {
+    "message": "Your name (optional)"
+  },
+  "keykeeperYourNameHint": {
+    "message": "People you share with see it next to your email address."
+  },
+  "keykeeperIfForgottenOwnersAndAdmins": {
+    "message": "If you forget your master password, $ORGANIZATION$'s owners and admins can reset it, once you've been let in.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperIfForgottenOwners": {
+    "message": "If you forget your master password, another owner of $ORGANIZATION$ can reset it, once you've been let in.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperIfForgottenNobody": {
+    "message": "If you forget your master password, nobody can reset it for you, $ORGANIZATION$ included. Once you're signed in, make a recovery code in Settings, Security, Getting back in.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperIfForgottenFirstPassword": {
+    "message": "If you forget your master password, nobody can reset it for you. Once you're signed in, you can make a recovery code in the web vault: Settings, Security, Getting back in."
+  },
+  "keykeeperIfForgottenStrict": {
+    "message": "$ORGANIZATION$ keeps Strict on for its members: if you forget your master password, nobody can get you back in, and your vault is gone.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
   },
   "keykeeperSignUpRecoveryTitle": {
     "message": "If you forget your master password"
@@ -3589,6 +3682,39 @@
   "keykeeperForgotSignsOutHere": {
     "message": "Getting back in with your recovery code starts signed out. Signing out removes your vault from this device, with its PIN and biometric unlock. If either still opens your vault, use it instead."
   },
+  "keykeeperForgotNoCode": {
+    "message": "If you don't have a recovery code"
+  },
+  "keykeeperForgotAskCompany": {
+    "message": "Ask an owner or admin of your company. If its account recovery covers you, they can set a new master password for you."
+  },
+  "keykeeperForgotAskEmergencyContact": {
+    "message": "If you gave someone emergency access, ask them to request it. They can get into your vault once the wait you chose is over."
+  },
+  "keykeeperForgotOtherDevice": {
+    "message": "If one of your devices still opens your vault with a PIN, your fingerprint, or your face, copy your passwords from there before you sign out of it."
+  },
+  "keykeeperForgotNobody": {
+    "message": "If none of these is possible, for example because you're your company's only owner, nobody can open your vault. The people who run PassBundle don't have your master password and can't reset it."
+  },
+  "keykeeperStartOverHelp": {
+    "message": "What we can do is help you start again with an empty vault."
+  },
+  "keykeeperStartOverHelpOwnServer": {
+    "message": "The person who runs this server can help you start again with an empty vault."
+  },
+  "keykeeperOnlyOwnerHelp": {
+    "message": "If you can't sign in to do that, we can help."
+  },
+  "keykeeperOnlyOwnerHelpOwnServer": {
+    "message": "If you can't sign in to do that, ask the person who runs this server."
+  },
+  "keykeeperContactUs": {
+    "message": "Contact us"
+  },
+  "keykeeperBackToSignIn": {
+    "message": "Back to sign in"
+  },
   "keykeeperRecoveryUseMyCode": {
     "message": "Use my recovery code"
   },
@@ -3880,6 +4006,15 @@
   },
   "keykeeperGettingBackInStrictOrgRecovery": {
     "message": "Your organization can still reset your master password."
+  },
+  "keykeeperGettingBackInOrgOnceIn": {
+    "message": "$ORGANIZATION$ can reset your master password once it has let you in.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
   },
   "keykeeperGettingBackInStrictTurnOffBody": {
     "message": "Turning Strict off takes 7 days, and every device and your email are told first."
@@ -4365,6 +4500,40 @@
   },
   "keykeeperDeleteByEmailStarted": {
     "message": "Your account will be deleted in 7 days. Every device you're signed in on, and your email, can keep it until then."
+  },
+  "keykeeperDeleteCanKeep": {
+    "message": "To cancel this request, use the link in your email, or any device you're signed in on."
+  },
+  "keykeeperDeleteOnlyOwner": {
+    "message": "You're the only owner of $NAME$, so your account won't be deleted unless you first make someone else an owner or delete $NAME$.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperDeleteOnlyOwnerOfSeveral": {
+    "message": "You're the only owner of $NAMES$, so your account won't be deleted unless you first make someone else an owner of each or delete them.",
+    "placeholders": {
+      "names": {
+        "content": "$1",
+        "example": "Harbor Dental and Lopez Family"
+      }
+    }
+  },
+  "keykeeperDeleteOnlyOwnerUntil": {
+    "message": "If you do that before $DATE$ at $TIME$, it will be deleted then.",
+    "placeholders": {
+      "date": {
+        "content": "$1",
+        "example": "December 31"
+      },
+      "time": {
+        "content": "$2",
+        "example": "6:33 PM"
+      }
+    }
   },
   "keykeeperDeleteByEmailStartedOn": {
     "message": "Your account will be deleted on $DATE$ at $TIME$. Every device you're signed in on, and your email, can keep it until then.",

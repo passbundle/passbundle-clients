@@ -72,6 +72,18 @@ describe("web import routes", () => {
   });
 });
 
+// Keykeeper: upstream's pages about its own products, with its name and logo in
+// their videos and pictures (DESIGN.md, "Upstream's pictures of its own product").
+describe("upstream's own pages", () => {
+  it.each(["setup-extension", "sm-landing", "request-sm-access"])("has no %s", (path) => {
+    TestBed.configureTestingModule({
+      imports: [OssRoutingModule],
+      providers: [{ provide: ConfigService, useValue: { getFeatureFlag$: jest.fn() } }],
+    });
+    expect(findRoute(TestBed.inject(Router).config, path)).toEqual([]);
+  });
+});
+
 // Keykeeper: no master password hint (DESIGN.md, "No master password hint (D64)").
 describe("web password hint route", () => {
   it("goes to sign-in", () => {

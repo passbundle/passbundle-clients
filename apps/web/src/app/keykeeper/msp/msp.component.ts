@@ -844,7 +844,9 @@ const CLIENT_FEATURES = {
                 <tr bitRow [attr.data-testid]="'msp-staff-' + person.email">
                   <td bitCell>
                     <div>{{ person.name || person.email }}</div>
-                    <div class="tw-text-sm tw-text-muted">{{ person.email }}</div>
+                    @if (person.name) {
+                      <div class="tw-text-sm tw-text-muted">{{ person.email }}</div>
+                    }
                     <!-- Keykeeper: their fingerprint phrase, to compare with theirs (DESIGN.md, "Key fingerprints"). -->
                     @if (phrases().get(person.userId); as phrase) {
                       <div class="tw-mt-1 tw-text-sm" data-testid="msp-staff-fingerprint">

@@ -12,6 +12,7 @@ import {
   CollectionService,
   OrganizationUserApiService,
 } from "@bitwarden/admin-console/common";
+import { KeykeeperWayBackService } from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
 import { SearchPipe } from "@bitwarden/angular/pipes/search.pipe";
 import { VaultProfileService } from "@bitwarden/angular/vault/services/vault-profile.service";
 import { AuthRequestServiceAbstraction, LogoutService } from "@bitwarden/auth/common";
@@ -208,6 +209,10 @@ describe("VaultComponent", () => {
           provide: KeykeeperFamilyLinkService,
           useValue: { legacyContactSuggestion: () => Promise.resolve(false) },
         },
+        {
+          provide: KeykeeperWayBackService,
+          useValue: { load: () => Promise.resolve(null) },
+        },
         // Keykeeper: the two-step login notice asks who's waiting.
         {
           provide: KeykeeperMspApiService,
@@ -221,7 +226,8 @@ describe("VaultComponent", () => {
         { provide: BillingApiServiceAbstraction, useValue: mock<BillingApiServiceAbstraction>() },
         { provide: OrganizationWarningsService, useValue: mock<OrganizationWarningsService>() },
         { provide: PremiumUpgradePromptService, useValue: mock<PremiumUpgradePromptService>() },
-        { provide: SyncService, useValue: mock<SyncService>() },
+        // Keykeeper: what someone who just joined waits for is asked again after a sync.
+        { provide: SyncService, useValue: mock<SyncService>({ lastSync$: () => EMPTY }) },
         {
           provide: ConfigService,
           useValue: {

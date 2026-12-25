@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, OnInit, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, OnInit, signal } from "@angular/core";
 import { FormBuilder, Validators } from "@angular/forms";
 import { Router } from "@angular/router";
 
+import { KeykeeperWayBackService } from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { DialogService, ToastService } from "@bitwarden/components";
 
@@ -28,15 +29,10 @@ import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
     <app-header></app-header>
     <bit-container>
       <p bitTypography="body1">
-        An organization shares items with the people you invite. Invite them from its Members page:
-        they get in as soon as they accept, unless you ask for approval in its settings, under
-        Joining and security.
-      </p>
-      <!-- Keykeeper: the way into the MSP console for someone who isn't on an MSP yet. -->
-      <p bitTypography="body2" data-testid="create-org-msp">
-        Run IT for several companies?
-        <a bitLink routerLink="/msp">Set up your MSP</a> instead: one console for every client, with
-        default policies, templates, and an install command for each.
+        An organization shares items with the people you invite. Invite them from its Members page.
+        Once they accept, they get in while you, or another owner or admin, have PassBundle open in
+        a browser. To approve each person first, change that in its settings, under Joining and
+        security.
       </p>
       <form [formGroup]="form" [bitSubmit]="submit" class="tw-max-w-xl">
         <bit-form-field>
@@ -62,6 +58,23 @@ import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
             >
           </bit-radio-button>
         </bit-radio-group>
+        @if (form.controls.preset.value === "business" && saysNoWayBack()) {
+          <bit-callout type="info" [title]="null" data-testid="create-org-way-back">
+            <p>
+              Account recovery covers the people you invite, not you. While you're the only owner,
+              nobody can reset your master password if you forget it.
+              @if (wayBackIs() === "unknown") {
+                If you have no recovery code, make one, and once
+              } @else {
+                Make a recovery code, and once
+              }
+              you've made the organization, invite a second owner on its Members page.
+            </p>
+            <button bitButton buttonType="secondary" type="button" (click)="makeRecoveryCode()">
+              Make a recovery code
+            </button>
+          </bit-callout>
+        }
         @if (form.controls.preset.value === "business" && needsTwoStep()) {
           <bit-callout type="warning" [title]="null" data-testid="create-org-two-step">
             <p>
@@ -79,12 +92,27 @@ import { KeykeeperTwoStepDetour } from "../two-step-setup/two-step-detour";
           Create organization
         </button>
       </form>
+      <!-- Keykeeper: the way into the MSP console for someone who isn't on an MSP
+           yet. Few people here are one, so it's last. -->
+      <p bitTypography="body2" class="tw-mt-8 tw-text-muted" data-testid="create-org-msp">
+        For IT companies with several clients:
+        <a bitLink routerLink="/msp">Set up your MSP</a>
+      </p>
     </bit-container>
   `,
 })
 export class KeykeeperCreateOrganizationComponent implements OnInit {
   /** Keykeeper: no two-step login that counts for an owner yet (DESIGN.md, "Two-step login for admins"). */
   protected readonly needsTwoStep = signal(false);
+  /**
+   * Keykeeper: whether anything gets them back in if they forget their master
+   * password (keykeeper/way-back). When the server doesn't say, the page still
+   * tells them its account recovery won't.
+   */
+  protected readonly wayBackIs = signal<"asking" | "there" | "none" | "unknown">("asking");
+  protected readonly saysNoWayBack = computed(
+    () => this.wayBackIs() === "none" || this.wayBackIs() === "unknown",
+  );
   protected readonly form = this.formBuilder.nonNullable.group({
     name: ["", [Validators.required, Validators.maxLength(100)]],
     preset: this.formBuilder.nonNullable.control<OrganizationPreset>("business"),
@@ -97,6 +125,7 @@ export class KeykeeperCreateOrganizationComponent implements OnInit {
     private readonly toastService: ToastService,
     private readonly dialogService: DialogService,
     private readonly twoStepDetour: KeykeeperTwoStepDetour,
+    private readonly wayBack: KeykeeperWayBackService,
   ) {}
 
   async ngOnInit() {
@@ -105,7 +134,14 @@ export class KeykeeperCreateOrganizationComponent implements OnInit {
     if (back != null) {
       this.form.setValue({ name: back.name, preset: back.preset ?? "business" });
     }
-    await this.checkTwoStep();
+    await Promise.all([
+      this.checkTwoStep(),
+      this.wayBack
+        .load()
+        .then((found) =>
+          this.wayBackIs.set(found == null ? "unknown" : found.none ? "none" : "there"),
+        ),
+    ]);
   }
 
   /** Whether the person has two-step login that counts; unknown counts as yes, and the server decides. */
@@ -121,11 +157,21 @@ export class KeykeeperCreateOrganizationComponent implements OnInit {
 
   /** To the Two-step login page, with a way back here that keeps the form. */
   protected async setUpTwoStep() {
+    await this.leaveFor({});
+  }
+
+  /** To Getting back in, with a way back here that keeps the form. */
+  protected async makeRecoveryCode() {
+    await this.leaveFor({ recoveryCode: true });
+  }
+
+  private async leaveFor(why: { recoveryCode?: boolean }) {
     await this.twoStepDetour.start({
       path: "/create-organization",
       label: "New organization",
       name: this.form.controls.name.value,
       preset: this.form.controls.preset.value,
+      ...why,
     });
   }
 

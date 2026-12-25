@@ -25,19 +25,52 @@
       </button>
     }
   }
+  @case (RegistrationFinishViewState.KeykeeperNoAnswer) {
+    <p data-testid="keykeeper-invitation-no-answer">{{ "keykeeperNoAnswer" | i18n }}</p>
+    <button
+      bitButton
+      type="button"
+      buttonType="primary"
+      block
+      (click)="keykeeperTryAgain()"
+      data-testid="keykeeper-try-again"
+    >
+      {{ "keykeeperRecoveryCodeTryAgain" | i18n }}
+    </button>
+  }
   @default {
     <!-- Keykeeper: keep the master password form mounted while the recovery
          steps are shown so Back returns with what was typed intact. -->
     <div [hidden]="viewState() !== RegistrationFinishViewState.PasswordForm">
+      @if (keykeeperAsksName) {
+        <bit-form-field>
+          <bit-label>{{ "keykeeperYourName" | i18n }}</bit-label>
+          <input
+            bitInput
+            type="text"
+            autocomplete="name"
+            [attr.maxlength]="keykeeperNameMax"
+            [formControl]="keykeeperName"
+            data-testid="keykeeper-sign-up-name"
+          />
+          <bit-hint>{{ "keykeeperYourNameHint" | i18n }}</bit-hint>
+        </bit-form-field>
+      }
       <auth-input-password
         [email]="email"
         [keykeeperAccount]="keykeeperAccount ?? undefined"
+        [keykeeperOrganizationResets]="keykeeperInvitation?.resetBy != null"
         [flow]="inputPasswordFlow"
         [masterPasswordPolicyOptions]="masterPasswordPolicyOptions"
         [loading]="submitting"
         [primaryButtonText]="{ key: 'createAccount' }"
         (onPasswordFormSubmit)="handlePasswordFormSubmit($event)"
       ></auth-input-password>
+      @if (keykeeperIfForgotten; as line) {
+        <p bitTypography="body2" class="tw-mt-4 tw-mb-0" data-testid="keykeeper-if-forgotten">
+          {{ line.key | i18n: line.organization }}
+        </p>
+      }
     </div>
     @if (
       viewState() === RegistrationFinishViewState.RecoverySteps &&

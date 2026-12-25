@@ -30,7 +30,10 @@ import {
   RestrictedCipherType,
   RestrictedItemTypesService,
 } from "@bitwarden/common/vault/services/restricted-item-types.service";
-import { CipherViewLikeUtils } from "@bitwarden/common/vault/utils/cipher-view-like-utils";
+import {
+  CipherViewLike,
+  CipherViewLikeUtils,
+} from "@bitwarden/common/vault/utils/cipher-view-like-utils";
 
 import { InlineMenuFieldQualificationService } from "../../../autofill/services/inline-menu-field-qualification.service";
 import { BrowserApi } from "../../../platform/browser/browser-api";
@@ -377,6 +380,118 @@ describe("VaultPopupItemsService", () => {
         expect(ciphers[0].name).toBe(searchText);
         expect(ciphers.length).toBe(1);
         done();
+      });
+    });
+  });
+
+  // Keykeeper: the page has more than one listener on these lists, in no fixed order.
+  describe.each<[string, { url: string } | null]>([
+    ["in a popout, which has no page to fill", null],
+    ["over a page", { url: "https://shop.example.com" }],
+  ])("the autofill list and the favorites, %s", (_where, page) => {
+    type List = "autoFillCiphers$" | "favoriteCiphers$" | "loading$";
+    /** Which items each page's logins are: 0 and 1, or 2 and 3. */
+    const fills: Record<string, string[]> = {
+      "https://shop.example.com": ["0", "1"],
+      "https://bank.example.com": ["2", "3"],
+    };
+    let tab$: BehaviorSubject<{ url: string } | null>;
+    let items$: BehaviorSubject<CipherView[]>;
+
+    const idsOf = (ciphers: CipherViewLike[]) => ciphers.map((c) => uuidAsString(c.id!)).sort();
+    /** The vault's items, each time as new objects, as a sync makes them. */
+    const items = (...favorites: string[]) =>
+      Object.values(cipherFactory(10)).map((cipher) => {
+        cipher.favorite = favorites.includes(cipher.id);
+        return cipher;
+      });
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+    beforeEach(() => {
+      tab$ = vaultAutofillServiceMock.currentAutofillTab$ as unknown as typeof tab$;
+      tab$.next(page);
+      items$ = new BehaviorSubject(items("0", "2", "3"));
+      cipherServiceMock.cipherListViews$.mockReturnValue(items$);
+      // Matching a page takes a moment, in which the page can be drawn.
+      cipherServiceMock.filterCiphersForUrl.mockImplementation(async (ciphers, url) => {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        return ciphers.filter((c) => fills[url].includes(uuidAsString(c.id!)));
+      });
+    });
+
+    describe.each<[List, List[]]>([
+      ["autoFillCiphers$", ["autoFillCiphers$", "loading$", "favoriteCiphers$"]],
+      ["loading$", ["loading$", "favoriteCiphers$", "autoFillCiphers$"]],
+      ["favoriteCiphers$", ["favoriteCiphers$", "autoFillCiphers$", "loading$"]],
+    ])("with %s listened to first", (_first, order) => {
+      let now: { autoFillCiphers$: string[]; favoriteCiphers$: string[]; loading$: boolean };
+      /** Items that were in both lists at once, whenever the page could have been drawn. */
+      let inBoth: string[];
+
+      const look = () =>
+        queueMicrotask(() =>
+          inBoth.push(...now.favoriteCiphers$.filter((id) => now.autoFillCiphers$.includes(id))),
+        );
+
+      beforeEach(async () => {
+        now = { autoFillCiphers$: [], favoriteCiphers$: [], loading$: true };
+        inBoth = [];
+        const listen: Record<List, () => void> = {
+          autoFillCiphers$: () =>
+            service.autoFillCiphers$.subscribe((ciphers) => {
+              now.autoFillCiphers$ = idsOf(ciphers);
+              look();
+            }),
+          favoriteCiphers$: () =>
+            service.favoriteCiphers$.subscribe((ciphers) => {
+              now.favoriteCiphers$ = idsOf(ciphers);
+              look();
+            }),
+          loading$: () => service.loading$.subscribe((loading) => (now.loading$ = loading)),
+        };
+        order.forEach((list) => listen[list]());
+        await settled();
+      });
+
+      it("finishes loading, and again after a sync", async () => {
+        expect(now).toEqual(
+          page
+            ? { autoFillCiphers$: ["0", "1"], favoriteCiphers$: ["2", "3"], loading$: false }
+            : { autoFillCiphers$: [], favoriteCiphers$: ["0", "2", "3"], loading$: false },
+        );
+
+        ciphersSubject.next({});
+        await settled();
+        expect(now.loading$).toBe(false);
+      });
+
+      it("follows a sync that changes the favorites, and never has an item in both", async () => {
+        items$.next(items("1", "2", "4"));
+        await settled();
+        expect(now.favoriteCiphers$).toEqual(page ? ["2", "4"] : ["1", "2", "4"]);
+
+        items$.next(items());
+        items$.next(items("0", "1", "3"));
+        await settled();
+        expect(now.favoriteCiphers$).toEqual(page ? ["3"] : ["0", "1", "3"]);
+        expect(inBoth).toEqual([]);
+      });
+
+      it("follows the page in front, and never has an item in both", async () => {
+        tab$.next({ url: "https://bank.example.com" });
+        await settled();
+        expect(now).toMatchObject({ autoFillCiphers$: ["2", "3"], favoriteCiphers$: ["0"] });
+
+        // A sync while the next page's logins are still being looked up.
+        tab$.next({ url: "https://shop.example.com" });
+        items$.next(items("0", "1", "2"));
+        await settled();
+        expect(now).toMatchObject({ autoFillCiphers$: ["0", "1"], favoriteCiphers$: ["2"] });
+
+        tab$.next(null);
+        await settled();
+        expect(now).toMatchObject({ autoFillCiphers$: [], favoriteCiphers$: ["0", "1", "2"] });
+        expect(inBoth).toEqual([]);
       });
     });
   });

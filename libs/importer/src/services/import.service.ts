@@ -131,6 +131,7 @@ import { ImportApiServiceAbstraction } from "../services/import-api.service.abst
 import { ImportServiceAbstraction } from "../services/import.service.abstraction";
 import { applyFolderPlan, askFolderPlan, FolderPlacer } from "../services/keykeeper/folder-places";
 import { keepItems } from "../services/keykeeper/keep-items";
+import { nameLogins } from "../services/keykeeper/name-logins";
 import { guardReservedFields, ImportSource } from "../services/keykeeper/reserved-fields";
 import { SdkImportCheck, SdkImportDestination } from "../services/keykeeper/sdk-import-check";
 
@@ -262,6 +263,9 @@ export class ImportService implements ImportServiceAbstraction {
     // Keykeeper: and renumber the folder links, so each item keeps its own
     // folder (keykeeper/keep-items.ts).
     keepItems(importResult, (cipher) => !restrictedItemTypes.includes(cipher.type));
+
+    // Keykeeper: a login without a name takes its website's (keykeeper/name-logins.ts).
+    nameLogins(importResult);
 
     // Keykeeper: no import plants our own fields (fill rules, template markers).
     guardReservedFields(importResult, source);

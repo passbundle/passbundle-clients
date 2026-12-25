@@ -79,6 +79,7 @@ import {
 import { EncryptedExportType } from "../enums/encrypted-export-type.enum";
 
 import { ExportScopeDescriptionComponent } from "./export-scope-description.component";
+import { FilesLeftOutComponent } from "./files-left-out.component";
 
 // FIXME(https://bitwarden.atlassian.net/browse/CL-764): Migrate to OnPush
 // eslint-disable-next-line @angular-eslint/prefer-on-push-component-change-detection
@@ -97,6 +98,7 @@ import { ExportScopeDescriptionComponent } from "./export-scope-description.comp
     CalloutModule,
     RadioButtonModule,
     ExportScopeDescriptionComponent,
+    FilesLeftOutComponent,
     PasswordStrengthV2Component,
     GeneratorServicesModule,
     CopyClickDirective,
@@ -657,6 +659,11 @@ export class ExportComponent implements OnInit, OnDestroy, AfterViewInit {
           this.filePassword,
           await this.onlyFoldersTheyCanExport(userId),
         );
+  }
+
+  /** Keykeeper: whether this is an organization's own Export page (initOrganizationOnly). */
+  protected get fromAdminConsole(): boolean {
+    return !this.onlyManagedCollections;
   }
 
   /**

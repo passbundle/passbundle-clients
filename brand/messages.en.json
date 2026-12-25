@@ -4531,5 +4531,64 @@
   },
   "keykeeperStrictPolicyOffHint": {
     "message": "Members who have Strict on are told, and it turns off after 7 days."
+  },
+  "keykeeperFilesNotInOne": {
+    "message": "1 attached file isn't in this export. To keep it, download it from its item."
+  },
+  "keykeeperFilesNotIn": {
+    "message": "$COUNT$ attached files aren't in this export. To keep them, download each one from its item.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperFilesNotInUnknown": {
+    "message": "Files attached to items aren't in this export. To keep any, download them from their items."
+  },
+  "keykeeperFilesNotInFormatOne": {
+    "message": "1 attached file isn't in this format. To export it too, choose .zip (with attachments)."
+  },
+  "keykeeperFilesNotInFormat": {
+    "message": "$COUNT$ attached files aren't in this format. To export them too, choose .zip (with attachments).",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperFilesNotInFormatUnknown": {
+    "message": "Files attached to items aren't in this format. To export them too, choose .zip (with attachments)."
+  },
+  "keykeeperFilesOne": {
+    "message": "attached file",
+    "description": "Shown after the number 1, in a list of what an organization holds: 1 attached file."
+  },
+  "keykeeperFilesMany": {
+    "message": "attached files",
+    "description": "Shown after a number, in a list of what an organization holds: 3 attached files."
+  },
+  "keykeeperFilesLostWithOrganization": {
+    "message": "An export of the organization doesn't include attached files. To keep them, download each one from its item first."
+  },
+  "keykeeperFilesLostWithOrganizationUnknown": {
+    "message": "Couldn't check this organization's items for attached files. An export doesn't include them, so download any you want to keep from their items first."
+  },
+  "keykeeperFilesLostWithAccountOne": {
+    "message": "Your vault has 1 attached file. Of the export formats, only .zip includes it."
+  },
+  "keykeeperFilesLostWithAccount": {
+    "message": "Your vault has $COUNT$ attached files. Of the export formats, only .zip includes them.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperFilesLostWithAccountUnknown": {
+    "message": "If items in your vault have attached files, only the .zip export includes them."
   }
 }

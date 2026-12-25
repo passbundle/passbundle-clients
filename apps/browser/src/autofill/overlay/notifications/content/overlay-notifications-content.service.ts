@@ -46,7 +46,6 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
     border: "0",
     display: "block",
     position: "relative",
-    transition: "transform 0.15s ease-out, opacity 0.15s ease",
     borderRadius: "4px",
     colorScheme: "auto",
   };
@@ -126,7 +125,11 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
     // we should remove it in favor of `showAnimations`
     if (message.data?.fadeOutNotification && this.showAnimations) {
       if (this.notificationBarIframeElement) {
-        setElementStyles(this.notificationBarIframeElement, { opacity: "0" }, true);
+        setElementStyles(
+          this.notificationBarIframeElement,
+          { transition: "opacity 0.15s ease", opacity: "0", pointerEvents: "none" },
+          true,
+        );
       }
       globalThis.setTimeout(() => this.closeNotificationBar(closedByUser), 150);
       return;
@@ -197,9 +200,6 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
    * @param initData - The initialization data for the notification bar.
    */
   private createNotificationBarIframeElement(initData: NotificationBarIframeInitData) {
-    const isNotificationFresh =
-      initData.launchTimestamp && Date.now() - initData.launchTimestamp < 250;
-
     this.currentNotificationBarType = initData.type ?? null;
     this.notificationBarIframeElement = globalThis.document.createElement("iframe");
     this.notificationBarIframeElement.id = "bit-notification-bar-iframe";
@@ -208,15 +208,13 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
     iframeUrl.searchParams.set("parentOrigin", parentOrigin);
     this.notificationBarIframeElement.src = iframeUrl.toString();
     this.notificationBarIframeElement.setAttribute("credentialless", "");
-    const skipAnimation = !this.showAnimations;
+    // Keykeeper: the prompt is in its final place from the start, and there once it has loaded.
+    // Upstream slides it in from the edge of the window, and a click on Save while it moved was
+    // lost with no sign of it (DESIGN.md, "A click on Save lost while the prompt slid in").
+    // It takes no click while it can't be seen: not before it has loaded, nor as it fades out.
     setElementStyles(
       this.notificationBarIframeElement,
-      {
-        ...this.notificationBarIframeElementStyles,
-        ...(skipAnimation ? { transition: "none" } : {}),
-        transform: isNotificationFresh && !skipAnimation ? "translateX(100%)" : "translateX(0)",
-        opacity: skipAnimation ? "1" : isNotificationFresh ? "1" : "0",
-      },
+      { ...this.notificationBarIframeElementStyles, opacity: "0", pointerEvents: "none" },
       true,
     );
     this.notificationBarIframeElement.addEventListener(
@@ -227,13 +225,13 @@ export class OverlayNotificationsContentService implements OverlayNotificationsC
 
   /**
    * Handles the load event for the notification bar iframe.
-   * This will animate the notification bar into view.
+   * This will show the notification bar.
    */
   private handleNotificationBarIframeOnLoad = () => {
     if (this.notificationBarIframeElement) {
       setElementStyles(
         this.notificationBarIframeElement,
-        { transform: "translateX(0)", opacity: "1" },
+        { opacity: "1", pointerEvents: "auto" },
         true,
       );
     }

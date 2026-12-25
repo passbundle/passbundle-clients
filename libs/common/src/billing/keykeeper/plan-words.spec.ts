@@ -41,6 +41,9 @@ function plan(fields: Partial<KeykeeperPlanEnforced>): KeykeeperPlanEnforced {
     canPay: false,
     ownersOnlyFrom: null,
     sharedItemsOpen: true,
+    bankUnconfirmed: false,
+    paymentNote: null,
+    billingContact: null,
     ...fields,
   };
 }
@@ -157,6 +160,37 @@ describe("the Plan page in words", () => {
       expect(
         words(plan({ state: "trial", freeUntil: JUN_1, freeWhy: "offer" }), acme).status,
       ).toEqual(["Free until June 1, 2027"]);
+    });
+
+    it("with days paid by hand: paid through, never a trial", () => {
+      expect(
+        words(plan({ state: "trial", freeUntil: JUN_1, freeWhy: "paid" }), acme).status,
+      ).toEqual(["Paid through June 1, 2027"]);
+    });
+
+    it("with a payment disputed or a month not charged: says what happened and what to do", () => {
+      const note = (fields: Partial<KeykeeperPlanEnforced>) =>
+        words(plan({ state: "active", ...fields }), acme).paymentNote;
+      expect(note({ paymentNote: "not_charged_card" })).toBe(
+        "We didn't charge the card on file for Acme Dental, because an earlier payment with it was disputed. Choose Manage payment to pay this month or add another payment method.",
+      );
+      expect(note({ paymentNote: "not_charged_bank_account" })).toBe(
+        "We didn't charge the bank account on file for Acme Dental, because an earlier payment with it was disputed. Choose Manage payment to pay this month or add another payment method.",
+      );
+      expect(note({ paymentNote: "disputed", billingContact: "hello@passbundle.com" })).toBe(
+        "A payment for Acme Dental was returned or disputed and is being looked at. If that's a mistake, write to hello@passbundle.com.",
+      );
+      expect(note({ paymentNote: "disputed" })).toBe(
+        "A payment for Acme Dental was returned or disputed and is being looked at. If that's a mistake, write to whoever runs this server.",
+      );
+      expect(note({})).toBeNull();
+    });
+
+    it("with a bank account waiting for its small deposits: says what's missing", () => {
+      expect(words(plan({ state: "trial", bankUnconfirmed: true }), acme).bankUnconfirmed).toBe(
+        "Your bank account isn't confirmed yet, so it can't be charged. Look for two small deposits in it, which take 1 to 2 business days to arrive, and an email with a link to confirm them.",
+      );
+      expect(words(plan({ state: "trial" }), acme).bankUnconfirmed).toBeNull();
     });
 
     it("on Families: up to its six people", () => {
@@ -316,16 +350,16 @@ describe("the Plan page's button", () => {
       plan({ plan: "msp", state: "trial" }),
       contoso,
       "pay",
-      "Add a card",
+      "Add a bank account or card",
     ],
     [
       "an MSP's pool that has ended",
       plan({ plan: "msp", state: "ended" }),
       contoso,
       "pay",
-      "Add a card",
+      "Add a bank account or card",
     ],
-    ["a Business organization in its trial", plan({ state: "trial" }), acme, "pay", "Add a card"],
+    ["a Business organization in its trial", plan({ state: "trial" }), acme, "pay", "Add a bank account or card"],
     [
       "a pool with a card on file",
       plan({ plan: "msp", state: "active" }),

@@ -27,6 +27,27 @@ describe("keykeeperPlanFrom", () => {
     expect(keykeeperPlanFrom(value)).toEqual(KEYKEEPER_PLAN_NOT_ENFORCED);
   });
 
+  it("reads how a plan is being paid, and the address to write to, only as the server says them", () => {
+    expect(
+      keykeeperPlanFrom({ ...fromServer, paymentNote: "disputed", billingContact: "hello@passbundle.com" }),
+    ).toMatchObject({ paymentNote: "disputed", billingContact: "hello@passbundle.com" });
+    expect(
+      keykeeperPlanFrom({ ...fromServer, paymentNote: "later", billingContact: "not an address" }),
+    ).toMatchObject({ paymentNote: null, billingContact: null });
+  });
+
+  it("reads days paid by hand, and a bank account waiting for its small deposits", () => {
+    expect(
+      keykeeperPlanFrom({ ...fromServer, freeWhy: "paid", bankUnconfirmed: true }),
+    ).toMatchObject({ freeWhy: "paid", bankUnconfirmed: true });
+    expect(keykeeperPlanFrom({ ...fromServer, freeWhy: "later", bankUnconfirmed: "yes" })).toMatchObject({
+      freeWhy: null,
+      bankUnconfirmed: false,
+      paymentNote: null,
+      billingContact: null,
+    });
+  });
+
   it("reads what the server sends, with no end date and no button where it doesn't say", () => {
     expect(keykeeperPlanFrom(fromServer)).toEqual({
       ...fromServer,
@@ -34,6 +55,9 @@ describe("keykeeperPlanFrom", () => {
       canPay: false,
       ownersOnlyFrom: null,
       sharedItemsOpen: true,
+      bankUnconfirmed: false,
+      paymentNote: null,
+      billingContact: null,
     });
   });
 
@@ -121,6 +145,9 @@ describe("keykeeperPlanFrom", () => {
       canPay: false,
       ownersOnlyFrom: null,
       sharedItemsOpen: true,
+      bankUnconfirmed: false,
+      paymentNote: null,
+      billingContact: null,
     });
   });
 });

@@ -31,7 +31,11 @@ export type KeykeeperPlanEnforced = {
    * null for everyone else.
    */
   freeUntil: string | null;
-  freeWhy: "trial" | "offer" | null;
+  /**
+   * Why `freeUntil` isn't billed: a trial, an offer, or (`paid`) days the
+   * operator recorded as paid by hand before billing by the day took over.
+   */
+  freeWhy: "trial" | "offer" | "paid" | null;
   until: string | null;
   renews: boolean | null;
   /**
@@ -68,6 +72,21 @@ export type KeykeeperPlanEnforced = {
    * where the server doesn't say.
    */
   sharedItemsOpen: boolean;
+  /**
+   * Whether a bank account put on file for the plan is still waiting for its
+   * two small deposits to be confirmed, so nothing can be charged yet. Only
+   * for whoever manages the plan; false where the server doesn't say.
+   */
+  bankUnconfirmed: boolean;
+  /**
+   * How a plan billed by the day is being paid, where there's something to
+   * say: a month made for them to pay, since the card or bank account on file
+   * had a payment disputed, or a payment disputed and not decided yet. Only
+   * for whoever manages the plan.
+   */
+  paymentNote: "not_charged_card" | "not_charged_bank_account" | "disputed" | null;
+  /** The address to write to about a disputed payment, where the server names one. */
+  billingContact: string | null;
 };
 
 export type KeykeeperPlan = KeykeeperPlanNotEnforced | KeykeeperPlanEnforced;
@@ -119,7 +138,7 @@ export function keykeeperPlanFrom(value: unknown): KeykeeperPlan {
     plan: oneOf(NAMES, v.plan),
     state: oneOf(STATES, v.state),
     freeUntil: dateOrNull(v.freeUntil),
-    freeWhy: oneOf(["trial", "offer"] as const, v.freeWhy),
+    freeWhy: oneOf(["trial", "offer", "paid"] as const, v.freeWhy),
     until: dateOrNull(v.until),
     renews: typeof v.renews === "boolean" ? v.renews : null,
     endsAt: dateOrNull(v.endsAt),
@@ -130,6 +149,15 @@ export function keykeeperPlanFrom(value: unknown): KeykeeperPlan {
     canPay: v.canPay === true,
     ownersOnlyFrom: dateOrNull(v.ownersOnlyFrom),
     sharedItemsOpen: v.sharedItemsOpen !== false,
+    bankUnconfirmed: v.bankUnconfirmed === true,
+    paymentNote: oneOf(
+      ["not_charged_card", "not_charged_bank_account", "disputed"] as const,
+      v.paymentNote,
+    ),
+    billingContact:
+      typeof v.billingContact === "string" && /^[^\s@]+@[^\s@]+$/.test(v.billingContact)
+        ? v.billingContact
+        : null,
   };
 }
 

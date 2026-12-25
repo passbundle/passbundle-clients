@@ -136,6 +136,9 @@ describe("an organization's plan", () => {
       canPay: false,
       ownersOnlyFrom: "2026-12-31T12:00:00.000000Z",
       sharedItemsOpen: false,
+      bankUnconfirmed: false,
+      paymentNote: null,
+      billingContact: null,
     };
     expect(fromProfile({ keykeeperPlan: plan }).keykeeperPlan).toEqual(plan);
   });

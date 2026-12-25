@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnInit,
+  computed,
+  inject,
+  input,
+  signal,
+} from "@angular/core";
 import { Router } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
@@ -53,29 +61,30 @@ export const CHROME_SAVED_ADDRESSES = "chrome://settings/addresses";
 
 /**
  * Keykeeper: in the popup's vault, what an organization's setting for the
- * browser's own card and address autofill did in this profile, said once,
- * and, where the organization asks for it, one offer to bring the person's
- * saved cards and addresses in. Browsers don't export them, so the offer opens
- * the browser's own list beside the popup's New card and New identity. See
- * DESIGN.md, "Addresses and cards".
+ * browser's own card and address autofill did in this profile, said once
+ * (`what="note"`), and, where the organization asks for it, one offer to bring
+ * the person's saved cards and addresses in (`what="offer"`). Browsers don't
+ * export them, so the offer opens the browser's own list beside the popup's New
+ * card and New identity. Each takes its own turn among the notices there
+ * (vault.component's noticeTurn), so both are short: the list under them keeps
+ * room for its first item. See DESIGN.md, "Addresses and cards".
  */
 @Component({
   selector: "app-keykeeper-browser-autofill-notice",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ButtonModule, CalloutModule],
   template: `
-    @if (notice(); as n) {
-      @if (n.note.length) {
+    @if (showing()) {
+      @if (what() === "note") {
         <bit-callout type="info" class="tw-mb-3 tw-block" data-testid="browser-autofill-note">
           <p class="tw-mb-2">
-            {{ names(n.note) }} turned off {{ browser }}'s own card and address autofill in this
-            profile, since your account there is signed in here. Your cards and addresses fill from
-            {{ product }} instead.
+            {{ names(notice()!.note) }} turned off {{ browser }}'s own card and address autofill in
+            this profile, since your account there is signed in here. Your cards and addresses fill
+            from {{ product }} instead.
           </p>
           <button bitButton buttonType="secondary" type="button" (click)="seen()">Got it</button>
         </bit-callout>
-      }
-      @if (n.offer) {
+      } @else {
         <bit-callout
           type="info"
           title="Bring your cards and addresses in"
@@ -83,17 +92,13 @@ export const CHROME_SAVED_ADDRESSES = "chrome://settings/addresses";
           data-testid="browser-autofill-offer"
         >
           <p class="tw-mb-2">
-            Move the cards and addresses {{ browser }} saved into {{ product }}, so they fill from
-            here. Browsers don't export them, so add each one: open {{ browser }}'s list, and add it
-            here with New card or New identity.
+            {{ browser }} doesn't export the ones it saved, so open
+            {{ chromeLists ? "its lists" : "them in its settings" }} and add each one here.
           </p>
-          @if (!chromeLists) {
-            <p class="tw-mb-2">{{ browser }} keeps them in its settings.</p>
-          }
           <div class="tw-flex tw-flex-wrap tw-gap-2">
             @if (chromeLists) {
               <button bitButton buttonType="secondary" type="button" (click)="openList('cards')">
-                Open saved cards
+                Saved cards
               </button>
               <button
                 bitButton
@@ -101,7 +106,7 @@ export const CHROME_SAVED_ADDRESSES = "chrome://settings/addresses";
                 type="button"
                 (click)="openList('addresses')"
               >
-                Open saved addresses
+                Saved addresses
               </button>
             }
             <button bitButton buttonType="primary" type="button" (click)="add(card)">
@@ -123,7 +128,18 @@ export class KeykeeperBrowserAutofillNoticeComponent implements OnInit {
   private readonly platformUtils = inject(PlatformUtilsService);
   private readonly store: StateStore = localStateStore();
 
+  readonly what = input.required<"note" | "offer">();
   protected readonly notice = signal<BrowserAutofillNotice | null>(null);
+
+  /** Whether it has something to say; null until the profile's state is read. */
+  readonly showing = computed(() => {
+    const notice = this.notice();
+    if (notice == null) {
+      return null;
+    }
+    return this.what() === "note" ? notice.note.length > 0 : notice.offer;
+  });
+
   protected readonly product = inject(I18nService).t("keykeeperProductName");
   protected readonly browser = this.platformUtils.isEdge()
     ? "Edge"
@@ -140,8 +156,12 @@ export class KeykeeperBrowserAutofillNoticeComponent implements OnInit {
   async ngOnInit() {
     const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getOptionalUserId));
     this.userId.set(userId);
-    const notice = noticeFor(await this.store.get(), userId);
-    this.notice.set(notice.note.length || notice.offer ? notice : null);
+    try {
+      this.notice.set(noticeFor(await this.store.get(), userId));
+    } catch {
+      // The notices after it wait for its answer, and it has another chance the next time.
+      this.notice.set({ note: [], offer: false });
+    }
   }
 
   protected async seen() {

@@ -50,7 +50,7 @@ import {
 } from "@bitwarden/auto-confirm/angular";
 import { InternalOrganizationServiceAbstraction } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
-import { getUserId } from "@bitwarden/common/auth/services/account.service";
+import { getOptionalUserId, getUserId } from "@bitwarden/common/auth/services/account.service";
 import { BillingAccountProfileStateService } from "@bitwarden/common/billing/abstractions";
 import { EventCollectionService, EventType } from "@bitwarden/common/dirt/event-logs";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
@@ -90,6 +90,7 @@ import {
 
 import { CurrentAccountComponent } from "../../../../auth/popup/account-switching/current-account.component";
 import { KeykeeperBrowserAutofillNoticeComponent } from "../../../../keykeeper/popup/browser-autofill-notice.component";
+import { KeykeeperNoticeTurns } from "../../../../keykeeper/popup/notice-turns.service";
 import { KeykeeperTwoStepNeededComponent } from "../../../../keykeeper/popup/two-step-needed.component";
 import { KeykeeperTwoStepNudgeComponent } from "../../../../keykeeper/popup/two-step-nudge.component";
 import { KeykeeperWayBackReminderComponent } from "../../../../keykeeper/popup/way-back-reminder.component";
@@ -264,19 +265,31 @@ export class VaultComponent implements OnInit, OnDestroy {
   );
 
   /**
-   * Keykeeper: whose turn it is among the notices about the person's own account and upstream's
-   * welcome, and null while the ones before haven't said. They stand over the list and take the
-   * room it has, so one shows at a time, first what keeps them out of an organization (DESIGN.md,
-   * "Nobody signs up without a way back in, or being told", "The reminder"). The reminder keeps
-   * its turn while it steps aside for logins to fill, which need the room more.
+   * Keykeeper: whose turn it is among the notices about the person's own account, what their
+   * organization did with the browser's own autofill, and upstream's welcome, and null while the
+   * ones before haven't said. They stand over the list and take the room it has, so one shows at
+   * a time, first what keeps them out of an organization (DESIGN.md, "In the extension, one
+   * notice at a time"). Once the one that had its turn is answered, or gone by itself, none takes
+   * its place until the popup opens again. The reminder keeps its turn while it steps aside for
+   * logins to fill, which need the room more.
    */
   protected readonly noticeTurn = computed(() => {
+    const userId = this.keykeeperUserId();
+    if (userId == null) {
+      return null;
+    }
     const inTurn = [
       ["twoStepNeeded", this.twoStepNeeded()],
       ["waitingToJoin", this.waitingToJoin()],
       ["twoStepNudge", this.twoStepNudge()],
+      ["autofillNote", this.autofillNote()],
+      ["autofillOffer", this.autofillOffer()],
       ["wayBackReminder", this.wayBackReminder()],
     ] as const;
+    const last = this.noticeTurns.last(userId);
+    if (inTurn.some(([name, notice]) => name === last && notice?.showing() !== true)) {
+      return null;
+    }
     for (const [name, notice] of inTurn) {
       const showing = notice?.showing();
       if (showing !== false) {
@@ -285,9 +298,22 @@ export class VaultComponent implements OnInit, OnDestroy {
     }
     return "welcome";
   });
+  private readonly noticeTurns = inject(KeykeeperNoticeTurns);
+  private readonly keykeeperUserId = toSignal(
+    this.accountService.activeAccount$.pipe(getOptionalUserId),
+  );
+  private readonly keepNoticeTurn = effect(() => {
+    const userId = this.keykeeperUserId();
+    const notice = this.noticeTurn();
+    if (userId != null && notice != null) {
+      this.noticeTurns.took(userId, notice);
+    }
+  });
   private readonly twoStepNeeded = viewChild<KeykeeperNotice>("twoStepNeeded");
   private readonly waitingToJoin = viewChild<KeykeeperNotice>("waitingToJoin");
   private readonly twoStepNudge = viewChild<KeykeeperNotice>("twoStepNudge");
+  private readonly autofillNote = viewChild<KeykeeperNotice>("autofillNote");
+  private readonly autofillOffer = viewChild<KeykeeperNotice>("autofillOffer");
   private readonly wayBackReminder = viewChild<KeykeeperNotice>("wayBackReminder");
 
   protected readonly moveToFolder = () => this.selection.moveToFolder();

@@ -1,12 +1,31 @@
-<div class="tw-mt-5 tw-flex tw-justify-center">
-  <div>
-    <img src="../../images/logo-dark@2x.png" class="logo" alt="Bitwarden" />
-    <p class="tw-text-center tw-my-4">
-      <bit-icon
-        name="bwi-spinner"
-        class="bwi-spin bwi-2x tw-text-muted"
-        [ariaLabel]="'loading' | i18n"
-      ></bit-icon>
+<!-- Keykeeper: until the server says whose invitation it is, nothing goes on. -->
+@if (keykeeperNoAnswer()) {
+  <main class="tw-mx-auto tw-mt-12 tw-max-w-lg tw-px-4">
+    <h1 bitTypography="h2">{{ "keykeeperYourInvitation" | i18n }}</h1>
+    <p bitTypography="body1" data-testid="keykeeper-invitation-no-answer">
+      {{ "keykeeperNoAnswer" | i18n }}
     </p>
+    <button
+      bitButton
+      buttonType="primary"
+      type="button"
+      data-testid="keykeeper-try-again"
+      (click)="ngOnInit()"
+    >
+      {{ "keykeeperRecoveryCodeTryAgain" | i18n }}
+    </button>
+  </main>
+} @else {
+  <div class="tw-mt-5 tw-flex tw-justify-center">
+    <div>
+      <img src="../../images/logo-dark@2x.png" class="logo" alt="Bitwarden" />
+      <p class="tw-text-center tw-my-4">
+        <bit-icon
+          name="bwi-spinner"
+          class="bwi-spin bwi-2x tw-text-muted"
+          [ariaLabel]="'loading' | i18n"
+        ></bit-icon>
+      </p>
+    </div>
   </div>
-</div>
+}

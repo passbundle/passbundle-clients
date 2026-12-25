@@ -1996,6 +1996,19 @@
   "keykeeperPlanInvoiceState": {
     "message": "State"
   },
+  "keykeeperPlanInvoicePaidDays": {
+    "message": "$PAID$ of $DAYS$ days already paid",
+    "placeholders": {
+      "paid": {
+        "content": "$1",
+        "example": "9"
+      },
+      "days": {
+        "content": "$2",
+        "example": "30"
+      }
+    }
+  },
   "keykeeperPlanInvoiceFreeDays": {
     "message": "$FREE$ of $DAYS$ days free",
     "placeholders": {
@@ -3058,7 +3071,7 @@
     }
   },
   "keykeeperMspBillingDirectContent": {
-    "message": "From now, $CLIENT$ pays for PassBundle itself: its own owners see its plan and pay for it on its Plan page, and its seats leave your pool from today's count. If it has never had a plan of its own, its 30-day trial starts now. If it has one, that plan applies as it stands, and if it has ended, nothing new can be added to $CLIENT$ until its owners pay.",
+    "message": "From now, $CLIENT$ pays for PassBundle itself: its own owners see its plan and pay for it on its Plan page, and its seats leave your pool from today's count. If it has never had a plan of its own, its trial starts now. If it has one, that plan applies as it stands, and if it has ended, nothing new can be added to $CLIENT$ until its owners pay.",
     "placeholders": {
       "client": {
         "content": "$1",
@@ -3162,6 +3175,81 @@
   },
   "keykeeperConfirmOrgPasskeyAskAgain": {
     "message": "Confirm it's you to change when this organization's people are asked again before signing in with a passkey."
+  },
+  "keykeeperYourInvitation": {
+    "message": "Your invitation"
+  },
+  "keykeeperYourInvitationTo": {
+    "message": "Your invitation to $SERVER$",
+    "placeholders": {
+      "server": {
+        "content": "$1",
+        "example": "Harbor IT's passwords"
+      }
+    }
+  },
+  "keykeeperYourInvitationSubtitle": {
+    "message": "Choose the master password for $EMAIL$. It opens your vault, and only you know it.",
+    "placeholders": {
+      "email": {
+        "content": "$1",
+        "example": "dana@example.com"
+      }
+    }
+  },
+  "keykeeperNoAnswer": {
+    "message": "The server didn't answer. Check your connection, then try again."
+  },
+  "keykeeperInvitationEndedTitle": {
+    "message": "This invitation has ended"
+  },
+  "keykeeperInvitationEnded": {
+    "message": "It ran out of time or was canceled. Ask whoever sent it for a new one."
+  },
+  "keykeeperYourName": {
+    "message": "Your name (optional)"
+  },
+  "keykeeperYourNameHint": {
+    "message": "People you share with see it next to your email address."
+  },
+  "keykeeperIfForgottenOwnersAndAdmins": {
+    "message": "If you forget your master password, $ORGANIZATION$'s owners and admins can reset it, once you've been let in.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperIfForgottenOwners": {
+    "message": "If you forget your master password, another owner of $ORGANIZATION$ can reset it, once you've been let in.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperIfForgottenNobody": {
+    "message": "If you forget your master password, nobody can reset it for you, $ORGANIZATION$ included. Once you're signed in, make a recovery code in Settings, Security, Getting back in.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
+  },
+  "keykeeperIfForgottenFirstPassword": {
+    "message": "If you forget your master password, nobody can reset it for you. Once you're signed in, you can make a recovery code in the web vault: Settings, Security, Getting back in."
+  },
+  "keykeeperIfForgottenStrict": {
+    "message": "$ORGANIZATION$ keeps Strict on for its members: if you forget your master password, nobody can get you back in, and your vault is gone.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
   },
   "keykeeperSignUpRecoveryTitle": {
     "message": "If you forget your master password"
@@ -3779,6 +3867,15 @@
   },
   "keykeeperGettingBackInStrictOrgRecovery": {
     "message": "Your organization can still reset your master password."
+  },
+  "keykeeperGettingBackInOrgOnceIn": {
+    "message": "$ORGANIZATION$ can reset your master password once it has let you in.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
   },
   "keykeeperGettingBackInStrictTurnOffBody": {
     "message": "Turning Strict off takes 7 days, and every device and your email are told first."

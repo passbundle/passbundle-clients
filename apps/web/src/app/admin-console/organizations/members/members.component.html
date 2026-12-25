@@ -38,7 +38,14 @@
     [members]="dataSource.data"
     (removed)="load(organization)"
     (changed)="load(organization)"
+    (hasMsp)="keykeeperNoMsp.set(!$event)"
   ></app-keykeeper-client-msp-banner>
+  <!-- Keykeeper: its only owner, whom the organization's account recovery doesn't cover -->
+  <app-keykeeper-way-back-reminder
+    class="tw-mb-4 tw-block empty:tw-hidden"
+    [organizationId]="organization.id"
+    (addOwner)="invite(organization)"
+  />
   <!-- Keykeeper: after a removal, the offer to replace the install command's token. -->
   <app-keykeeper-install-token-prompt [organization]="organization" [members]="dataSource.data" />
   <!-- Keykeeper: opening this page lets in anyone waiting. -->
@@ -588,5 +595,14 @@
         </bit-table>
       </cdk-virtual-scroll-viewport>
     }
+  }
+
+  @if (keykeeperNoMsp()) {
+    <!-- Keykeeper: joining an MSP with its code. Few organizations have one, so it's last. -->
+    <app-keykeeper-client-msp-join
+      class="tw-mt-4 tw-block tw-text-sm"
+      [organization]="organization"
+      (joined)="load(organization)"
+    />
   }
 }

@@ -69,8 +69,10 @@ import {
 import { KeykeeperFamilyWaitingComponent } from "../../../keykeeper/family/family-waiting.component";
 import { KeykeeperMembersJoiningComponent } from "../../../keykeeper/joining/members-joining.component";
 import { KeykeeperClientMspBannerComponent } from "../../../keykeeper/msp/client-msp-banner.component";
+import { KeykeeperClientMspJoinComponent } from "../../../keykeeper/msp/client-msp-join.component";
 import { KeykeeperInstallTokenPromptComponent } from "../../../keykeeper/offboarding/install-token-prompt.component";
 import { KeykeeperFromEntraBadgeComponent } from "../../../keykeeper/organizations/from-entra.component";
+import { KeykeeperWayBackReminderComponent } from "../../../keykeeper/way-back/way-back-reminder.component";
 import { HeaderModule } from "../../../layouts/header/header.module";
 import {
   MaxCheckedCount,
@@ -123,10 +125,12 @@ interface BulkMemberFlags {
     Vfo1IconPipe,
     // Keykeeper
     KeykeeperClientMspBannerComponent,
+    KeykeeperClientMspJoinComponent,
     KeykeeperFromEntraBadgeComponent,
     KeykeeperInstallTokenPromptComponent,
     KeykeeperFamilyWaitingComponent,
     KeykeeperMembersJoiningComponent,
+    KeykeeperWayBackReminderComponent,
   ],
 })
 export class MembersComponent {
@@ -150,6 +154,8 @@ export class MembersComponent {
   private organizationMetadataService = inject(OrganizationMetadataServiceAbstraction);
   private environmentService = inject(EnvironmentService);
   private memberExportService = inject(MemberExportService);
+  /** Keykeeper: whether no MSP manages the organization, once the server says. */
+  protected readonly keykeeperNoMsp = signal(false);
   // Keykeeper: what someone could see, when removing or revoking them.
   private keykeeperOffboarding = inject(KeykeeperOffboardingService);
   // Keykeeper: whether someone is confirmed now, after a refused confirm.

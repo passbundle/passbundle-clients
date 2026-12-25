@@ -151,6 +151,17 @@ const routes: Routes = [
         data: { titleId: "joinOrganization", doNotSaveUrl: false } satisfies RouteDataProperties,
       },
       {
+        // Keykeeper: the page the server's operator's invitation opens. No
+        // deepLinkGuard: once the account is made there's nothing to come back
+        // to. See DESIGN.md, "An invitation from the server's operator".
+        path: "accept-invitation",
+        loadComponent: () =>
+          import("./keykeeper/invitation/accept-invitation.component").then(
+            (mod) => mod.KeykeeperAcceptInvitationComponent,
+          ),
+        data: { titleId: "keykeeperYourInvitation" } satisfies RouteDataProperties,
+      },
+      {
         // Keykeeper: the page a family's invite link opens, for anyone with the
         // link, signed in or not. deepLinkGuard keeps the address while they
         // sign in or create an account, so they come back here to join. See

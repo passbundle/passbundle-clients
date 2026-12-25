@@ -2,6 +2,8 @@ import { mock } from "jest-mock-extended";
 import { of } from "rxjs";
 
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
+import { PolicyType } from "@bitwarden/common/admin-console/enums";
+import { Policy } from "@bitwarden/common/admin-console/models/domain/policy";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { EventResponse, EventType } from "@bitwarden/common/dirt/event-logs";
 import { ConfigService } from "@bitwarden/common/platform/abstractions/config/config.service";
@@ -586,5 +588,43 @@ describe("EventService assisted password change events", () => {
     expect(await said(EventType.Keykeeper_PasskeyAskAgainChosenSites)).toBe(
       "keykeeperPasskeyAskAgainChosenSitesEvent:",
     );
+  });
+});
+
+// Keykeeper: the log said "Modified policy 22490376."
+describe("EventService policy names", () => {
+  const POLICY_ID = "22490376-5b3d-431f-b098-968d8eff69ff";
+  const i18n = mock<I18nService>();
+  i18n.t.mockImplementation((id: string, p1?: string) => `${id}${p1 ? ` ${p1}` : ""}`);
+
+  function infoFor(type: number | null) {
+    const policyService = mock<PolicyService>();
+    policyService.policies$.mockReturnValue(
+      of(type == null ? [] : [{ id: POLICY_ID, type } as Policy]),
+    );
+    const accountService = mock<AccountService>();
+    (accountService as any).activeAccount$ = of({ id: "user-id" });
+    const configService = mock<ConfigService>();
+    configService.getFeatureFlag.mockResolvedValue(false);
+    return new EventService(i18n, policyService, accountService, configService).getEventInfo({
+      type: EventType.Policy_Updated,
+      organizationId: "org",
+      policyId: POLICY_ID,
+    } as EventResponse);
+  }
+
+  it("names the policy as its Policies page does, in the log and its export", async () => {
+    const info = await infoFor(PolicyType.ResetPassword);
+
+    expect(info.humanReadableMessage).toBe("modifiedPolicyId accountRecoveryPolicy");
+    expect(info.message).toContain(">accountRecoveryPolicy</");
+    expect(info.message).toContain(`policyId=${POLICY_ID}`);
+  });
+
+  it("falls back to the short id for a policy it doesn't have", async () => {
+    const info = await infoFor(null);
+
+    expect(info.humanReadableMessage).toBe("modifiedPolicyId 22490376");
+    expect(info.message).toContain(">22490376</");
   });
 });

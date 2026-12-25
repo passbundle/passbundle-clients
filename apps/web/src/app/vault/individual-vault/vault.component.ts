@@ -157,6 +157,7 @@ import { KeykeeperLegacyContactSuggestionComponent } from "../../keykeeper/famil
 import { KeykeeperTwoStepNeededComponent } from "../../keykeeper/joining/two-step-needed.component";
 import { KeykeeperAcceptRoleComponent } from "../../keykeeper/organizations/accept-role.component";
 import { KeykeeperTwoStepNudgeComponent } from "../../keykeeper/two-step-nudge/two-step-nudge.component";
+import { KeykeeperWayBackReminderComponent } from "../../keykeeper/way-back/way-back-reminder.component";
 import { SharedModule } from "../../shared/shared.module";
 import { AssignCollectionsWebComponent } from "../components/assign-collections";
 import { AssignCollectionsWebDialogAdapter } from "../components/assign-collections/assign-collections-web-dialog.adapter";
@@ -193,6 +194,7 @@ type EmptyStateMap = Record<EmptyStateType, EmptyStateItem>;
     KeykeeperTwoStepNeededComponent,
     KeykeeperWaitingToJoinComponent,
     KeykeeperLegacyContactSuggestionComponent,
+    KeykeeperWayBackReminderComponent,
     KeykeeperTwoStepNudgeComponent,
     KeykeeperAcceptRoleComponent,
     VaultOrganizationUserNotificationsComponent,

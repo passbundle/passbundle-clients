@@ -61,6 +61,22 @@ describe("PasswordStrengthV2Component", () => {
     expect(component.passwordScoreTextWithColor.emit).toHaveBeenCalled();
   });
 
+  // Keykeeper: the page said "Password strength score __$1__" before anything was typed.
+  it("says nothing about the strength until there's a password", () => {
+    const said = () =>
+      fixture.nativeElement.querySelector('[aria-live="polite"]').textContent.trim();
+    expect(said()).toBe("");
+
+    mockPasswordStrengthService.getPasswordStrength.mockReturnValueOnce({ score: 4 } as any);
+    component.password = "a long and lovely passphrase";
+    fixture.detectChanges();
+    expect(said()).toBe("passwordStrengthScore");
+
+    component.password = "";
+    fixture.detectChanges();
+    expect(said()).toBe("");
+  });
+
   const table = [
     [4, { color: "success", text: "strong" }],
     [3, { color: "primary", text: "good" }],

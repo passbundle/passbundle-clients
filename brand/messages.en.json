@@ -3184,6 +3184,9 @@
       }
     }
   },
+  "keykeeperNoAnswer": {
+    "message": "The server didn't answer. Check your connection, then try again."
+  },
   "keykeeperInvitationEndedTitle": {
     "message": "This invitation has ended"
   },
@@ -3818,6 +3821,15 @@
   },
   "keykeeperGettingBackInStrictOrgRecovery": {
     "message": "Your organization can still reset your master password."
+  },
+  "keykeeperGettingBackInOrgOnceIn": {
+    "message": "$ORGANIZATION$ can reset your master password once it has let you in.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Harbor Dental"
+      }
+    }
   },
   "keykeeperGettingBackInStrictTurnOffBody": {
     "message": "Turning Strict off takes 7 days, and every device and your email are told first."

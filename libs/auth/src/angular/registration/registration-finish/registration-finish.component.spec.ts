@@ -129,6 +129,9 @@ class StubInputPasswordComponent {
   }
 }
 
+/** An invitation, a refusal, or no answer at all. */
+type AboutAnswer = Partial<KeykeeperInvitation> | ErrorResponse | Error | null;
+
 describe("RegistrationFinishComponent personal and business sign-up recovery steps", () => {
   let fixture: ComponentFixture<RegistrationFinishComponent>;
   let accountApiService: MockProxy<AccountApiService>;
@@ -171,9 +174,10 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
   async function createComponent(
     queryParams: Params = { email: EMAIL, token: TOKEN },
     orgInvite: DirectOrganizationInvite | OpenOrganizationInvite | null = null,
-    /** What the server says of the invitation's token, or its refusal. */
-    about: Partial<KeykeeperInvitation> | ErrorResponse | null = null,
+    /** What the server says of the invitation's token, or its refusal; for a list, each time it's asked. */
+    about: AboutAnswer | AboutAnswer[] = null,
   ) {
+    const answers = Array.isArray(about) ? [...about] : [about];
     accountApiService = mock<AccountApiService>();
     accountApiService.registerFinish.mockResolvedValue();
     apiService = mock<ApiService>();
@@ -181,10 +185,11 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
       if (path !== "/keykeeper/invitations/about") {
         return { keykeeper: { sendsEmail: true } };
       }
-      if (about instanceof ErrorResponse) {
-        throw about;
+      const answer = answers.length > 1 ? answers.shift() : answers[0];
+      if (answer instanceof Error || answer instanceof ErrorResponse) {
+        throw answer;
       }
-      return about;
+      return answer;
     });
     organizationInviteService = mock<OrganizationInviteService>();
     organizationInviteService.getOrganizationInvite.mockResolvedValue(orgInvite);
@@ -580,7 +585,18 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
       initOrganization: false,
       orgUserHasExistingUser: false,
     });
-    await createComponent({ email: EMAIL }, directInvite);
+    await createComponent({ email: EMAIL }, directInvite, {
+      kind: "organization",
+      from: "Acme Corp",
+      email: EMAIL,
+      organizationId: "org-1",
+      memberId: "org-user-1",
+      hasAccount: false,
+      signInWith: null,
+      recoverySteps: false,
+      resetBy: null,
+      strict: false,
+    });
 
     el().querySelector<HTMLButtonElement>('[data-testid="stub-password-submit"]')!.click();
     await settle(() => accountApiService.registerFinish.mock.calls.length === 1);
@@ -798,6 +814,91 @@ describe("RegistrationFinishComponent personal and business sign-up recovery ste
       expect(fixture.componentInstance["viewState"]()).toBe(RegistrationFinishViewState.Error);
       expect(el().querySelector('[data-testid="stub-password-submit"]')).toBeNull();
       expect(organizationInviteService.clearOrganizationInvite).toHaveBeenCalled();
+    });
+
+    // On a bad connection the owner of a new business went on with no recovery
+    // steps and nothing said about it.
+    describe("when the server doesn't say what it is", () => {
+      const noAnswer = () => el().querySelector('[data-testid="keykeeper-invitation-no-answer"]');
+      const tryAgain = async () => {
+        el().querySelector<HTMLButtonElement>('[data-testid="keykeeper-try-again"]')!.click();
+        await settle(
+          () => fixture.componentInstance["viewState"]() !== RegistrationFinishViewState.Loading,
+        );
+      };
+      const stepShown = () =>
+        el().querySelector('[data-testid="keykeeper-forgot-password-step"]') != null;
+      const FAILURES: [string, AboutAnswer][] = [
+        ["no connection", new Error("Failed to fetch")],
+        ["too many requests", new ErrorResponse({ message: "Too many requests" }, 429)],
+        ["a server error", new ErrorResponse({ message: "" }, 502)],
+        ["an answer that isn't one", null],
+      ];
+
+      it.each(FAILURES)("lets nobody choose a master password: %s", async (_, failure) => {
+        await createComponent({ email: EMAIL }, operators(), failure);
+
+        expect(textOf(noAnswer())).toBe(
+          "The server didn't answer. Check your connection, then try again.",
+        );
+        expect(el().querySelector('[data-testid="stub-password-submit"]')).toBeNull();
+        expect(lastTitles()?.pageTitle).toEqual({ key: "keykeeperYourInvitation" });
+        // It's still there to try again with, here or after a reload.
+        expect(organizationInviteService.clearOrganizationInvite).not.toHaveBeenCalled();
+        expect(router.navigate).not.toHaveBeenCalled();
+
+        // Again, and the server still doesn't answer.
+        await tryAgain();
+        expect(noAnswer()).not.toBeNull();
+        expect(el().querySelector('[data-testid="stub-password-submit"]')).toBeNull();
+      });
+
+      it.each([
+        ["the operator's", operators(), saidOperators(), "keykeeperYourInvitationTo"],
+        ["a family's", invite(), said({ recoverySteps: true }), "joinOrganizationName"],
+      ])(
+        "shows the recovery steps after Try again: %s invitation",
+        async (_, kept, answer, title) => {
+          await createComponent({ email: EMAIL }, kept, [new Error("offline"), answer]);
+          await tryAgain();
+
+          expect(noAnswer()).toBeNull();
+          expect(lastTitles()?.pageTitle?.key).toBe(title);
+          expect(nameInput()).not.toBeNull();
+          submit();
+          await settle();
+          expect(stepShown()).toBe(true);
+          expect(accountApiService.registerFinish).not.toHaveBeenCalled();
+        },
+      );
+
+      it("says who could reset it after Try again: a business's invitation, with its policies", async () => {
+        const policies = { minLength: 14 } as MasterPasswordPolicyOptions;
+        await createComponent({ email: EMAIL }, invite(), [
+          new Error("offline"),
+          said({ resetBy: "ownersAndAdmins" }),
+        ]);
+        organizationInviteService.getMasterPasswordPolicyOptionsForInvite.mockResolvedValue(
+          policies,
+        );
+        await tryAgain();
+
+        expect(textOf(forgotten())).toBe(
+          "If you forget your master password, Harbor Dental's owners and admins can reset it, once you've been let in.",
+        );
+        expect(fixture.componentInstance.masterPasswordPolicyOptions).toBe(policies);
+        submit();
+        await settle(() => accountApiService.registerFinish.mock.calls.length === 1);
+        expect(stepShown()).toBe(false);
+      });
+
+      it("says it ended after Try again, if it did", async () => {
+        await createComponent({ email: EMAIL }, operators(), [new Error("offline"), ended()]);
+        await tryAgain();
+
+        expect(fixture.componentInstance["viewState"]()).toBe(RegistrationFinishViewState.Error);
+        expect(organizationInviteService.clearOrganizationInvite).toHaveBeenCalled();
+      });
     });
 
     it("sends someone whose account is there already to sign in", async () => {

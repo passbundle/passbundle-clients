@@ -25,6 +25,19 @@
       </button>
     }
   }
+  @case (RegistrationFinishViewState.KeykeeperNoAnswer) {
+    <p data-testid="keykeeper-invitation-no-answer">{{ "keykeeperNoAnswer" | i18n }}</p>
+    <button
+      bitButton
+      type="button"
+      buttonType="primary"
+      block
+      (click)="keykeeperTryAgain()"
+      data-testid="keykeeper-try-again"
+    >
+      {{ "keykeeperRecoveryCodeTryAgain" | i18n }}
+    </button>
+  }
   @default {
     <!-- Keykeeper: keep the master password form mounted while the recovery
          steps are shown so Back returns with what was typed intact. -->

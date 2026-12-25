@@ -43,9 +43,11 @@ type State =
         @case ("unreachable") {
           <h1 bitTypography="h2">{{ "keykeeperYourInvitation" | i18n }}</h1>
           <p bitTypography="body1" data-testid="accept-invitation-unreachable">
-            The server didn't answer. Check your connection, then try again.
+            {{ "keykeeperNoAnswer" | i18n }}
           </p>
-          <button bitButton buttonType="primary" type="button" (click)="open()">Try again</button>
+          <button bitButton buttonType="primary" type="button" (click)="open()">
+            {{ "keykeeperRecoveryCodeTryAgain" | i18n }}
+          </button>
         }
         @case ("someoneElse") {
           <h1 bitTypography="h2">{{ "keykeeperYourInvitation" | i18n }}</h1>

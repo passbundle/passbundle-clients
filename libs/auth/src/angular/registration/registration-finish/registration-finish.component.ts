@@ -59,6 +59,7 @@ import {
   askAboutInvitation,
   ifForgottenLine,
   KeykeeperInvitation,
+  KeykeeperInvitationAnswer,
   SIGN_UP_NAME_MAX,
 } from "../keykeeper-invitation";
 import {
@@ -95,6 +96,8 @@ export const RegistrationFinishViewState = Object.freeze({
   PasswordForm: "password-form",
   // Keykeeper: personal sign-up's "If you forget your master password" and recovery code steps.
   RecoverySteps: "recovery-steps",
+  // Keykeeper: the server didn't say what the invitation is: Try again, and nothing else.
+  KeykeeperNoAnswer: "keykeeper-no-answer",
 } as const);
 export type RegistrationFinishViewState =
   (typeof RegistrationFinishViewState)[keyof typeof RegistrationFinishViewState];
@@ -224,6 +227,8 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   private readonly keykeeperApi = inject(ApiService, { optional: true });
   private keykeeperInvitation: KeykeeperInvitation | null = null;
   private keykeeperInvitationEnded = false;
+  /** The server didn't say, so the page offers to ask again and nothing else. */
+  private keykeeperInvitationUnknown = false;
   protected keykeeperAsksName = false;
   protected readonly keykeeperNameMax = SIGN_UP_NAME_MAX;
   protected readonly keykeeperName = new FormControl("", { nonNullable: true });
@@ -261,7 +266,23 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     // Dispatch: prefer an invite in state (direct or open — `initOrgInviteFlowIfPresent`
     // reads whichever kind is stashed). Otherwise fall through to the qParams-driven
     // email-verification vs. no-verification paths.
+    // Keykeeper: in a step of its own, to try again when the server didn't answer.
+    await this.keykeeperOpenForm(qParams);
+  }
+
+  private async keykeeperOpenForm(qParams: Params): Promise<void> {
     const invitePresent = await this.initOrgInviteFlowIfPresent();
+    // Keykeeper: until the server has said what the invitation is, nobody
+    // chooses a master password: the page couldn't tell whether to offer a way
+    // back in, or who else could reset it.
+    if (this.keykeeperInvitationUnknown) {
+      this.anonLayoutWrapperDataService.setAnonLayoutWrapperData({
+        pageTitle: { key: "keykeeperYourInvitation" },
+        pageSubtitle: null,
+      });
+      this.viewState.set(RegistrationFinishViewState.KeykeeperNoAnswer);
+      return;
+    }
     // Keykeeper: an invitation that ended, or that made its account already,
     // is said here, before anyone chooses a master password for nothing.
     if (await this.keykeeperInvitationIsOver()) {
@@ -460,6 +481,9 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
     // Keykeeper: the operator's invitation is to an account, not an
     // organization, so it has no policies and words of its own.
     await this.keykeeperAskAbout(orgInvite);
+    if (this.keykeeperInvitationUnknown) {
+      return true;
+    }
     if (this.keykeeperInvitation?.kind === "server") {
       this.anonLayoutWrapperDataService.setAnonLayoutWrapperData(this.keykeeperPageTitles());
       return true;
@@ -730,21 +754,32 @@ export class RegistrationFinishComponent implements OnInit, OnDestroy {
   }
 
   private async keykeeperAskAbout(invite: OrganizationInvite): Promise<void> {
-    if (invite.kind !== OrgInviteKind.Direct || this.keykeeperApi == null) {
+    this.keykeeperInvitationUnknown = false;
+    if (invite.kind !== OrgInviteKind.Direct) {
       return;
     }
-    const answer = await askAboutInvitation(this.keykeeperApi, invite.token);
+    const answer: KeykeeperInvitationAnswer =
+      this.keykeeperApi == null
+        ? { state: "unknown" }
+        : await askAboutInvitation(this.keykeeperApi, invite.token);
     if (answer.state === "ended") {
       this.keykeeperInvitationEnded = true;
       return;
     }
-    if (answer.state !== "waiting") {
+    if (answer.state === "unknown") {
+      this.keykeeperInvitationUnknown = true;
       return;
     }
     this.keykeeperInvitation = answer.invitation;
     if (!answer.invitation.recoverySteps) {
       this.keykeeperIfForgotten = ifForgottenLine(answer.invitation);
     }
+  }
+
+  /** Try again, after the server didn't say what the invitation is. */
+  protected async keykeeperTryAgain(): Promise<void> {
+    this.viewState.set(RegistrationFinishViewState.Loading);
+    await this.keykeeperOpenForm(await firstValueFrom(this.activatedRoute.queryParams));
   }
 
   /** Whether there's nothing to sign up for here: said, or sent to sign in. */

@@ -83,15 +83,20 @@ describe("New organization", () => {
   });
 
   it.each([
-    [{ none: true, remind: true, onlyOwnerOf: [] as { id: string; name: string }[] }, true],
+    [{ none: true, remind: true }, "none", true],
     // "No thanks" on the vault page doesn't make this page's promise cover them.
-    [{ none: true, remind: false, onlyOwnerOf: [] }, true],
-    [{ none: false, remind: false, onlyOwnerOf: [] }, false],
-    [null, false],
-  ])("knows whether its maker has a way back (%j)", async (found, says) => {
-    wayBack.load.mockResolvedValue(found);
+    [{ none: true, remind: false }, "none", true],
+    [{ none: false, remind: false }, "there", false],
+    // The server didn't say, and the page still promises account recovery.
+    [null, "unknown", true],
+  ])("knows whether its maker has a way back (%j)", async (found, is, says) => {
+    wayBack.load.mockResolvedValue(
+      found && { byOrganization: false, waitingFor: null, onlyOwnerOf: [], ...found },
+    );
+    expect(page.saysNoWayBack()).toBe(false);
     await page.ngOnInit();
-    expect(page.noWayBack()).toBe(says);
+    expect(page.wayBackIs()).toBe(is);
+    expect(page.saysNoWayBack()).toBe(says);
   });
 
   it("leaves to make a recovery code, keeping the form", async () => {

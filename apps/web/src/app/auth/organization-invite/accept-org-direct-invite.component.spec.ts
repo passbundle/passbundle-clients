@@ -1,4 +1,4 @@
-import { TestBed } from "@angular/core/testing";
+import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { ActivatedRoute, provideRouter, Router } from "@angular/router";
 import { mock, MockProxy } from "jest-mock-extended";
 import { of } from "rxjs";
@@ -38,6 +38,7 @@ describe("AcceptOrgDirectInviteComponent", () => {
   let acceptFlow: MockProxy<AcceptFlowService>;
   let routerService: MockProxy<RouterService>;
   let navigate: jest.SpyInstance;
+  let fixture: ComponentFixture<AcceptOrgDirectInviteComponent>;
 
   async function open(answer: unknown, params: Record<string, string> = { token: "the-token" }) {
     TestBed.resetTestingModule();
@@ -64,7 +65,14 @@ describe("AcceptOrgDirectInviteComponent", () => {
       ],
     }).compileComponents();
     navigate = jest.spyOn(TestBed.inject(Router), "navigate").mockResolvedValue(true);
-    await TestBed.createComponent(AcceptOrgDirectInviteComponent).componentInstance.ngOnInit();
+    fixture = TestBed.createComponent(AcceptOrgDirectInviteComponent);
+    await settle();
+  }
+
+  async function settle() {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
   }
 
   it("sends an operator's old link to its own page, with the token alone", async () => {
@@ -93,12 +101,47 @@ describe("AcceptOrgDirectInviteComponent", () => {
   it.each([
     ["an organization's invitation", answered("organization")],
     ["one that ended, which upstream's page says", new ErrorResponse({ message: "" }, 400)],
-    ["a server that can't be asked", new Error("offline")],
   ])("goes on as before for %s", async (_, answer) => {
     await open(answer);
     expect(acceptFlow.run).toHaveBeenCalledTimes(1);
     expect(navigate).not.toHaveBeenCalled();
     expect(routerService.getAndClearLoginRedirectUrl).not.toHaveBeenCalled();
+  });
+
+  // It went on to an organization's sign-up, which has no recovery steps.
+  it.each([
+    ["no connection", new Error("offline")],
+    ["too many requests", new ErrorResponse({ message: "Too many requests" }, 429)],
+    ["a server error", new ErrorResponse({ message: "" }, 502)],
+  ])("offers Try again when the server doesn't say which it is: %s", async (_, failure) => {
+    const page = () => fixture.nativeElement as HTMLElement;
+    const again = () =>
+      page().querySelector<HTMLButtonElement>('[data-testid="keykeeper-try-again"]');
+    await open(failure);
+    expect(acceptFlow.run).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(routerService.getAndClearLoginRedirectUrl).not.toHaveBeenCalled();
+    expect(
+      page().querySelector('[data-testid="keykeeper-invitation-no-answer"]')?.textContent?.trim(),
+    ).toBe("keykeeperNoAnswer");
+
+    // An operator's, once the server answers, goes to its own page.
+    api.send.mockResolvedValue(answered("server"));
+    again()!.click();
+    await settle();
+    expect(navigate).toHaveBeenCalledWith(["/accept-invitation"], {
+      queryParams: { token: "the-token" },
+      replaceUrl: true,
+    });
+    expect(acceptFlow.run).not.toHaveBeenCalled();
+
+    // An organization's goes on as before.
+    await open(failure);
+    api.send.mockResolvedValue(answered("organization"));
+    again()!.click();
+    await settle();
+    expect(acceptFlow.run).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("goes on as before for a link with no token, asking nothing", async () => {

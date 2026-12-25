@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, OnInit, signal } from "@angular/core";
 import { FormBuilder, Validators } from "@angular/forms";
 import { Router } from "@angular/router";
 
@@ -57,11 +57,16 @@ import { KeykeeperWayBackService } from "../way-back/way-back.service";
             >
           </bit-radio-button>
         </bit-radio-group>
-        @if (form.controls.preset.value === "business" && noWayBack()) {
+        @if (form.controls.preset.value === "business" && saysNoWayBack()) {
           <bit-callout type="info" [title]="null" data-testid="create-org-way-back">
             <p>
               Account recovery covers the people you invite, not you. While you're the only owner,
-              nobody can reset your master password if you forget it. Make a recovery code, and once
+              nobody can reset your master password if you forget it.
+              @if (wayBackIs() === "unknown") {
+                If you have no recovery code, make one, and once
+              } @else {
+                Make a recovery code, and once
+              }
               you've made the organization, invite a second owner on its Members page.
             </p>
             <button bitButton buttonType="secondary" type="button" (click)="makeRecoveryCode()">
@@ -98,8 +103,15 @@ import { KeykeeperWayBackService } from "../way-back/way-back.service";
 export class KeykeeperCreateOrganizationComponent implements OnInit {
   /** Keykeeper: no two-step login that counts for an owner yet (DESIGN.md, "Two-step login for admins"). */
   protected readonly needsTwoStep = signal(false);
-  /** Keykeeper: nobody could reset their master password now (keykeeper/way-back). */
-  protected readonly noWayBack = signal(false);
+  /**
+   * Keykeeper: whether anything gets them back in if they forget their master
+   * password (keykeeper/way-back). When the server doesn't say, the page still
+   * tells them its account recovery won't.
+   */
+  protected readonly wayBackIs = signal<"asking" | "there" | "none" | "unknown">("asking");
+  protected readonly saysNoWayBack = computed(
+    () => this.wayBackIs() === "none" || this.wayBackIs() === "unknown",
+  );
   protected readonly form = this.formBuilder.nonNullable.group({
     name: ["", [Validators.required, Validators.maxLength(100)]],
     preset: this.formBuilder.nonNullable.control<OrganizationPreset>("business"),
@@ -123,7 +135,11 @@ export class KeykeeperCreateOrganizationComponent implements OnInit {
     }
     await Promise.all([
       this.checkTwoStep(),
-      this.wayBack.load().then((found) => this.noWayBack.set(found?.none === true)),
+      this.wayBack
+        .load()
+        .then((found) =>
+          this.wayBackIs.set(found == null ? "unknown" : found.none ? "none" : "there"),
+        ),
     ]);
   }
 

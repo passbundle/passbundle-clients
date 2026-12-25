@@ -57,7 +57,7 @@ describe("ChangePasswordComponent, after This wasn't me", () => {
           mock<DialogService>(),
           mock<LogService>(),
           mock<LogoutService>(),
-          mock<Router>(),
+          { events: of() } as unknown as Router,
         ),
     );
     await component.ngOnInit();

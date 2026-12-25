@@ -10,6 +10,14 @@
 // current master password, then a new one by the rules, with our line in
 // place of upstream's. Only an account with a master password is ever marked.
 //
+// An organization's account recovery marks it too, and gives the person a
+// master password somebody else knows (DESIGN.md, "Someone recovered chooses
+// their own"). The profile then says so as upstream's does
+// (`forcePasswordReset`), and the page says that instead, by upstream's path
+// for it (ForceSetPasswordReason.AdminForcePasswordReset), which a sign-in's
+// own answer already takes. There the server holds the vault back too, so
+// this only opens the right page.
+//
 // An unlock asks the server first: the last sync may be from before the link
 // was used. A sign-in has just synced. The never-lock key ("Never" as the
 // vault timeout) opens the vault at the app's start with no lock screen, and
@@ -68,10 +76,15 @@ export class KeykeeperMustChangePassword {
   async askIfMarked(userId: UserId, askServer: boolean): Promise<boolean> {
     try {
       let marked: boolean | null = null;
+      let reason = ForceSetPasswordReason.WeakMasterPassword;
       if (askServer) {
         try {
           const raw = await this.apiService.send("GET", "/accounts/profile", null, userId, true);
-          marked = new ProfileResponse(raw).keykeeperMustChangePassword;
+          const profile = new ProfileResponse(raw);
+          marked = profile.keykeeperMustChangePassword || profile.forcePasswordReset;
+          if (profile.forcePasswordReset) {
+            reason = ForceSetPasswordReason.AdminForcePasswordReset;
+          }
           await this.stateProvider.setUserState(KEYKEEPER_MUST_CHANGE_PASSWORD, marked, userId);
         } catch (e) {
           this.logService.warning(
@@ -84,10 +97,7 @@ export class KeykeeperMustChangePassword {
         marked = await firstValueFrom(this.marked$(userId));
       }
       if (marked) {
-        await this.masterPasswordService.setForceSetPasswordReason(
-          ForceSetPasswordReason.WeakMasterPassword,
-          userId,
-        );
+        await this.masterPasswordService.setForceSetPasswordReason(reason, userId);
       }
       return marked;
     } catch (e) {

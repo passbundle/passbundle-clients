@@ -15,6 +15,8 @@
           [keykeeperAccount]="{ email: dialogData.email, name: dialogData.name }"
           [masterPasswordPolicyOptions]="masterPasswordPolicyOptions$ | async"
         ></auth-input-password>
+        <!-- Keykeeper: what happens next (DESIGN.md, "Someone recovered chooses their own"). -->
+        <p data-testid="recover-account-next">{{ "keykeeperRecoverAccountNext" | i18n }}</p>
       }
 
       <bit-form-control>

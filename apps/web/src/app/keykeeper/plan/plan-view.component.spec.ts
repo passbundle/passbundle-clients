@@ -140,7 +140,12 @@ describe("KeykeeperPlanViewComponent", () => {
 
   it("says a payment disputed is being looked at, and who to write to", async () => {
     await render(
-      plan({ state: "active", paymentNote: "disputed", billingContact: "hello@passbundle.com", canPay: true }),
+      plan({
+        state: "active",
+        paymentNote: "disputed",
+        billingContact: "hello@passbundle.com",
+        canPay: true,
+      }),
     );
     expect(text("keykeeper-plan-payment-note")[0]).toContain(
       "was returned or disputed and is being looked at. If that's a mistake, write to hello@passbundle.com.",

@@ -29,7 +29,11 @@ describe("keykeeperPlanFrom", () => {
 
   it("reads how a plan is being paid, and the address to write to, only as the server says them", () => {
     expect(
-      keykeeperPlanFrom({ ...fromServer, paymentNote: "disputed", billingContact: "hello@passbundle.com" }),
+      keykeeperPlanFrom({
+        ...fromServer,
+        paymentNote: "disputed",
+        billingContact: "hello@passbundle.com",
+      }),
     ).toMatchObject({ paymentNote: "disputed", billingContact: "hello@passbundle.com" });
     expect(
       keykeeperPlanFrom({ ...fromServer, paymentNote: "later", billingContact: "not an address" }),
@@ -40,7 +44,9 @@ describe("keykeeperPlanFrom", () => {
     expect(
       keykeeperPlanFrom({ ...fromServer, freeWhy: "paid", bankUnconfirmed: true }),
     ).toMatchObject({ freeWhy: "paid", bankUnconfirmed: true });
-    expect(keykeeperPlanFrom({ ...fromServer, freeWhy: "later", bankUnconfirmed: "yes" })).toMatchObject({
+    expect(
+      keykeeperPlanFrom({ ...fromServer, freeWhy: "later", bankUnconfirmed: "yes" }),
+    ).toMatchObject({
       freeWhy: null,
       bankUnconfirmed: false,
       paymentNote: null,

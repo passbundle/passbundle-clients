@@ -86,7 +86,11 @@ import { planInvoices, providerPageAddress } from "./plan-api";
         </p>
       }
       @if (w.bankUnconfirmed) {
-        <p bitTypography="body1" class="tw-mt-6 tw-mb-0" data-testid="keykeeper-plan-bank-unconfirmed">
+        <p
+          bitTypography="body1"
+          class="tw-mt-6 tw-mb-0"
+          data-testid="keykeeper-plan-bank-unconfirmed"
+        >
           {{ w.bankUnconfirmed }}
         </p>
       }

@@ -316,11 +316,20 @@ describe("what a plan banner says", () => {
   });
 
   it("for a month we didn't charge, says why and where to pay, not that a payment is due", () => {
-    const due = plan({ state: "paymentDue", until: at(-7 * DAY), renews: true, endsAt: at(7 * DAY) });
-    expect(say(free, [org("Acme Dental", plan({ ...due, paymentNote: "not_charged_card" }))])).toEqual([
+    const due = plan({
+      state: "paymentDue",
+      until: at(-7 * DAY),
+      renews: true,
+      endsAt: at(7 * DAY),
+    });
+    expect(
+      say(free, [org("Acme Dental", plan({ ...due, paymentNote: "not_charged_card" }))]),
+    ).toEqual([
       "We didn't charge the card on file for Acme Dental, because an earlier payment with it was disputed. Choose Manage payment to pay this month or add another payment method. It ends on December 15, 2026 unless it's paid by then.",
     ]);
-    expect(pool(plan({ ...due, plan: "msp", paymentNote: "not_charged_bank_account", endsAt: null }))).toBe(
+    expect(
+      pool(plan({ ...due, plan: "msp", paymentNote: "not_charged_bank_account", endsAt: null })),
+    ).toBe(
       "We didn't charge the bank account on file for Contoso IT, because an earlier payment with it was disputed. Choose Manage payment to pay this month or add another payment method.",
     );
     // A dispute being looked at isn't a payment due: the usual words.

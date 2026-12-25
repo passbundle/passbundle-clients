@@ -68,6 +68,8 @@ describe("the Plan page in words", () => {
         gives: [],
         note: FREE_NOTE,
         noteIsPremium: true,
+        bankUnconfirmed: null,
+        paymentNote: null,
         action: null,
       });
     });
@@ -152,6 +154,8 @@ describe("the Plan page in words", () => {
         ],
         note: null,
         noteIsPremium: false,
+        bankUnconfirmed: null,
+        paymentNote: null,
         action: null,
       });
     });
@@ -359,7 +363,13 @@ describe("the Plan page's button", () => {
       "pay",
       "Add a bank account or card",
     ],
-    ["a Business organization in its trial", plan({ state: "trial" }), acme, "pay", "Add a bank account or card"],
+    [
+      "a Business organization in its trial",
+      plan({ state: "trial" }),
+      acme,
+      "pay",
+      "Add a bank account or card",
+    ],
     [
       "a pool with a card on file",
       plan({ plan: "msp", state: "active" }),

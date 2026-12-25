@@ -270,7 +270,9 @@ function bannerWords(
       // A trial, free time (an offer), or days paid for by hand: never
       // called a trial when it wasn't one.
       const words =
-        TIME_ENDING[plan.freeWhy === "offer" ? "offer" : plan.freeWhy === "paid" ? "paid" : "trial"];
+        TIME_ENDING[
+          plan.freeWhy === "offer" ? "offer" : plan.freeWhy === "paid" ? "paid" : "trial"
+        ];
       const when = date(plan.freeUntil!);
       // When only its own owners would open its shared items, where the
       // server says.

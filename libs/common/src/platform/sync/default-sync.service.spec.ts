@@ -233,7 +233,16 @@ describe("DefaultSyncService", () => {
 
         expect(stateProvider.setUserState).toHaveBeenCalledWith(
           KEYKEEPER_OWN_PLAN,
-          { ...plan, endsAt: null, canPay: false, ownersOnlyFrom: null, sharedItemsOpen: true, bankUnconfirmed: false, paymentNote: null, billingContact: null },
+          {
+            ...plan,
+            endsAt: null,
+            canPay: false,
+            ownersOnlyFrom: null,
+            sharedItemsOpen: true,
+            bankUnconfirmed: false,
+            paymentNote: null,
+            billingContact: null,
+          },
           user1,
         );
       });

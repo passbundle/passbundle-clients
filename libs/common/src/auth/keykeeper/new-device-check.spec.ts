@@ -6,6 +6,7 @@ import {
   keykeeperAnswerNewDeviceRequest,
   keykeeperListNewDeviceRequests,
   keykeeperNewDeviceCheckStatus,
+  keykeeperNewDeviceRefusal,
   keykeeperParseNewDeviceCheck,
   keykeeperRememberNewDeviceCheck,
   keykeeperTakeNewDeviceCheck,
@@ -134,5 +135,16 @@ describe("the new-device check", () => {
     keykeeperRememberNewDeviceCheck(check);
     expect(keykeeperTakeNewDeviceCheck()).toBe(check);
     expect(keykeeperTakeNewDeviceCheck()).toBeNull();
+  });
+});
+
+describe("the new-device check's refusal", () => {
+  it("is the server's whole sentence, and nothing else is", () => {
+    const refusal =
+      "Your organization requires two-step login for your role, so this device needs approval from another device where you're signed in, and none is. Sign in on a device you've used before.";
+    expect(keykeeperNewDeviceRefusal(refusal)).toBe(refusal);
+    expect(keykeeperNewDeviceRefusal(` ${refusal}\n`)).toBe(refusal);
+    expect(keykeeperNewDeviceRefusal("Username or password is incorrect. Try again")).toBeNull();
+    expect(keykeeperNewDeviceRefusal(null)).toBeNull();
   });
 });

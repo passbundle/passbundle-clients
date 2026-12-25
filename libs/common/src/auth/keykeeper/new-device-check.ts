@@ -79,6 +79,20 @@ export function keykeeperParseNewDeviceCheck(
   };
 }
 
+/**
+ * The server's refusal of a new device for someone a two-step rule covers,
+ * when nothing can let it in: its whole sentence, which says what to do, so
+ * the page keeps it on screen. Null for any other answer. The apps' core reads
+ * it the same way, by how it starts (DESIGN.md, "When the new-device check
+ * refuses").
+ */
+export function keykeeperNewDeviceRefusal(message: string | null | undefined): string | null {
+  const text = (message ?? "").trim();
+  return text.startsWith("Your organization requires two-step login for your role, so this")
+    ? text
+    : null;
+}
+
 /** Only two digits count as an answer: a tap alone never approves. */
 export function keykeeperTypedNumber(typed: string): string | null {
   const t = (typed ?? "").trim();

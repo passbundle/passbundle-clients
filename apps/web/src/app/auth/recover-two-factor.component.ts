@@ -13,6 +13,7 @@ import {
   LoginSuccessHandlerService,
 } from "@bitwarden/auth/common";
 import { TwoFactorProviderType } from "@bitwarden/common/auth/enums/two-factor-provider-type";
+import { keykeeperNewDeviceRefusal } from "@bitwarden/common/auth/keykeeper/new-device-check";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
 import { ClientType } from "@bitwarden/common/enums";
@@ -175,6 +176,12 @@ export class RecoverTwoFactorComponent implements OnInit {
           if (error.message.includes("Two-step token is invalid")) {
             this.formGroup.get("recoveryCode")?.setErrors({
               invalidRecoveryCode: { message: this.i18nService.t("invalidRecoveryCode") },
+            });
+          } else if (keykeeperNewDeviceRefusal(error.message)) {
+            // Keykeeper: the new-device check's refusal says what to do, so it
+            // stays on the page until they change something or try again.
+            this.formGroup.get("recoveryCode")?.setErrors({
+              keykeeperNewDeviceRefused: { message: keykeeperNewDeviceRefusal(error.message) },
             });
           } else {
             this.validationService.showError(error.message);

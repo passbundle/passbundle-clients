@@ -189,6 +189,29 @@ describe("RecoverTwoFactorComponent", () => {
       });
     });
 
+    // Keykeeper: the new-device check's refusal says what to do, so it stays
+    // on the page, not in a toast that goes away.
+    it("keeps the new-device check's refusal on the page", async () => {
+      // Arrange
+      const refusal =
+        "Your organization requires two-step login for your role, so this device needs approval from another device where you're signed in, and none is. Sign in on a device you've used before.";
+      const error = new ErrorResponse("mockError", 400);
+      error.message = refusal;
+      mockLoginStrategyService.logIn.mockRejectedValue(error);
+
+      const recoveryCodeControl = component.formGroup.get("recoveryCode");
+      jest.spyOn(recoveryCodeControl, "setErrors");
+
+      // Act
+      await component["loginWithRecoveryCode"](email, recoveryCode);
+
+      // Assert
+      expect(recoveryCodeControl.setErrors).toHaveBeenCalledWith({
+        keykeeperNewDeviceRefused: { message: refusal },
+      });
+      expect(mockValidationService.showError).not.toHaveBeenCalled();
+    });
+
     it("should log an error and show validation but not set an inline error on the recoveryCode form control upon receiving some other ErrorResponse", async () => {
       // Arrange
       const error = new ErrorResponse("mockError", 400);

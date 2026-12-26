@@ -705,6 +705,7 @@ describe("KeykeeperRecoveryCodeLoginStrategy", () => {
           error_description: "Acme Dental requires two-step login.",
           KeykeeperTwoStepSetup: "setup-token",
           KeykeeperTwoStepRequiredBy: ["Acme Dental"],
+          TwoFactorToken: "known-device-token",
           ErrorModel: { Message: "Acme Dental requires two-step login." },
         },
         { singleSignOn: null },
@@ -718,6 +719,9 @@ describe("KeykeeperRecoveryCodeLoginStrategy", () => {
       expect(result.keykeeperTwoStepSetup).toBeUndefined();
       expect(tokenService.setTokens).not.toHaveBeenCalled();
       expect(unlockService.unlockWithMasterPassword).not.toHaveBeenCalled();
+      // This device is known from now on, where the server says so.
+      const known = "TwoFactorToken" in body ? [[expect.any(String), "known-device-token"]] : [];
+      expect(tokenService.setTwoFactorToken.mock.calls).toEqual(known);
     });
 
     it.each([

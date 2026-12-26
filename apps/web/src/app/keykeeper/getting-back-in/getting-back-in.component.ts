@@ -75,6 +75,7 @@ import {
   formatRecoveryCodeDate,
   formatTurningOffSentence,
   formatWaitDuration,
+  formatWaitAtLeast,
   formatWaitLowering,
   KEYKEEPER_WAIT_OPTIONS,
   KeykeeperGettingBackInService,
@@ -237,6 +238,11 @@ const CONFIRMED_EMERGENCY_STATUSES = new Set<EmergencyAccessStatusType>([
                 @if (secondStepWaitLoweringText(); as lowering) {
                   <bit-hint data-testid="getting-back-in-second-step-wait-lowering">{{
                     lowering
+                  }}</bit-hint>
+                }
+                @if (secondStepWaitAtLeastText(); as atLeast) {
+                  <bit-hint data-testid="getting-back-in-second-step-wait-at-least">{{
+                    atLeast
                   }}</bit-hint>
                 }
               </bit-form-field>
@@ -638,6 +644,14 @@ export class KeykeeperGettingBackInComponent implements OnInit {
     const wait = this.settings()?.waits.secondStep;
     return wait
       ? formatWaitLowering(wait, this.translate, this.i18nService.translationLocale)
+      : null;
+  });
+
+  /** An organization's own owner, while its rule covers them. */
+  protected readonly secondStepWaitAtLeastText = computed(() => {
+    const atLeast = this.settings()?.waits.secondStep.atLeast;
+    return atLeast != null
+      ? formatWaitAtLeast(atLeast, this.translate, this.i18nService.translationLocale)
       : null;
   });
 

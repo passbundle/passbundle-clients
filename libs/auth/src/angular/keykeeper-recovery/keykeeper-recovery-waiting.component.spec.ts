@@ -166,6 +166,22 @@ describe("KeykeeperRecoveryWaitingComponent", () => {
     );
   });
 
+  it("stops saying so once an admin's reset has taken that out of it", async () => {
+    await render("second-step");
+    expect(byId("keykeeper-recovery-ends-two-step")).not.toBeNull();
+    const before = api.send.getMockImplementation()!;
+    api.send.mockImplementation(async (...args) => ({
+      ...((await before(...args)) as object),
+      endsTwoStep: false,
+    }));
+
+    await jest.advanceTimersByTimeAsync(KEYKEEPER_RECOVERY_POLL_MS);
+    fixture.detectChanges();
+
+    expect(byId("keykeeper-recovery-ends-two-step")).toBeNull();
+    expect(byId("keykeeper-recovery-opens")).not.toBeNull();
+  });
+
   it("asks how the request stands when it opens and every minute", async () => {
     await render();
     expect(statusCalls()).toBe(1);

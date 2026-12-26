@@ -48,11 +48,20 @@ export type KeykeeperRecoveryWaitSetting = {
   lowered: KeykeeperRecoveryWaitLowering | null;
 };
 
+/**
+ * An organization's own owner waits at least this long for a lost second step
+ * while these require two-step login of them, whatever they set.
+ */
+export type KeykeeperRecoveryWaitAtLeast = {
+  hours: number;
+  requiredBy: string[];
+};
+
 export type KeykeeperRecoverySettings = {
   code: { createdAt: string } | null;
   waits: {
     code: KeykeeperRecoveryWaitSetting;
-    secondStep: KeykeeperRecoveryWaitSetting;
+    secondStep: KeykeeperRecoveryWaitSetting & { atLeast?: KeykeeperRecoveryWaitAtLeast };
   };
   strict: {
     on: boolean;
@@ -98,6 +107,36 @@ function parseWaitSetting(raw: unknown, fallbackHours: number): KeykeeperRecover
   return { hours, lowered };
 }
 
+function parseAtLeast(raw: unknown): KeykeeperRecoveryWaitAtLeast | null {
+  const atLeast = (raw as { atLeast?: unknown } | null | undefined)?.atLeast;
+  if (atLeast == null || typeof atLeast !== "object") {
+    return null;
+  }
+  const { hours, requiredBy } = atLeast as Record<string, unknown>;
+  const names = Array.isArray(requiredBy)
+    ? requiredBy.filter((name): name is string => typeof name === "string" && name.trim() !== "")
+    : [];
+  return typeof hours === "number" && names.length > 0 ? { hours, requiredBy: names } : null;
+}
+
+/** "While Acme Dental requires two-step login of you, this is at least 7 days." */
+export function formatWaitAtLeast(
+  atLeast: KeykeeperRecoveryWaitAtLeast,
+  t: TranslateFn,
+  locale?: string,
+): string {
+  const names = new Intl.ListFormat(locale || "en", { style: "long", type: "conjunction" }).format(
+    atLeast.requiredBy,
+  );
+  return t(
+    atLeast.requiredBy.length === 1
+      ? "keykeeperGettingBackInAtLeastOne"
+      : "keykeeperGettingBackInAtLeastMany",
+    names,
+    String(Math.round(atLeast.hours / 24)),
+  );
+}
+
 function parsePolicy(raw: unknown): KeykeeperStrictPolicy {
   if (raw === KeykeeperStrictPolicy.On || raw === KeykeeperStrictPolicy.Off) {
     return raw;
@@ -120,11 +159,16 @@ export function parseRecoverySettings(raw: unknown): KeykeeperRecoverySettings {
   const rawStrict =
     r.strict != null && typeof r.strict === "object" ? (r.strict as Record<string, unknown>) : {};
 
+  const atLeast = parseAtLeast(rawWaits.secondStep);
+
   return {
     code,
     waits: {
       code: parseWaitSetting(rawWaits.code, 72),
-      secondStep: parseWaitSetting(rawWaits.secondStep, 168),
+      secondStep: {
+        ...parseWaitSetting(rawWaits.secondStep, 168),
+        ...(atLeast != null ? { atLeast } : {}),
+      },
     },
     strict: {
       on: rawStrict.on === true,

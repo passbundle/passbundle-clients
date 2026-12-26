@@ -67,6 +67,11 @@ export type KeykeeperRecoveryStatus = {
   message: string | null;
   /** The server's clock, to correct this device's. */
   serverDate: string | null;
+  /**
+   * Whether it ends with two-step login off, as it is now: an admin's reset
+   * takes that out of it. Null from a server that doesn't say.
+   */
+  endsTwoStep?: boolean | null;
 };
 
 /** Tokens the server hands out: 32 random bytes, base64url without padding. */
@@ -239,6 +244,7 @@ export async function keykeeperRecoveryRequestStatus(
     endsAt: date(r?.endsAt),
     message: text(r?.message),
     serverDate: date(r?.serverDate),
+    endsTwoStep: typeof r?.endsTwoStep === "boolean" ? r.endsTwoStep : null,
   };
 }
 

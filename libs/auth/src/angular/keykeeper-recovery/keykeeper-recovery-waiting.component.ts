@@ -248,6 +248,15 @@ export class KeykeeperRecoveryWaitingComponent implements OnInit, OnDestroy {
       ) {
         this.request.set({ ...current, endsAt: status.endsAt });
       }
+      // An admin's reset of two-step login takes that part out of it.
+      const latest = this.request();
+      if (
+        latest != null &&
+        status.endsTwoStep != null &&
+        status.endsTwoStep !== latest.endsTwoStep
+      ) {
+        this.request.set({ ...latest, endsTwoStep: status.endsTwoStep });
+      }
       this.checkWait();
     } catch (e) {
       if (e instanceof ErrorResponse && e.statusCode === 404) {

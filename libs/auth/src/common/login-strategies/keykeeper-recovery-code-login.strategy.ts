@@ -196,6 +196,12 @@ export class KeykeeperRecoveryCodeLoginStrategy extends LoginStrategy<KeykeeperR
       }
       const saved = keykeeperRecoverySaved(answer);
       if (saved != null) {
+        // The wait has passed on this device, so it's known from now on: the
+        // sign-in that comes next, to set up two-step login, isn't a new one.
+        const known = (answer.body as { TwoFactorToken?: unknown }).TwoFactorToken;
+        if (typeof known === "string" && known !== "") {
+          await this.tokenService.setTwoFactorToken(finish.email, known);
+        }
         const result = new AuthResult();
         result.keykeeperRecoverySaved = saved;
         return result;

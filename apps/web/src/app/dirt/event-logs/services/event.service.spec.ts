@@ -525,6 +525,37 @@ describe("EventService ServiceAccount people events", () => {
   });
 });
 
+// Keykeeper: an owner getting past a lost second step (DESIGN.md, "People a two-step rule covers").
+describe("EventService lost second step events", () => {
+  it.each([
+    [EventType.Keykeeper_OwnerLostSecondStepStarted, "keykeeperOwnerLostSecondStepStarted"],
+    [EventType.Keykeeper_OwnerLostSecondStepCanceled, "keykeeperOwnerLostSecondStepCanceled"],
+    [EventType.Keykeeper_OwnerLostSecondStepFinished, "keykeeperOwnerLostSecondStepFinished"],
+  ])("says who and from which device for %s", async (type, key) => {
+    const i18n = mock<I18nService>();
+    i18n.t.mockImplementation((id: string, ...p: (string | number | undefined)[]) =>
+      [id, ...p].join(":"),
+    );
+    const policyService = mock<PolicyService>();
+    policyService.policies$.mockReturnValue(of([]));
+    const accountService = mock<AccountService>();
+    (accountService as any).activeAccount$ = of({ id: "user-id" });
+    const configService = mock<ConfigService>();
+    configService.getFeatureFlag.mockResolvedValue(false);
+    const sut = new EventService(i18n, policyService, accountService, configService);
+
+    const info = await sut.getEventInfo({
+      type,
+      organizationId: "org",
+      organizationUserId: "member-1234",
+      keykeeperDetail: "Web vault in <b>Firefox</b>",
+    } as EventResponse);
+
+    expect(info.humanReadableMessage).toBe(`${key}:member-1:Web vault in <b>Firefox</b>`);
+    expect(info.message).toContain("Web vault in &lt;b&gt;Firefox&lt;/b&gt;");
+  });
+});
+
 // Keykeeper: assisted password change (DESIGN.md, "Assisted password change", "Activity").
 describe("EventService assisted password change events", () => {
   let sut: EventService;

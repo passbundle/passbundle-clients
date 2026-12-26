@@ -1,6 +1,7 @@
 // FIXME: Update this file to be type safe and remove this and next line
 // @ts-strict-ignore
 import { TranslationService as TranslationServiceAbstraction } from "../abstractions/translation.service";
+import { periodAfter } from "../keykeeper/period-after";
 
 export abstract class TranslationService implements TranslationServiceAbstraction {
   // First locale is the default (English)
@@ -142,13 +143,13 @@ export abstract class TranslationService implements TranslationServiceAbstractio
 
     if (result !== "") {
       if (p1 != null) {
-        result = result.split("__$1__").join(p1.toString());
+        result = putIn(result, "__$1__", p1.toString());
       }
       if (p2 != null) {
-        result = result.split("__$2__").join(p2.toString());
+        result = putIn(result, "__$2__", p2.toString());
       }
       if (p3 != null) {
-        result = result.split("__$3__").join(p3.toString());
+        result = putIn(result, "__$3__", p3.toString());
       }
     }
 
@@ -187,4 +188,17 @@ export abstract class TranslationService implements TranslationServiceAbstractio
       }
     }
   }
+}
+
+/**
+ * Keykeeper: `message` with `value`, as plain text, for each `token`. A value
+ * that ends the sentence itself ("Harbor Print Co.") takes the message's
+ * period right after it, never the value's own, and never an ellipsis.
+ */
+function putIn(message: string, token: string, value: string): string {
+  const parts = message.split(token);
+  if (periodAfter(value) === "") {
+    return parts.map((part, i) => (i === 0 ? part : part.replace(/^\.(?!\.)/, ""))).join(value);
+  }
+  return parts.join(value);
 }

@@ -15,6 +15,7 @@ import { firstValueFrom, map, switchMap } from "rxjs";
 import { PolicyResponse } from "@bitwarden/common/admin-console/models/response/policy.response";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { OrganizationId } from "@bitwarden/common/types/guid";
 import { DIALOG_DATA, DialogRef, DialogService } from "@bitwarden/components";
 import { KeyService } from "@bitwarden/key-management";
@@ -105,7 +106,8 @@ export type DefaultPolicyDialogResult = {
             <p class="tw-mb-0">
               Saving changes this policy in every client whose setting differs.
               @if (!data.required && data.own.length > 0) {
-                That includes the clients with their own setting: {{ ownNames }}.
+                That includes the clients with their own setting: {{ ownNames
+                }}{{ periodAfter(ownNames) }}
               }
               Before saving, you'll see which clients change.
             </p>
@@ -187,6 +189,7 @@ export class KeykeeperDefaultPolicyDialogComponent implements AfterViewInit {
     { initialValue: this.data.required },
   );
   protected readonly ownNames = allNames(this.data.own);
+  protected readonly periodAfter = periodAfter;
   protected readonly error = signal<string | null>(null);
   /** A checkbox per client that follows the default: checked ones change. */
   protected readonly reach = new FormGroup<Record<string, FormControl<boolean | null>>>(

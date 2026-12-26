@@ -85,6 +85,11 @@ describe("KeykeeperRecoveryBannersComponent", () => {
 
     expect(items[1].querySelector('[data-testid="keykeeper-recovery-banner-history"]')).toBeNull();
 
+    // Its two links are apart, as other notices' are.
+    const text = (item: Element) => (item.textContent ?? "").replace(/\s+/g, " ").trim();
+    expect(text(items[0])).toContain("25 December. This wasn't me · Sign-in history");
+    expect(text(items[1])).not.toContain("·");
+
     // In the extension, one at a time: the next comes when it's closed.
     fixture.componentRef.setInput("oneAtATime", true);
     fixture.detectChanges();

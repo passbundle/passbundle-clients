@@ -209,6 +209,12 @@ describe("The words", () => {
     expect(invitedLine({ organizationName: "Rivera family", invitedBy: null })).toBe(
       "You're invited to join Rivera family.",
     );
+    expect(invitedLine({ organizationName: "Harbor Print Co.", invitedBy: "Ana" })).toBe(
+      "Ana invited you to join Harbor Print Co.",
+    );
+    expect(invitedLine({ organizationName: "Harbor Print Co.", invitedBy: null })).toBe(
+      "You're invited to join Harbor Print Co.",
+    );
   });
 
   it("say how each person who joined with the link got in", () => {

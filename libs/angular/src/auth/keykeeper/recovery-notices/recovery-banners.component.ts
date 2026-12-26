@@ -56,6 +56,7 @@ export const KEYKEEPER_ON_SCREEN_MS = 500;
           </button>
         }
         @if (banner.historyLabel) {
+          ·
           <button
             id="recovery-banner_button_history"
             type="button"

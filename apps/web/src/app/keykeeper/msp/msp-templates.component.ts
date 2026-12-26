@@ -28,6 +28,7 @@ import {
 } from "@bitwarden/admin-console/common";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { CipherService } from "@bitwarden/common/vault/abstractions/cipher.service";
 import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
@@ -489,10 +490,8 @@ export class KeykeeperMspTemplatesComponent {
       });
       const failures = await this.work.run(true);
       const names = m.clients.filter((c) => chosen.includes(c.id));
-      this.report(
-        `${source.name} now applies to ${allClients ? "every client" : clientList(names)}.`,
-        failures,
-      );
+      const where = allClients ? "every client" : clientList(names);
+      this.report(`${source.name} now applies to ${where}${periodAfter(where)}`, failures);
     });
   };
 
@@ -542,8 +541,9 @@ export class KeykeeperMspTemplatesComponent {
         await this.sender.removeCopies(dropped, await this.mspApi.trustedClientIds(m.id));
       }
       const names = m.clients.filter((c) => choice.clients.includes(c.id));
+      const where = choice.allClients ? "every client" : clientList(names);
       this.report(
-        `${name} now applies to ${choice.allClients ? "every client" : clientList(names)}.`,
+        `${name} now applies to ${where}${periodAfter(where)}`,
         await this.work.run(true),
       );
     });
@@ -622,7 +622,7 @@ export class KeykeeperMspTemplatesComponent {
       const done =
         run.done.length === 0
           ? ""
-          : `${templateCount(run.done.length)} now ${run.done.length === 1 ? "applies" : "apply"} to ${where}.`;
+          : `${templateCount(run.done.length)} now ${run.done.length === 1 ? "applies" : "apply"} to ${where}${periodAfter(where)}`;
       const failed =
         run.failed.length === 0
           ? ""

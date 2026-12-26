@@ -180,6 +180,17 @@ describe("the notice once it has joined", () => {
       "Northwind IT now manages Acme Dental.",
     );
   });
+
+  it("has one period after a name that ends in one", () => {
+    const org = "Harbor Print Co.";
+    expect(joinedMessage(result(0), preview({ adding: [] }), org, translate)).toBe(
+      "Northwind IT now manages Harbor Print Co.",
+    );
+    const noAdmin = preview({ adding: preview().adding.filter((p) => p.role !== "owner") });
+    expect(joinedMessage(result(2), noAdmin, org, translate)).toContain(
+      "Northwind IT now manages Harbor Print Co. Confirm sam@northwind.test",
+    );
+  });
 });
 
 const staff = (fields: Partial<ClientMspStaff>): ClientMspStaff => ({

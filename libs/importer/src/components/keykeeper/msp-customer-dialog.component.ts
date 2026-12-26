@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
 
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import {
   ButtonModule,
   DIALOG_DATA,
@@ -63,7 +64,7 @@ const ALL = "\nall";
             <bit-label>All of them, {{ count(total) }}</bit-label>
             <bit-hint
               >Each {{ data.customerWord.one }} gets its own shared folder in
-              {{ data.organizationName }}.</bit-hint
+              {{ data.organizationName }}{{ periodAfter(data.organizationName) }}</bit-hint
             >
           </bit-radio-button>
         </bit-radio-group>
@@ -88,6 +89,7 @@ export class KeykeeperMspCustomerDialogComponent {
   private readonly dialogRef = inject<DialogRef<MspCustomerChoice>>(DialogRef);
 
   protected readonly all = ALL;
+  protected readonly periodAfter = periodAfter;
   protected readonly choice = new FormControl<string | null>(null);
   /** The choice, as a signal, so the Import button follows it. */
   protected readonly chosen = toSignal(this.choice.valueChanges, { initialValue: null });

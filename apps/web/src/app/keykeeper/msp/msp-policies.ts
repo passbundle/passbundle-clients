@@ -4,6 +4,8 @@
 // client, and the server says which ones aren't in step yet (they refused
 // it). See DESIGN.md, "Default policies" and "Required for every client".
 
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
+
 import { DefaultPolicyResult, MspPolicies, MspPolicy } from "./msp-api.service";
 
 type NamedClient = { id: string; name: string };
@@ -175,7 +177,9 @@ export function describePolicyResult(result: Partial<DefaultPolicyResult>): stri
   const kept = result.kept ?? [];
   const refused = result.refused ?? [];
   const parts = [
-    changed.length === 0 ? "No client needed a change." : `Changed in ${clientList(changed)}.`,
+    changed.length === 0
+      ? "No client needed a change."
+      : `Changed in ${clientList(changed)}${periodAfter(clientList(changed))}`,
   ];
   if (kept.length > 0) {
     parts.push(`${clientList(kept)} kept ${kept.length === 1 ? "its" : "their"} own setting.`);

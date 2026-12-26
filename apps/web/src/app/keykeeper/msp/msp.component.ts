@@ -23,6 +23,7 @@ import { ConfigService } from "@bitwarden/common/platform/abstractions/config/co
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { PasswordStrengthServiceAbstraction } from "@bitwarden/common/tools/password-strength";
@@ -1400,7 +1401,7 @@ export class KeykeeperMspComponent implements OnInit {
       const name = this.mspForm.value.name!.trim();
       const setUp = await this.dialogService.openSimpleDialog({
         title: "Set up two-step login first",
-        content: `Your MSP's staff sign in with two-step login: an authenticator app, a security key or passkey, or Duo. Email codes don't count. Without it, making ${name} would sign you out right away. Set it up now, and come back here to make ${name}.`,
+        content: `Your MSP's staff sign in with two-step login: an authenticator app, a security key or passkey, or Duo. Email codes don't count. Without it, making ${name} would sign you out right away. Set it up now, and come back here to make ${name}${periodAfter(name)}`,
         acceptButtonText: "Set up two-step login",
         cancelButtonText: "Not now",
         type: "warning",

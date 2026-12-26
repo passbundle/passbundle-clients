@@ -12,6 +12,7 @@ import {
 } from "@bitwarden/admin-console/common";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { ToastService } from "@bitwarden/components";
 
 import { SharedModule } from "../../shared";
@@ -66,7 +67,8 @@ export type ShownInstallParts = InstallCommandParts & { phrase?: string[] | null
           Run this on {{ whose() }} Windows computers as an administrator, from your RMM, Intune, or
           group policy, in the folder with our install script, {{ scripts.windows }}. It turns off
           the browsers' own password saving, and installs the extension once it's in the Chrome and
-          Edge stores, with this server filled in. Anyone who then signs in joins {{ joins() }}.
+          Edge stores, with this server filled in. Anyone who then signs in joins {{ joins()
+          }}{{ periodAfter(joins()) }}
         </p>
       }
       @case ("macos") {
@@ -76,7 +78,8 @@ export type ShownInstallParts = InstallCommandParts & { phrase?: string[] | null
           {{ profileScript }} script, and upload the {{ scripts.macProfile }} it makes to your MDM
           (such as Intune, Jamf, or Kandji) for {{ whose() }} Macs. The profile turns off the
           browsers' own password saving, and installs the extension once it's in the Chrome and Edge
-          stores, with this server filled in. Anyone who then signs in joins {{ joins() }}.
+          stores, with this server filled in. Anyone who then signs in joins {{ joins()
+          }}{{ periodAfter(joins()) }}
         </p>
         <bit-callout type="warning" [title]="null" [attr.data-testid]="testId('mac-pin-note')">
           If your MDM already manages Chrome or Edge extensions, leave Pin unticked and add
@@ -88,8 +91,8 @@ export type ShownInstallParts = InstallCommandParts & { phrase?: string[] | null
           Run this on {{ whose() }} Linux computers as root, from your RMM, in the folder with our
           install script, {{ scripts.unix }}. It turns off the browsers' own password saving, and
           installs the extension once it's in the Chrome and Edge stores, with this server filled
-          in. Anyone who then signs in joins {{ joins() }}. With the app's folder from our package
-          next to the script, it installs the app too.
+          in. Anyone who then signs in joins {{ joins() }}{{ periodAfter(joins()) }} With the app's
+          folder from our package next to the script, it installs the app too.
         </p>
       }
     }
@@ -275,6 +278,7 @@ export class KeykeeperInstallCommandComponent {
   /** The organization's browser autofill setting, from the server; off adds the scripts' options. */
   readonly browserAutofill = input<string | undefined>(undefined);
 
+  protected readonly periodAfter = periodAfter;
   protected readonly platform = signal<InstallPlatform>("windows");
   /**
    * Whether the command and the phone settings allow vaults that are only on

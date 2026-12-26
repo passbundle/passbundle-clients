@@ -12,11 +12,61 @@ import { KdfType } from "../enums/kdf-type.enum";
 export type KdfConfig = PBKDF2KdfConfig | Argon2KdfConfig;
 
 /**
+ * Keykeeper: what's wrong with KDF settings taken from the server, in the
+ * core's words (passbundle-apps `Kdf::from_prelogin`), or null. The bounds
+ * are DESIGN.md's "KDF settings an account can have", which the server holds
+ * every account to: PBKDF2 600,000 to 2,000,000 iterations; Argon2id 16 to
+ * 1,024 MiB, 2 to 10 iterations, and a parallelism of 1 to 16. A server that
+ * offered less would get a hash it could guess from far faster.
+ */
+export function keykeeperKdfProblem(config: KdfConfig): string | null {
+  if (config.kdfType === KdfType.PBKDF2_SHA256) {
+    if (!(config.iterations >= 600_000)) {
+      return "PBKDF2 needs at least 600,000 iterations";
+    }
+    if (config.iterations > 2_000_000) {
+      return "PBKDF2 allows at most 2,000,000 iterations";
+    }
+    return null;
+  }
+  if (!(config.memory >= 16 && config.memory <= 1024)) {
+    return "Argon2id needs 16 to 1,024 MiB of memory";
+  }
+  if (!(config.iterations >= 2 && config.iterations <= 10)) {
+    return "Argon2id needs 2 to 10 iterations";
+  }
+  if (!(config.parallelism >= 1 && config.parallelism <= 16)) {
+    return "Argon2id needs a parallelism of 1 to 16";
+  }
+  return null;
+}
+
+/**
+ * Keykeeper: the refusal of a KDF type from the server that's neither PBKDF2
+ * nor Argon2id, in the core's words (passbundle-apps `Kdf::from_prelogin`,
+ * `Error::NewerApp`). Such a type is refused, never taken for either.
+ */
+export function keykeeperUnknownKdfType(): Error {
+  return new Error("This was made by a newer PassBundle app. Update this one.");
+}
+
+/** Keykeeper: refuses KDF settings from the server outside the bounds, with the core's sentence. */
+export function keykeeperCheckServerKdf(config: KdfConfig): void {
+  const why = keykeeperKdfProblem(config);
+  if (why != null) {
+    throw new Error(
+      `This account's security settings are weaker than PassBundle allows (${why}). Change them in the web vault, under Settings, Security, Keys.`,
+    );
+  }
+}
+
+/**
  * Password-Based Key Derivation Function 2 (PBKDF2) KDF configuration.
  */
 export class PBKDF2KdfConfig {
   static ITERATIONS = new RangeWithDefault(600_000, 2_000_000, 600_000);
-  static PRELOGIN_ITERATIONS_MIN = 5000;
+  /** Keykeeper: the least an account can have, as the server and the core hold it. */
+  static PRELOGIN_ITERATIONS_MIN = 600_000;
   kdfType: KdfType.PBKDF2_SHA256 = KdfType.PBKDF2_SHA256;
 
   constructor(readonly iterations: number) {
@@ -40,15 +90,11 @@ export class PBKDF2KdfConfig {
   }
 
   /**
-   * Validates the PBKDF2 KDF configuration for pre-login.
-   * A Valid PBKDF2 KDF configuration has KDF iterations between the 5000 and 2_000_000.
+   * Validates the PBKDF2 KDF configuration for pre-login. Keykeeper: the
+   * bounds an account can have (600,000 to 2,000,000), not upstream's 5,000.
    */
   validateKdfConfigForPrelogin(): void {
-    if (PBKDF2KdfConfig.PRELOGIN_ITERATIONS_MIN > this.iterations) {
-      throw new Error(
-        `PBKDF2 iterations must be at least ${PBKDF2KdfConfig.PRELOGIN_ITERATIONS_MIN}, but was ${this.iterations}; possible pre-login downgrade attack detected.`,
-      );
-    }
+    keykeeperCheckServerKdf(this);
   }
 
   static fromJSON(json: Jsonify<PBKDF2KdfConfig>): PBKDF2KdfConfig {
@@ -121,26 +167,11 @@ export class Argon2KdfConfig {
   }
 
   /**
-   * Validates the Argon2 KDF configuration for pre-login.
+   * Validates the Argon2 KDF configuration for pre-login. Keykeeper: the
+   * bounds an account can have, upper ones included.
    */
   validateKdfConfigForPrelogin(): void {
-    if (Argon2KdfConfig.PRELOGIN_ITERATIONS_MIN > this.iterations) {
-      throw new Error(
-        `Argon2 iterations must be at least ${Argon2KdfConfig.PRELOGIN_ITERATIONS_MIN}, but was ${this.iterations}; possible pre-login downgrade attack detected.`,
-      );
-    }
-
-    if (Argon2KdfConfig.PRELOGIN_MEMORY_MIN > this.memory) {
-      throw new Error(
-        `Argon2 memory must be at least ${Argon2KdfConfig.PRELOGIN_MEMORY_MIN} MiB, but was ${this.memory} MiB; possible pre-login downgrade attack detected.`,
-      );
-    }
-
-    if (Argon2KdfConfig.PRELOGIN_PARALLELISM_MIN > this.parallelism) {
-      throw new Error(
-        `Argon2 parallelism must be at least ${Argon2KdfConfig.PRELOGIN_PARALLELISM_MIN}, but was ${this.parallelism}; possible pre-login downgrade attack detected.`,
-      );
-    }
+    keykeeperCheckServerKdf(this);
   }
 
   static fromJSON(json: Jsonify<Argon2KdfConfig>): Argon2KdfConfig {

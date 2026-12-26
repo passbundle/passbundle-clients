@@ -1,5 +1,12 @@
 // eslint-disable-next-line no-restricted-imports
-import { Argon2KdfConfig, KdfConfig, KdfType, PBKDF2KdfConfig } from "@bitwarden/legacy-crypto";
+import {
+  Argon2KdfConfig,
+  KdfConfig,
+  KdfType,
+  keykeeperCheckServerKdf,
+  keykeeperUnknownKdfType,
+  PBKDF2KdfConfig,
+} from "@bitwarden/legacy-crypto";
 
 import { BaseResponse } from "../../../models/response/base.response";
 
@@ -39,11 +46,20 @@ export class KdfConfigResponse extends BaseResponse {
   }
 
   toKdfConfig(): KdfConfig {
+    let config: KdfConfig;
     switch (this.kdfType) {
       case KdfType.Argon2id:
-        return new Argon2KdfConfig(this.iterations, this.memory!, this.parallelism!);
+        config = new Argon2KdfConfig(this.iterations, this.memory!, this.parallelism!);
+        break;
       case KdfType.PBKDF2_SHA256:
-        return new PBKDF2KdfConfig(this.iterations);
+        config = new PBKDF2KdfConfig(this.iterations);
+        break;
+      default:
+        // Keykeeper: no other type is taken, as the core takes none.
+        throw keykeeperUnknownKdfType();
     }
+    // Keykeeper: KDF settings from the server, held to what an account can have.
+    keykeeperCheckServerKdf(config);
+    return config;
   }
 }

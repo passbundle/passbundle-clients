@@ -493,6 +493,34 @@ describe("EmergencyAccessService", () => {
       );
     });
 
+    it("makes no new master password with the grantor's KDF settings when they're under what an account can have", async () => {
+      emergencyAccessApiService.postEmergencyAccessTakeover.mockResolvedValue({
+        ...takeoverResponse,
+        kdf: KdfType.PBKDF2_SHA256,
+        kdfIterations: 100_000,
+      } as EmergencyAccessTakeoverResponse);
+
+      await expect(
+        emergencyAccessService.takeover(id, masterPassword, email, activeUserId),
+      ).rejects.toThrow(
+        "This account's security settings are weaker than PassBundle allows (PBKDF2 needs at least 600,000 iterations).",
+      );
+      expect(masterPasswordService.makeMasterPasswordAuthenticationData).not.toHaveBeenCalled();
+    });
+
+    it("refuses the grantor's KDF type when it's neither PBKDF2 nor Argon2id, in the core's words", async () => {
+      emergencyAccessApiService.postEmergencyAccessTakeover.mockResolvedValue({
+        ...takeoverResponse,
+        kdf: 2 as KdfType,
+        kdfIterations: 600_000,
+      } as EmergencyAccessTakeoverResponse);
+
+      await expect(
+        emergencyAccessService.takeover(id, masterPassword, email, activeUserId),
+      ).rejects.toThrow("This was made by a newer PassBundle app. Update this one.");
+      expect(masterPasswordService.makeMasterPasswordAuthenticationData).not.toHaveBeenCalled();
+    });
+
     it("should use Argon2 if takeover response contains KdfType.Argon2id", async () => {
       // Arrange
       const argon2TakeoverResponse = {

@@ -39,6 +39,7 @@ import {
   Argon2KdfConfig,
   CryptoFunctionService,
   EncryptService,
+  KdfType,
   PBKDF2KdfConfig,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
@@ -578,6 +579,21 @@ describe("KeykeeperRecoveryFinishService", () => {
       expect(service.email()).toBeNull();
       await expect(service.finish(password, { ...newCode() })).rejects.toThrow();
     });
+  });
+
+  it("refuses a release's KDF settings an account can't have: no new master password is made with them", () => {
+    expect(() => keykeeperRecoveryKdfConfig({ kdfType: 0, iterations: 5_000 })).toThrow(
+      "This account's security settings are weaker than PassBundle allows (PBKDF2 needs at least 600,000 iterations).",
+    );
+    expect(() =>
+      keykeeperRecoveryKdfConfig({ kdfType: 1, iterations: 1, memory: 64, parallelism: 4 }),
+    ).toThrow("(Argon2id needs 2 to 10 iterations)");
+  });
+
+  it("refuses a release's KDF type that's neither PBKDF2 nor Argon2id, in the core's words", () => {
+    expect(() =>
+      keykeeperRecoveryKdfConfig({ kdfType: 2 as KdfType, iterations: 600_000 }),
+    ).toThrow("This was made by a newer PassBundle app. Update this one.");
   });
 
   it("gives the account's KDF settings as upstream's", () => {

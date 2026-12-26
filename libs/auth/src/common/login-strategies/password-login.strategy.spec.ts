@@ -585,7 +585,7 @@ describe("PasswordLoginStrategy", () => {
         KeykeeperTwoStepSetup: "setup-token",
         KeykeeperTwoStepRequiredBy: ["Acme Dental"],
         ErrorModel: {
-          Message: "Acme Dental requires two-step login for your role.",
+          Message: "Acme Dental requires two-step login.",
           Object: "error",
         },
       }),
@@ -597,7 +597,7 @@ describe("PasswordLoginStrategy", () => {
     expect(result.keykeeperTwoStepSetup).toEqual({
       token: "setup-token",
       requiredBy: ["Acme Dental"],
-      message: "Acme Dental requires two-step login for your role.",
+      message: "Acme Dental requires two-step login.",
       email,
       masterPasswordHash: hashedPassword,
     });

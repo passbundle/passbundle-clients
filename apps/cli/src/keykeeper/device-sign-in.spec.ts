@@ -581,14 +581,14 @@ describe("login --device", () => {
       new ErrorResponse(
         {
           Message:
-            "Contoso requires two-step login for your role. Sign in with your master password in the web vault at https://vault.example.test to set it up.",
+            "Contoso requires two-step login. Sign in with your master password in the web vault at https://vault.example.test to set it up.",
         },
         400,
       ),
     );
     const response = await run();
     expect(response.message).toBe(
-      "Contoso requires two-step login for your role. Sign in with your master password in the web vault at https://vault.example.test to set it up.",
+      "Contoso requires two-step login. Sign in with your master password in the web vault at https://vault.example.test to set it up.",
     );
   });
 

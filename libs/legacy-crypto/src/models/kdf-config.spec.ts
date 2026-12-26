@@ -1,6 +1,6 @@
 import { KdfType } from "../enums/kdf-type.enum";
 
-import { Argon2KdfConfig, PBKDF2KdfConfig } from "./kdf-config";
+import { Argon2KdfConfig, keykeeperKdfProblem, PBKDF2KdfConfig } from "./kdf-config";
 
 describe("KdfConfig", () => {
   describe("PBKDF2KdfConfig.createDefault()", () => {
@@ -116,34 +116,34 @@ describe("KdfConfig", () => {
     expect(() => kdfConfig.validateKdfConfigForPrelogin()).not.toThrow();
   });
 
-  it("validateKdfConfigForPrelogin(): should throw an error for too low PBKDF2 iterations", () => {
-    const kdfConfig: PBKDF2KdfConfig = new PBKDF2KdfConfig(
-      PBKDF2KdfConfig.PRELOGIN_ITERATIONS_MIN - 1,
-    );
-    expect(() => kdfConfig.validateKdfConfigForPrelogin()).toThrow(
-      `PBKDF2 iterations must be at least ${PBKDF2KdfConfig.PRELOGIN_ITERATIONS_MIN}, but was ${kdfConfig.iterations}; possible pre-login downgrade attack detected.`,
-    );
+  // Keykeeper: settings from the server are held to what an account can have
+  // (DESIGN.md, "KDF settings an account can have"), in the core's words.
+  const weaker = (why: string) =>
+    `This account's security settings are weaker than PassBundle allows (${why}). Change them in the web vault, under Settings, Security, Keys.`;
+
+  it.each([
+    [new PBKDF2KdfConfig(5_000), "PBKDF2 needs at least 600,000 iterations"],
+    [new PBKDF2KdfConfig(599_999), "PBKDF2 needs at least 600,000 iterations"],
+    [new PBKDF2KdfConfig(2_000_001), "PBKDF2 allows at most 2,000,000 iterations"],
+    [new Argon2KdfConfig(3, 15, 4), "Argon2id needs 16 to 1,024 MiB of memory"],
+    [new Argon2KdfConfig(3, 1025, 4), "Argon2id needs 16 to 1,024 MiB of memory"],
+    [new Argon2KdfConfig(1, 64, 4), "Argon2id needs 2 to 10 iterations"],
+    [new Argon2KdfConfig(11, 64, 4), "Argon2id needs 2 to 10 iterations"],
+    [new Argon2KdfConfig(3, 64, 0), "Argon2id needs a parallelism of 1 to 16"],
+    [new Argon2KdfConfig(3, 64, 17), "Argon2id needs a parallelism of 1 to 16"],
+  ])("validateKdfConfigForPrelogin(): refuses %o: %s", (config, why) => {
+    expect(() => config.validateKdfConfigForPrelogin()).toThrow(weaker(why));
+    expect(keykeeperKdfProblem(config)).toBe(why);
   });
 
-  it("validateKdfConfigForPrelogin(): should throw an error for too low Argon2 iterations", () => {
-    const kdfConfig: Argon2KdfConfig = new Argon2KdfConfig(
-      Argon2KdfConfig.PRELOGIN_ITERATIONS_MIN - 1,
-      64,
-      4,
-    );
-    expect(() => kdfConfig.validateKdfConfigForPrelogin()).toThrow(
-      `Argon2 iterations must be at least ${Argon2KdfConfig.PRELOGIN_ITERATIONS_MIN}, but was ${kdfConfig.iterations}; possible pre-login downgrade attack detected.`,
-    );
-  });
-
-  it("validateKdfConfigForPrelogin(): should throw an error for too low Argon2 memory", () => {
-    const kdfConfig: Argon2KdfConfig = new Argon2KdfConfig(
-      3,
-      Argon2KdfConfig.PRELOGIN_MEMORY_MIN - 1,
-      4,
-    );
-    expect(() => kdfConfig.validateKdfConfigForPrelogin()).toThrow(
-      `Argon2 memory must be at least ${Argon2KdfConfig.PRELOGIN_MEMORY_MIN} MiB, but was ${kdfConfig.memory} MiB; possible pre-login downgrade attack detected.`,
-    );
+  it.each([
+    new PBKDF2KdfConfig(600_000),
+    new PBKDF2KdfConfig(2_000_000),
+    new Argon2KdfConfig(6, 64, 4),
+    new Argon2KdfConfig(2, 16, 1),
+    new Argon2KdfConfig(10, 1024, 16),
+  ])("validateKdfConfigForPrelogin(): takes %o, at the bounds", (config) => {
+    expect(() => config.validateKdfConfigForPrelogin()).not.toThrow();
+    expect(keykeeperKdfProblem(config)).toBeNull();
   });
 });

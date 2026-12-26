@@ -132,7 +132,7 @@ describe("KeykeeperLostSecondStepComponent", () => {
   it.each([
     "This account is set to Strict, so this way back is off.",
     "This server can't send email, so these ways back aren't available here. Use your recovery code, or ask whoever runs this server to set up email.",
-    "Contoso requires two-step login for your role, so it can't be skipped. Ask an admin of Contoso for help.",
+    "Contoso requires two-step login, so it can't be skipped. Ask an admin of Contoso for help.",
   ])("says the server's refusal: %s", async (sentence) => {
     await render();
     loginStrategyService.logInKeykeeperRecovery.mockRejectedValue(

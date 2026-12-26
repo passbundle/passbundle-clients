@@ -141,9 +141,12 @@ describe("the new-device check", () => {
 describe("the new-device check's refusal", () => {
   it("is the server's whole sentence, and nothing else is", () => {
     const refusal =
-      "Your organization requires two-step login, so this device needs approval from another device where you're signed in, and none is. Sign in on a device you've used before.";
+      "Your organization requires two-step login, so this new device needs approval from a device where you're signed in, and none is. Sign in on a device you've used before.";
     expect(keykeeperNewDeviceRefusal(refusal)).toBe(refusal);
     expect(keykeeperNewDeviceRefusal(` ${refusal}\n`)).toBe(refusal);
+    const before =
+      "Your organization requires two-step login, so this device needs approval from another device where you're signed in, and none is.";
+    expect(keykeeperNewDeviceRefusal(before)).toBe(before);
     // As servers before the wording without "for your role" say it.
     const older =
       "Your organization requires two-step login for your role, so this device needs approval from another device where you're signed in, and none is.";

@@ -693,11 +693,23 @@
     "passwordResetFor": {
       "message": "Password reset for $USER$. Sign in to their account in this browser first. After that, your other devices can get in too."
     },
+    "personalItemTransferWarningSingular": {
+      "message": "The organization will own this item from now on, and it can't be moved back. You can still use it there."
+    },
     "personalItemVaultTransferWarningSingular": {
-      "message": "1 item will be permanently moved to the organization. You will no longer own this item."
+      "message": "The organization will own this item from now on, and it can't be moved back. You can still use it there."
+    },
+    "personalItemWithOrgTransferWarningSingular": {
+      "message": "$ORG$ will own this item from now on, and it can't be moved back. You can still use it there."
+    },
+    "personalItemsTransferWarningPlural": {
+      "message": "The organization will own these $PERSONAL_ITEMS_COUNT$ items from now on, and they can't be moved back. You can still use them there."
     },
     "personalItemsVaultTransferWarningPlural": {
-      "message": "$PERSONAL_ITEMS_COUNT$ items will be permanently moved to the organization. You will no longer own these items."
+      "message": "The organization will own these $PERSONAL_ITEMS_COUNT$ items from now on, and they can't be moved back. You can still use them there."
+    },
+    "personalItemsWithOrgTransferWarningPlural": {
+      "message": "$ORG$ will own these $PERSONAL_ITEMS_COUNT$ items from now on, and they can't be moved back. You can still use them there."
     },
     "personalOwnershipPolicyInEffectImports": {
       "message": "An organization policy has blocked importing items into Personal."
@@ -1082,6 +1094,12 @@
     }
   },
   "web": {
+    "nameNotClaimedHint": {
+      "message": "Each person sets their own name: in the web vault, under Settings, My account."
+    },
+    "emailNotClaimedHint": {
+      "message": "Each person changes their own email address: in the web vault, under Settings, My account."
+    },
     "emailVerificationRequiredDesc": {
       "message": "You must verify your email to use this feature."
     },

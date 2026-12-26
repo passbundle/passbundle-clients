@@ -4,6 +4,7 @@ import { Component, effect, input } from "@angular/core";
 import { firstValueFrom } from "rxjs";
 
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
+import { exportsWholeOrganization } from "@bitwarden/common/admin-console/keykeeper/folder-permissions";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { getById } from "@bitwarden/common/platform/misc/rxjs-operators";
@@ -30,6 +31,8 @@ export class ExportScopeDescriptionComponent {
   readonly organizationId = input<OrganizationId>();
   /* The description key to use for organizational exports */
   readonly orgExportDescription = input<string>();
+  /* Keykeeper: the organization's own Export page, which exports all of it for those who may */
+  readonly fromAdminConsole = input(false);
 
   constructor(
     protected organizationService: OrganizationService,
@@ -37,7 +40,11 @@ export class ExportScopeDescriptionComponent {
   ) {
     effect(async () => {
       this.show = false;
-      await this.getScopeMessage(this.organizationId(), this.orgExportDescription());
+      await this.getScopeMessage(
+        this.organizationId(),
+        this.orgExportDescription(),
+        this.fromAdminConsole(),
+      );
       this.show = true;
     });
   }
@@ -45,6 +52,7 @@ export class ExportScopeDescriptionComponent {
   private async getScopeMessage(
     organizationId: OrganizationId | undefined,
     orgExportDescription: string,
+    fromAdminConsole: boolean,
   ): Promise<void> {
     const userId = await firstValueFrom(getUserId(this.accountService.activeAccount$));
 
@@ -56,7 +64,14 @@ export class ExportScopeDescriptionComponent {
 
       this.scopeConfig = {
         title: "exportingOrganizationVaultTitle",
-        description: orgExportDescription,
+        // Keykeeper: not "only items in the shared folders you can export" to someone whose
+        // export has every item (DESIGN.md, "Folders and permissions").
+        description:
+          orgExportDescription === "exportingOrganizationVaultScopeDescription" &&
+          fromAdminConsole &&
+          exportsWholeOrganization(org)
+            ? "keykeeperExportsWholeOrganization"
+            : orgExportDescription,
         scopeIdentifier: org?.name ?? "",
       };
 

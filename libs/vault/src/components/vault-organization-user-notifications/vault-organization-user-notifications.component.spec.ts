@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
-import { BehaviorSubject } from "rxjs";
+import { BehaviorSubject, NEVER } from "rxjs";
 
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { BannerComponent } from "@bitwarden/components";
@@ -62,6 +62,17 @@ describe("VaultOrganizationUserNotificationsComponent", () => {
     const banner = fixture.debugElement.query(By.directive(BannerComponent));
 
     expect(banner).toBeNull();
+  });
+
+  it("says whether it has something to show, and null until it knows", () => {
+    expect(fixture.componentInstance.showing()).toBe(false);
+    showNotificationBanner$.next(true);
+    expect(fixture.componentInstance.showing()).toBe(true);
+    const service = fixture.debugElement.injector.get(VaultOrganizationUserNotificationsService);
+    Object.assign(service, { showNotificationBanner$: NEVER });
+    const next = TestBed.createComponent(VaultOrganizationUserNotificationsComponent);
+    Object.assign(service, { showNotificationBanner$: showNotificationBanner$.asObservable() });
+    expect(next.componentInstance.showing()).toBeNull();
   });
 
   describe("when the banner is visible", () => {

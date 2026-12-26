@@ -85,12 +85,10 @@ describe("PasswordPreloginData", () => {
       {
         description: "PBKDF2 iterations below minimum",
         response: {
-          KdfSettings: { KdfType: 0, Iterations: PBKDF2KdfConfig.PRELOGIN_ITERATIONS_MIN - 1 },
+          KdfSettings: { KdfType: 0, Iterations: 100_000 },
           Salt: salt,
         },
-        expectedError: new RegExp(
-          `PBKDF2 iterations must be at least ${PBKDF2KdfConfig.PRELOGIN_ITERATIONS_MIN}`,
-        ),
+        expectedError: /weaker than PassBundle allows \(PBKDF2 needs at least 600,000 iterations\)/,
       },
       {
         description: "Argon2 iterations below minimum",
@@ -103,9 +101,7 @@ describe("PasswordPreloginData", () => {
           },
           Salt: salt,
         },
-        expectedError: new RegExp(
-          `Argon2 iterations must be at least ${Argon2KdfConfig.PRELOGIN_ITERATIONS_MIN}`,
-        ),
+        expectedError: /weaker than PassBundle allows \(Argon2id needs 2 to 10 iterations\)/,
       },
       {
         description: "Argon2 memory below minimum",
@@ -118,9 +114,7 @@ describe("PasswordPreloginData", () => {
           },
           Salt: salt,
         },
-        expectedError: new RegExp(
-          `Argon2 memory must be at least ${Argon2KdfConfig.PRELOGIN_MEMORY_MIN} MiB`,
-        ),
+        expectedError: /weaker than PassBundle allows \(Argon2id needs 16 to 1,024 MiB of memory\)/,
       },
       {
         description: "Argon2 parallelism below minimum",
@@ -133,9 +127,7 @@ describe("PasswordPreloginData", () => {
           },
           Salt: salt,
         },
-        expectedError: new RegExp(
-          `Argon2 parallelism must be at least ${Argon2KdfConfig.PRELOGIN_PARALLELISM_MIN}`,
-        ),
+        expectedError: /weaker than PassBundle allows \(Argon2id needs a parallelism of 1 to 16\)/,
       },
     ])("throws for $description", ({ response, expectedError }) => {
       expect(() =>

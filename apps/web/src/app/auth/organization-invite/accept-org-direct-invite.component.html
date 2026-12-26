@@ -15,6 +15,14 @@
       {{ "keykeeperRecoveryCodeTryAgain" | i18n }}
     </button>
   </main>
+} @else if (keykeeperEndedAs(); as email) {
+  <main class="tw-mx-auto tw-mt-12 tw-max-w-lg tw-px-4">
+    <h1 bitTypography="h2">{{ "keykeeperInvitationEndedTitle" | i18n }}</h1>
+    <p bitTypography="body1" data-testid="keykeeper-invitation-ended">
+      {{ "keykeeperInvitationEndedSignedIn" | i18n: email }}
+    </p>
+    <a bitButton buttonType="primary" routerLink="/vault">{{ "goToVault" | i18n }}</a>
+  </main>
 } @else {
   <div class="tw-mt-5 tw-flex tw-justify-center">
     <div>

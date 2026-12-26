@@ -16,6 +16,9 @@ export {
   Argon2KdfConfig,
   DEFAULT_KDF_CONFIG,
   fromSdkKdfConfig,
+  keykeeperCheckServerKdf,
+  keykeeperKdfProblem,
+  keykeeperUnknownKdfType,
   PBKDF2KdfConfig,
 } from "./models/kdf-config";
 export type { KdfConfig } from "./models/kdf-config";

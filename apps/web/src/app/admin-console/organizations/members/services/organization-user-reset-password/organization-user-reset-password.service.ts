@@ -38,6 +38,8 @@ import {
   EncString,
   KdfConfig,
   KdfType,
+  keykeeperCheckServerKdf,
+  keykeeperUnknownKdfType,
   PBKDF2KdfConfig,
   SymmetricCryptoKey,
 } from "@bitwarden/legacy-crypto";
@@ -241,7 +243,8 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
           response.kdfParallelism,
         );
       default:
-        throw new Error("Unsupported KDF type");
+        // Keykeeper: refused in the core's words, as the core refuses it.
+        throw keykeeperUnknownKdfType();
     }
   }
 
@@ -337,6 +340,8 @@ export class OrganizationUserResetPasswordService implements UserKeyRotationKeyR
     }
 
     const kdfConfig = this.buildKdfConfig(resetPasswordDetails);
+    // Keykeeper: the member's KDF settings come from the server, held to what an account can have.
+    keykeeperCheckServerKdf(kdfConfig);
     const existingUserKey = await this.decryptUserKey(resetPasswordDetails, request.organizationId);
 
     // Prefer server-provided salt; fallback to normalized email for legacy servers

@@ -42,9 +42,12 @@
     </vault-fade-in-out>
   }
 
-  <!-- Keykeeper: what ended in the last 7 days, a sign-in after a recovery, or email having stopped -->
+  <!-- Keykeeper: what ended in the last 7 days, a sign-in after a recovery, or email having stopped.
+       First of all the notices here, so never hidden for another's turn (noticeTurn) -->
   <auth-keykeeper-recovery-banners
+    #recoveryBanners
     slot="full-width-notice"
+    [oneAtATime]="true"
     [class.!tw-hidden]="selection.active()"
   />
   <!-- Keykeeper: a reminder for someone nobody could get back in; not beside logins to fill here,
@@ -56,8 +59,13 @@
       selection.active() || hasLoginsToFill() || noticeTurn() !== 'wayBackReminder'
     "
   />
-  <!-- Keykeeper: a trial ending, a payment due, or an organization's plan having ended (DESIGN.md, "Plans and billing") -->
-  <billing-keykeeper-plan-banners slot="full-width-notice" [inExtension]="true" />
+  <!-- Keykeeper: a trial ending, a payment due, or an organization's plan having ended (DESIGN.md, "Plans and billing"), in its turn -->
+  <billing-keykeeper-plan-banners
+    #planBanners
+    slot="full-width-notice"
+    [inExtension]="true"
+    [class.!tw-hidden]="noticeTurn() !== 'planBanners'"
+  />
 
   @if (vaultState !== VaultStateEnum.Empty) {
     <blocked-injection-banner slot="full-width-notice"></blocked-injection-banner>
@@ -70,11 +78,17 @@
   @if (vfo1Enabled() && vaultState !== VaultStateEnum.Empty) {
     <ng-container slot="full-width-notice">
       <vault-at-risk-password-callout></vault-at-risk-password-callout>
-      <vault-organization-user-notifications></vault-organization-user-notifications>
+      <vault-organization-user-notifications
+        #organizationMessage
+        [class.!tw-hidden]="noticeTurn() !== 'organizationMessage'"
+      ></vault-organization-user-notifications>
     </ng-container>
   } @else if (vfo1Enabled()) {
     <ng-container slot="full-width-notice">
-      <vault-organization-user-notifications></vault-organization-user-notifications>
+      <vault-organization-user-notifications
+        #organizationMessage
+        [class.!tw-hidden]="noticeTurn() !== 'organizationMessage'"
+      ></vault-organization-user-notifications>
     </ng-container>
   }
 
@@ -141,7 +155,9 @@
     />
     @if (vaultState === VaultStateEnum.Empty && !vfo1Enabled()) {
       <vault-organization-user-notifications
+        #organizationMessage
         class="-tw-mx-5 -tw-mt-3 tw-flex tw-flex-col tw-px-2 tw-mb-3"
+        [class.!tw-hidden]="noticeTurn() !== 'organizationMessage'"
       ></vault-organization-user-notifications>
     } @else {
       <!-- At-Risk callout displays as a banner and should always remain visually above all other callouts -->
@@ -151,8 +167,9 @@
           [class.!tw-hidden]="selection.active()"
         ></vault-at-risk-password-callout>
         <vault-organization-user-notifications
+          #organizationMessage
           class="-tw-mx-5 -tw-mt-3 tw-flex tw-flex-col tw-px-2 tw-mb-3"
-          [class.!tw-hidden]="selection.active()"
+          [class.!tw-hidden]="selection.active() || noticeTurn() !== 'organizationMessage'"
         ></vault-organization-user-notifications>
       }
 

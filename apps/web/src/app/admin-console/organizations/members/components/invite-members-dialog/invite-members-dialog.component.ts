@@ -275,13 +275,16 @@ export class InviteMembersDialogComponent {
   /**
    * Keykeeper: a family's shared folder, the one its invite link gives (the
    * folder the link names, or else its first by name, as the link's card
-   * picks), chosen with Can edit and shown outside "More settings", so someone
-   * invited by email gets what someone who joins with the link gets. Null for
-   * an organization that isn't a family, whose dialog stays as upstream's.
-   * See DESIGN.md, "A family's invite link".
+   * picks), chosen with Can edit, so someone invited by email gets what someone
+   * who joins with the link gets. In an organization that isn't a family,
+   * nothing is chosen. See DESIGN.md, "A family's invite link".
    */
-  protected readonly familyFolder = signal<AccessItemView | null>(null);
   private readonly familyFolderChosen: Promise<void>;
+  /**
+   * Keykeeper: the selector shows once a family's folder is chosen, or there's
+   * none to choose. Before its folders load, it would drop the choice.
+   */
+  protected readonly sharedFoldersReady = signal(false);
 
   constructor() {
     this.organization$.pipe(takeUntilDestroyed()).subscribe((organization) => {
@@ -304,7 +307,6 @@ export class InviteMembersDialogComponent {
       if (folder == null) {
         return;
       }
-      this.familyFolder.set(folder);
       const access = this.formGroup.controls.access;
       if (!access.dirty && (access.value ?? []).length === 0) {
         access.setValue([
@@ -312,7 +314,9 @@ export class InviteMembersDialogComponent {
         ]);
       }
     } catch {
-      // Without the family's folder, the dialog is upstream's.
+      // Without the family's folder, none is chosen.
+    } finally {
+      this.sharedFoldersReady.set(true);
     }
   }
 

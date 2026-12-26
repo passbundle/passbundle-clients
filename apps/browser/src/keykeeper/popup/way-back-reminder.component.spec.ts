@@ -80,7 +80,9 @@ describe("the popup's reminder for someone with no way back in", () => {
       onlyOwnerOf: [{ id: "harbor", name: "Harbor Print Co" }],
     });
 
-    expect(said()).toContain(WAY_BACK_REMINDER.onlyOwner("Harbor Print Co"));
+    expect(said()).toContain(
+      `${WAY_BACK_REMINDER.onlyOwner("Harbor Print Co")} ${WAY_BACK_REMINDER.adminCant}`,
+    );
     await click(WAY_BACK_REMINDER.addOwner);
     expect(opened).toHaveBeenCalledWith(
       "https://vault.example.test/#/organizations/harbor/members",

@@ -27,6 +27,7 @@
     <tools-export-scope-description
       [organizationId]="organizationId"
       [orgExportDescription]="orgExportDescription"
+      [fromAdminConsole]="fromAdminConsole"
     ></tools-export-scope-description>
   </ng-container>
 
@@ -38,6 +39,13 @@
       }
     </select>
   </bit-form-field>
+
+  <!-- Keykeeper: the attached files, and with .csv the items, this format leaves out (DESIGN.md, "Attached files and exports"). -->
+  <tools-files-left-out
+    [organizationId]="organizationId"
+    [fromAdminConsole]="fromAdminConsole"
+    [format]="format"
+  ></tools-files-left-out>
 
   <ng-container *ngIf="format === 'encrypted_json'">
     <bit-radio-group formControlName="fileEncryptionType" aria-label="exportTypeHeading">

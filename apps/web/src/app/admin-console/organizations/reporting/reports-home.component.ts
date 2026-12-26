@@ -79,13 +79,9 @@ export class ReportsHomeComponent {
         ...reports[ReportType.Inactive2fa],
         variant: reportRequiresUpgrade,
       },
-      {
-        ...reports[ReportType.MemberAccessReport],
-        variant:
-          productType == ProductTierType.Enterprise
-            ? ReportVariant.Enabled
-            : ReportVariant.RequiresEnterprise,
-      },
+      // Keykeeper: no "Member access" (upstream's), a page our build doesn't
+      // have: its tile went to the person's own vault. The Access page says
+      // who can open what (DESIGN.md, "Access and offboarding").
       // Keykeeper: the organization's items that expire (DESIGN.md, "Expiration dates").
       {
         ...reports[ReportType.KeykeeperExpiringItems],

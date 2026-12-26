@@ -17,11 +17,28 @@
             <li *ngFor="let type of organizationContentSummary.itemCountByType">
               {{ type.count }} {{ type.localizationKey | i18n }}
             </li>
+            @if (attachedFiles) {
+              <li>
+                {{ attachedFiles }}
+                {{ (attachedFiles === 1 ? "keykeeperFilesOne" : "keykeeperFilesMany") | i18n }}
+              </li>
+            }
           </ul>
           {{ "deletingOrganizationActiveUserAccountsWarning" | i18n }}
         </ng-container>
       </ng-template>
     </p>
+    <!-- Keykeeper: the files an export leaves out (DESIGN.md, "Attached files and exports"). -->
+    @if (attachedFiles !== 0) {
+      <bit-callout type="warning" [title]="null" data-testid="files-lost">
+        {{
+          (attachedFiles == null
+            ? "keykeeperFilesLostWithOrganizationUnknown"
+            : "keykeeperFilesLostWithOrganization"
+          ) | i18n
+        }}
+      </bit-callout>
+    }
     <app-user-verification formControlName="secret"> </app-user-verification>
   </div>
   <ng-container bitDialogFooter>

@@ -15,6 +15,7 @@ import {
 // This import has been flagged as unallowed for this class. It may be involved in a circular dependency loop.
 // eslint-disable-next-line no-restricted-imports
 import { LogoutService } from "@bitwarden/auth/common";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { KeykeeperMustChangePassword } from "@bitwarden/common/auth/keykeeper/must-change-password";
@@ -23,6 +24,7 @@ import {
   KeykeeperNewSheetNotSavedError,
   keykeeperNewSheetSurelyNotSaved,
 } from "@bitwarden/common/auth/keykeeper/new-sheet";
+import { companyCouldReset } from "@bitwarden/common/auth/keykeeper/signed-out";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { KeykeeperMasterPasswordRecheck } from "@bitwarden/common/key-management/keykeeper/master-password-recheck";
@@ -85,6 +87,20 @@ export class ChangePasswordComponent implements OnInit {
   private readonly keykeeperMustChangePassword = inject(KeykeeperMustChangePassword, {
     optional: true,
   });
+
+  // Keykeeper: whether one of their organizations could reset it, so the guide
+  // says only that PassBundle can't, as on the page someone joins on.
+  protected keykeeperOrganizationResets = false;
+  private readonly keykeeperOrganizations = inject(OrganizationService, { optional: true });
+
+  /** False too where this device doesn't know their organizations. */
+  private async keykeeperCovered(userId: UserId): Promise<boolean> {
+    const organizations =
+      this.keykeeperOrganizations == null
+        ? []
+        : await firstValueFrom(this.keykeeperOrganizations.organizations$(userId));
+    return companyCouldReset(organizations);
+  }
 
   /**
    * Keykeeper: the server has the new master password: this device keeps
@@ -150,6 +166,8 @@ export class ChangePasswordComponent implements OnInit {
 
     this.masterPasswordPolicyOptions =
       await this.changePasswordService.resolveMasterPasswordPolicyOptions(this.userId);
+
+    this.keykeeperOrganizationResets = await this.keykeeperCovered(this.userId);
 
     this.forceSetPasswordReason = await firstValueFrom(
       this.masterPasswordService.forceSetPasswordReason$(this.userId),

@@ -10,7 +10,6 @@ import { DialogService } from "@bitwarden/components";
 
 import {
   KEYKEEPER_TWO_STEP_SETUP,
-  keykeeperEndSentence,
   keykeeperNamesPhrase,
   keykeeperStartTwoStepSetup,
   keykeeperTakeTwoStepHandoff,
@@ -88,7 +87,7 @@ describe("keykeeperStartTwoStepSetup", () => {
       expect.objectContaining({
         title: { key: "keykeeperTwoStepSetupTitle" },
         content:
-          "keykeeperTwoStepSetupInWebVault:Acme Dental and Contoso IT.|https://vault.example.test",
+          "keykeeperTwoStepSetupInWebVault:Acme Dental and Contoso IT|https://vault.example.test",
       }),
     );
     expect(d.platformUtilsService.launchUri).toHaveBeenCalledWith("https://vault.example.test");
@@ -99,16 +98,6 @@ describe("keykeeperStartTwoStepSetup", () => {
     d.dialogService.openSimpleDialog.mockResolvedValue(false);
     await keykeeperStartTwoStepSetup(setupResult(), d);
     expect(d.platformUtilsService.launchUri).not.toHaveBeenCalled();
-  });
-});
-
-describe("keykeeperEndSentence", () => {
-  it("ends a sentence with one period, a name's own when it has one", () => {
-    expect(keykeeperEndSentence("Acme Dental")).toBe("Acme Dental.");
-    expect(keykeeperEndSentence("Harbor Print Co.")).toBe("Harbor Print Co.");
-    expect(keykeeperEndSentence(keykeeperNamesPhrase(["Acme Dental", "Harbor Print Co."]))).toBe(
-      "Acme Dental and Harbor Print Co.",
-    );
   });
 });
 

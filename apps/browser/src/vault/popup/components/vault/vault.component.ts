@@ -272,11 +272,26 @@ export class VaultComponent implements OnInit, OnDestroy {
    * notice at a time"). Once the one that had its turn is answered, or gone by itself, none takes
    * its place until the popup opens again. The reminder keeps its turn while it steps aside for
    * logins to fill, which need the room more.
+   *
+   * Before them all comes what has happened: a finished recovery, a plan ending or a payment due,
+   * and an organization's own message. Those don't wait for the popup to open again: the next one
+   * shows once the one before is answered.
    */
   protected readonly noticeTurn = computed(() => {
     const userId = this.keykeeperUserId();
     if (userId == null) {
       return null;
+    }
+    const happened = [
+      ["recoveryBanners", this.recoveryBanners()],
+      ["planBanners", this.planBanners()],
+      ["organizationMessage", this.organizationMessage()],
+    ] as const;
+    for (const [name, notice] of happened) {
+      const showing = notice?.showing();
+      if (showing !== false) {
+        return showing ? name : null;
+      }
     }
     const inTurn = [
       ["twoStepNeeded", this.twoStepNeeded()],
@@ -287,7 +302,10 @@ export class VaultComponent implements OnInit, OnDestroy {
       ["wayBackReminder", this.wayBackReminder()],
     ] as const;
     const last = this.noticeTurns.last(userId);
-    if (inTurn.some(([name, notice]) => name === last && notice?.showing() !== true)) {
+    const answered = [...happened, ...inTurn].some(
+      ([name, notice]) => name === last && notice?.showing() !== true,
+    );
+    if (answered) {
       return null;
     }
     for (const [name, notice] of inTurn) {
@@ -309,6 +327,9 @@ export class VaultComponent implements OnInit, OnDestroy {
       this.noticeTurns.took(userId, notice);
     }
   });
+  private readonly recoveryBanners = viewChild<KeykeeperNotice>("recoveryBanners");
+  private readonly planBanners = viewChild<KeykeeperNotice>("planBanners");
+  private readonly organizationMessage = viewChild<KeykeeperNotice>("organizationMessage");
   private readonly twoStepNeeded = viewChild<KeykeeperNotice>("twoStepNeeded");
   private readonly waitingToJoin = viewChild<KeykeeperNotice>("waitingToJoin");
   private readonly twoStepNudge = viewChild<KeykeeperNotice>("twoStepNudge");

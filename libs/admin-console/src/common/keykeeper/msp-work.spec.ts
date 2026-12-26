@@ -259,10 +259,28 @@ describe("MSP background work", () => {
       expect(joinChecks.markLetIn.mock.calls.map((c) => c[1].memberId)).toEqual(["ana"]);
     });
 
+    it("tells an open list to read again when another device let them in first, though this one let nobody in", async () => {
+      const { work, requests } = setup();
+      requests.organizationsWaiting.mockResolvedValue({
+        pending: [member("dental", "ben")],
+        joining: [],
+      });
+      requests.list.mockResolvedValue([]);
+      requests.confirmOnItsOwn.mockRejectedValue(crossed());
+      requests.isConfirmed.mockResolvedValue(true);
+      const updated = jest.fn();
+      work.updated$.subscribe(updated);
+
+      expect(await work.run()).toEqual([]);
+      expect(updated).toHaveBeenCalledTimes(1);
+    });
+
     it("still says it couldn't confirm someone when a fresh read shows them not confirmed", async () => {
       const { work, requests } = setup();
       requests.pending.mockResolvedValue([member("dental", "ben")]);
       requests.confirmOnItsOwn.mockRejectedValue(crossed());
+      const updated = jest.fn();
+      work.updated$.subscribe(updated);
 
       expect(await work.confirmPending("msp-1")).toEqual({
         confirmed: 0,
@@ -270,6 +288,7 @@ describe("MSP background work", () => {
       });
       // It asked, and the answer wasn't "confirmed": the refusal alone settles nothing.
       expect(requests.isConfirmed).toHaveBeenCalledWith("dental", "ben");
+      expect(updated).not.toHaveBeenCalled();
     });
 
     it("leaves a crossed confirm out of what the background work reports, and keeps any other refusal", async () => {
@@ -380,6 +399,57 @@ describe("Keeping clients' templates current", () => {
     expect(sender.send.mock.calls[0][2]).toEqual([{ id: "dental", name: "Acme Dental" }]);
   });
 
+  it("tells an open page when it moved a duplicate copy to the client's trash", async () => {
+    const { work, requests, sender, cipherService } = withTemplate({ ...FOLDER_PRESETS.edit });
+    const state = await requests.getTemplates("msp-1");
+    const copy = (id: string) => {
+      const view = new CipherView();
+      view.id = id;
+      view.organizationId = "dental" as any;
+      view.fields = [newTemplateDefinitionField("note", "fw", "msp-1")];
+      return view;
+    };
+    const items = await cipherService.getAllDecrypted(USER);
+    cipherService.getAllDecrypted.mockResolvedValue([...items, copy("recorded"), copy("extra")]);
+    requests.getTemplates.mockResolvedValue({
+      ...state,
+      copies: [
+        {
+          templateId: "fw",
+          organizationId: "dental",
+          cipherId: "recorded",
+          sourceRevision: "2026-10-01T00:00:00.000Z",
+        },
+      ],
+    } as any);
+    const updated = jest.fn();
+    work.updated$.subscribe(updated);
+
+    expect(await work.run()).toEqual([]);
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(sender.removeCopies.mock.calls[0][0]).toEqual(["extra"]);
+    expect(updated).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells an open page about the copies it wrote even when a later MSP can't be read", async () => {
+    const { work, requests, sender } = withTemplate({ ...FOLDER_PRESETS.edit });
+    const [first] = await requests.list();
+    requests.list.mockResolvedValue([first, { ...first, id: "msp-2" }]);
+    const msp = await requests.get("msp-1");
+    requests.get.mockImplementation(async (id) => {
+      if (id === "msp-2") {
+        throw new Error("The server couldn't be reached");
+      }
+      return msp;
+    });
+    const updated = jest.fn();
+    work.updated$.subscribe(updated);
+
+    expect(await work.run()).toHaveLength(1);
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenCalledTimes(1);
+  });
+
   it("never copies into an organization the server lists as a client without a client seal this device checks", async () => {
     const setUp = withTemplate({ ...FOLDER_PRESETS.edit });
     setUp.joinChecks.trustedClients.mockResolvedValue([]);
@@ -440,6 +510,44 @@ describe("When it looks", () => {
     await jest.advanceTimersByTimeAsync(5000);
 
     expect(looks()).toBe(2);
+  });
+
+  it("tells an open list to read again once the server says someone joined, though another device let them in and nobody waits", async () => {
+    const { work, messages, requests } = await open();
+    const updated = jest.fn();
+    work.updated$.subscribe(updated);
+
+    messages.next({ command: "keykeeperSyncSettings", userId: USER });
+    await jest.advanceTimersByTimeAsync(5000);
+
+    expect(requests.confirmOnItsOwn).not.toHaveBeenCalled();
+    expect(updated).toHaveBeenCalledTimes(1);
+
+    // Its own look every few minutes, with nobody waiting, changes nothing.
+    await jest.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(updated).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the open list after a look that follows the notice, not after one already under way", async () => {
+    const { work, messages, requests, looks, before } = await open();
+    const updated = jest.fn();
+    work.updated$.subscribe(updated);
+    let release!: () => void;
+    requests.list.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve([]))),
+    );
+
+    const underWay = work.run();
+    messages.next({ command: "keykeeperSyncSettings", userId: USER });
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(looks()).toBe(before + 1);
+    expect(updated).not.toHaveBeenCalled();
+
+    release();
+    await underWay;
+    await jest.advanceTimersByTimeAsync(0);
+    expect(looks()).toBe(before + 2);
+    expect(updated).toHaveBeenCalledTimes(1);
   });
 
   it("doesn't look for another account's notice, or another message", async () => {

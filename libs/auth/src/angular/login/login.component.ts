@@ -68,6 +68,8 @@ import { KeykeeperRecoveryBannerComponent } from "../keykeeper-recovery/keykeepe
 import { keykeeperStartSsoLink } from "../sso/keykeeper-sso-link";
 import { keykeeperStartTwoStepSetup } from "../two-step/keykeeper-two-step-setup";
 
+import { KeykeeperSignInToJoinComponent } from "./keykeeper-sign-in-to-join.component";
+import { KeykeeperSignedOutComponent } from "./keykeeper-signed-out.component";
 import { LoginComponentService, PasswordPolicies } from "./login-component.service";
 
 const BroadcasterSubscriptionId = "LoginComponent";
@@ -91,6 +93,8 @@ export enum LoginUiState {
     CheckboxModule,
     KeykeeperVaultLocationComponent,
     KeykeeperRecoveryBannerComponent,
+    KeykeeperSignInToJoinComponent,
+    KeykeeperSignedOutComponent,
     CommonModule,
     FormFieldModule,
     IconButtonModule,

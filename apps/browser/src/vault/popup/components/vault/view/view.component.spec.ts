@@ -1251,6 +1251,43 @@ describe("ViewComponent", () => {
     });
   });
 
+  // Someone who can only view was offered Edit: a form of gray fields.
+  describe("Keykeeper: a shared item they can only view", () => {
+    const shown = (testid: string) =>
+      fixture.nativeElement.querySelector(`[data-testid="${testid}"]`)?.textContent.trim();
+
+    const opens = (item: object) => {
+      jest
+        .spyOn(component["organizationService"], "organizations$")
+        .mockReturnValue(of([{ id: "org-1", name: "Harbor Print Co" }]) as any);
+      jest.spyOn(component["collectionService"], "decryptedCollections$").mockReturnValue(of([]));
+      // Not the answer an earlier test left unused.
+      mockCipherService.cipherViews$.mockReset();
+      mockCipherService.cipherViews$.mockImplementation(() =>
+        of([{ ...mockCipher, isDeleted: false, ...item } as CipherView]),
+      );
+      params$.next({ cipherId: mockCipher.id });
+      flush();
+      fixture.detectChanges();
+    };
+
+    afterEach(() => mockCipherService.cipherViews$.mockImplementation(() => of([mockCipher])));
+
+    it("has no Edit, and says they can't change it and who can change that", fakeAsync(() => {
+      opens({ organizationId: "org-1", edit: false });
+      expect(shown("keykeeper-edit")).toBeUndefined();
+      expect(shown("keykeeper-view-only")).toBe("keykeeperViewOnlyItem Harbor Print Co");
+    }));
+
+    it("keeps Edit on items they can change, and on their own", fakeAsync(() => {
+      for (const item of [{ organizationId: "org-1", edit: true }, { edit: false }]) {
+        opens(item);
+        expect(shown("keykeeper-edit")).toBe("edit");
+        expect(shown("keykeeper-view-only")).toBeUndefined();
+      }
+    }));
+  });
+
   describe("Keykeeper: Change password", () => {
     beforeEach(() => {
       mockPasswordChange.available.mockReturnValue(true);

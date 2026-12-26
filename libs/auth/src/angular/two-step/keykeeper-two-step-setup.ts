@@ -32,14 +32,6 @@ export function keykeeperTakeTwoStepHandoff(token: string): Handoff | null {
   return found;
 }
 
-/**
- * The end of a sentence that ends with `text`, such as a company's name: its
- * period, unless the text ends with one already ("Harbor Print Co.").
- */
-export function keykeeperEndSentence(text: string): string {
-  return text.endsWith(".") ? text : `${text}.`;
-}
-
 /** Names in a sentence: "A", "A and B", "A, B, and C". */
 export function keykeeperNamesPhrase(names: string[]): string {
   if (names.length <= 2) {
@@ -76,7 +68,7 @@ export async function keykeeperStartTwoStepSetup(
     const open = await deps.dialogService.openSimpleDialog({
       title: { key: "keykeeperTwoStepSetupTitle" },
       content: names
-        ? deps.i18nService.t("keykeeperTwoStepSetupInWebVault", keykeeperEndSentence(names), url)
+        ? deps.i18nService.t("keykeeperTwoStepSetupInWebVault", names, url)
         : deps.i18nService.t("keykeeperTwoStepSetupInWebVaultUnnamed", url),
       acceptButtonText: { key: "keykeeperOpenWebVault" },
       cancelButtonText: { key: "close" },

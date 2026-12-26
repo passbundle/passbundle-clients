@@ -4,6 +4,7 @@ import { mock, MockProxy } from "jest-mock-extended";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { CipherType } from "@bitwarden/common/vault/enums";
+import { CipherView } from "@bitwarden/common/vault/models/view/cipher.view";
 import { DialogRef, DialogService, ToastService } from "@bitwarden/components";
 
 import {
@@ -62,13 +63,34 @@ describe("KeykeeperSeenPasswordsDialogComponent", () => {
     toast = mock<ToastService>();
   });
 
+  // A new password alone leaves a one-time code working for whoever copied its key.
+  it("says which logins have a one-time code, and copies usernames, never a password or a key", () => {
+    const wifi = Object.assign(new CipherView(), { id: "wifi", type: CipherType.Login });
+    wifi.login.username = "shop";
+    const bank = Object.assign(new CipherView(), { id: "bank", type: CipherType.Login });
+    Object.assign(bank.login, { username: "maria", password: "hunter2", totp: "JBSWY3DP" });
+    const items = new Map([wifi, bank].map((c) => [c.id, c]));
+    const component = create(data({ items }));
+
+    expect(component["withCode"]).toBe(1);
+    expect(component["details"]("wifi")).toEqual({ username: "shop", hasCode: false });
+    expect(component["details"]("bank")).toEqual({ username: "maria", hasCode: true });
+    expect(component["details"]("not there")).toEqual({ username: "", hasCode: false });
+
+    component["copy"]();
+    expect(platformUtils.copyToClipboard).toHaveBeenCalledWith(
+      "name\tusername\tkeykeeperSeenPasswordsFolders\tkeykeeperSeenPasswordsCode\n" +
+        "Wi-Fi\tshop\tFront desk\t\nBank\tmaria\tkeykeeperSeenPasswordsNoFolder\tyes\n",
+    );
+  });
+
   it("copies names and shared folders, and says so", () => {
     const component = create(data());
 
     component["copy"]();
 
     expect(platformUtils.copyToClipboard).toHaveBeenCalledWith(
-      "name\tkeykeeperSeenPasswordsFolders\nWi-Fi\tFront desk\nBank\tkeykeeperSeenPasswordsNoFolder\n",
+      "name\tusername\tkeykeeperSeenPasswordsFolders\nWi-Fi\t\tFront desk\nBank\t\tkeykeeperSeenPasswordsNoFolder\n",
     );
     expect(toast.showToast).toHaveBeenCalledWith(
       expect.objectContaining({ message: "keykeeperSeenPasswordsCopied" }),
@@ -121,7 +143,7 @@ describe("KeykeeperSeenPasswordsDialogComponent", () => {
     component["copy"]();
 
     expect(platformUtils.copyToClipboard).toHaveBeenCalledWith(
-      "name\tkeykeeperSeenPasswordsFolders\tkeykeeperSeenPasswordsWho\nWi-Fi\tFront desk\tAlex, Sam\n",
+      "name\tusername\tkeykeeperSeenPasswordsFolders\tkeykeeperSeenPasswordsWho\nWi-Fi\t\tFront desk\tAlex, Sam\n",
     );
   });
 

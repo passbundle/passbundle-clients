@@ -695,6 +695,20 @@
   "keykeeperSeenPasswordsShowOne": {
     "message": "Show the login"
   },
+  "keykeeperSeenPasswordsCode": {
+    "message": "Has a one-time code"
+  },
+  "keykeeperSeenPasswordsCodesOne": {
+    "message": "One of these logins has a one-time code saved with it. Whoever saw the password could have copied the code's key, so set up two-step login again on that site too."
+  },
+  "keykeeperSeenPasswordsCodes": {
+    "message": "$COUNT$ of these logins have a one-time code saved with them. Whoever saw the passwords could have copied the codes' keys, so set up two-step login again on those sites too.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "keykeeperSeenPasswordsOtherItems": {
     "message": "Other items they could see, such as notes and cards, aren't listed."
   },
@@ -1148,6 +1162,39 @@
   "keykeeperLinkSsoVerify": {
     "message": "Confirm it's you to link your account to this organization's single sign-on. Microsoft then asks which account to use, and you confirm it before anything is linked."
   },
+  "keykeeperSignedOut": {
+    "message": "You've been signed out."
+  },
+  "keykeeperSignedOutCompany": {
+    "message": "You've been signed out. If your master password doesn't work, ask the person who manages your company's PassBundle."
+  },
+  "keykeeperViewOnlyItem": {
+    "message": "You can view this item but not change it. An owner or admin of $ORGANIZATION$ can change that.",
+    "placeholders": {
+      "organization": {
+        "content": "$1"
+      }
+    }
+  },
+  "keykeeperNotSavedNotInOrganization": {
+    "message": "You're not in $ORGANIZATION$ anymore, so this item wasn't saved.",
+    "placeholders": {
+      "organization": {
+        "content": "$1"
+      }
+    }
+  },
+  "keykeeperNotSavedCannotChange": {
+    "message": "You can't change this item, so it wasn't saved. An owner or admin of $ORGANIZATION$ can change that.",
+    "placeholders": {
+      "organization": {
+        "content": "$1"
+      }
+    }
+  },
+  "keykeeperOnlyAnOwnerRecovers": {
+    "message": "Only an owner can recover this account"
+  },
   "keykeeperTwoStepSetupTitle": {
     "message": "Set up two-step login"
   },
@@ -1167,7 +1214,7 @@
     "message": "They have no two-step login yet. Resetting it gives them 7 days to sign in with a code sent to their email and set it up."
   },
   "keykeeperTwoStepSetupInWebVault": {
-    "message": "Two-step login is required for your role by $NAMES$ Sign in to the web vault at $URL$ to set it up with an authenticator app, a security key or passkey, or Duo, then sign in here again.",
+    "message": "Two-step login is required at $NAMES$, so sign in to the web vault at $URL$ to set it up with an authenticator app, a security key or passkey, or Duo, then sign in here again.",
     "placeholders": {
       "names": {
         "content": "$1",
@@ -1180,7 +1227,7 @@
     }
   },
   "keykeeperTwoStepSetupInWebVaultUnnamed": {
-    "message": "Two-step login is required for your role. Sign in to the web vault at $URL$ to set it up with an authenticator app, a security key or passkey, or Duo, then sign in here again.",
+    "message": "Your organization requires two-step login. Sign in to the web vault at $URL$ to set it up with an authenticator app, a security key or passkey, or Duo, then sign in here again.",
     "placeholders": {
       "url": {
         "content": "$1",
@@ -3236,6 +3283,24 @@
   "keykeeperInvitationEndedTitle": {
     "message": "This invitation has ended"
   },
+  "keykeeperInvitationEndedSignedIn": {
+    "message": "You're signed in as $EMAIL$. If you've already joined, go to your vault. If not, it ran out of time or was canceled: ask whoever sent it for a new one.",
+    "placeholders": {
+      "email": {
+        "content": "$1",
+        "example": "ana@example.com"
+      }
+    }
+  },
+  "keykeeperSignInToJoin": {
+    "message": "Sign in to join $ORGANIZATION$. It has rules for master passwords, so yours is checked when you sign in with it.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Contoso"
+      }
+    }
+  },
   "keykeeperInvitationEnded": {
     "message": "If you've already joined, sign in. If not, it ran out of time or was canceled: ask whoever sent it for a new one."
   },
@@ -3586,7 +3651,7 @@
     "message": "If you gave someone emergency access, ask them to request it. They can get into your vault once the wait you chose is over."
   },
   "keykeeperForgotOtherDevice": {
-    "message": "If one of your devices still opens your vault with a PIN, your fingerprint, or your face, copy your passwords from there before you sign out of it."
+    "message": "If one of your devices still opens your vault with a PIN, your fingerprint, or your face, or your vault is still open there, copy your passwords from there before you sign out of it."
   },
   "keykeeperForgotNobody": {
     "message": "If none of these is possible, for example because you're your company's only owner, nobody can open your vault. The people who run PassBundle don't have your master password and can't reset it."
@@ -4546,5 +4611,100 @@
   },
   "keykeeperStrictPolicyOffHint": {
     "message": "Members who have Strict on are told, and it turns off after 7 days."
+  },
+  "keykeeperFilesNotInOne": {
+    "message": "1 attached file isn't in this export. To keep it, download it from its item."
+  },
+  "keykeeperFilesNotIn": {
+    "message": "$COUNT$ attached files aren't in this export. To keep them, download each one from its item.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperFilesNotInUnknown": {
+    "message": "Files attached to items aren't in this export. To keep any, download them from their items."
+  },
+  "keykeeperFilesNotInFormatOne": {
+    "message": "1 attached file isn't in this format. To export it too, choose .zip (with attachments)."
+  },
+  "keykeeperFilesNotInFormat": {
+    "message": "$COUNT$ attached files aren't in this format. To export them too, choose .zip (with attachments).",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperFilesNotInFormatUnknown": {
+    "message": "Files attached to items aren't in this format. To export them too, choose .zip (with attachments)."
+  },
+  "keykeeperItemsNotInCsvOne": {
+    "message": ".csv leaves out 1 item that isn't a login or secure note; .json has it."
+  },
+  "keykeeperItemsNotInCsv": {
+    "message": ".csv leaves out $COUNT$ items that aren't logins or secure notes; .json has them.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "4"
+      }
+    }
+  },
+  "keykeeperItemsNotInCsvUnknown": {
+    "message": ".csv has only logins and secure notes; .json has every item."
+  },
+  "keykeeperExportsWholeOrganization": {
+    "message": "All items of $ORGANIZATION$ will export, including those in no shared folder. Personal items will not.",
+    "placeholders": {
+      "organization": {
+        "content": "$1",
+        "example": "Acme Dental"
+      }
+    }
+  },
+  "keykeeperFilesOne": {
+    "message": "attached file",
+    "description": "Shown after the number 1, in a list of what an organization holds: 1 attached file."
+  },
+  "keykeeperFilesMany": {
+    "message": "attached files",
+    "description": "Shown after a number, in a list of what an organization holds: 3 attached files."
+  },
+  "keykeeperFilesLostWithOrganization": {
+    "message": "An export of the organization doesn't include attached files. To keep them, download each one from its item first."
+  },
+  "keykeeperFilesLostWithOrganizationUnknown": {
+    "message": "Couldn't check this organization's items for attached files. An export doesn't include them, so download any you want to keep from their items first."
+  },
+  "keykeeperFilesLostWithItemsOne": {
+    "message": "The organization's items have 1 attached file. An export of the organization doesn't include it. To keep it, download it from its item first."
+  },
+  "keykeeperFilesLostWithItems": {
+    "message": "The organization's items have $COUNT$ attached files. An export of the organization doesn't include them. To keep them, download each one from its item first.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperFilesLostWithAccountOne": {
+    "message": "Your vault has 1 attached file. Of the export formats, only .zip includes it."
+  },
+  "keykeeperFilesLostWithAccount": {
+    "message": "Your vault has $COUNT$ attached files. Of the export formats, only .zip includes them.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "keykeeperFilesLostWithAccountUnknown": {
+    "message": "If items in your vault have attached files, only the .zip export includes them."
   }
 }

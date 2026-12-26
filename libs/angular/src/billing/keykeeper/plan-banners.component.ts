@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
 import { toObservable, toSignal } from "@angular/core/rxjs-interop";
 import { combineLatest, map, of, switchMap } from "rxjs";
 
@@ -95,14 +95,16 @@ export class KeykeeperPlanBannersComponent {
 
   /**
    * In the extension, a banner's link opens the web vault's Plan page in a
-   * new tab. In the web vault it stays in the tab.
+   * new tab, and one banner shows at a time, so items stay on screen under it:
+   * the next comes when it's closed. In the web vault the link stays in the
+   * tab, and all of them show.
    */
   readonly inExtension = input(false);
 
   private readonly date = dateInWords(this.i18n.translationLocale);
   private readonly t = translateWith(this.i18n);
 
-  protected readonly banners = toSignal(
+  private readonly found = toSignal(
     combineLatest([
       inject(AccountService).activeAccount$.pipe(map((account) => account?.id ?? null)),
       toObservable(this.inExtension),
@@ -144,8 +146,18 @@ export class KeykeeperPlanBannersComponent {
             ),
       ),
     ),
-    { initialValue: [] as Shown[] },
   );
+
+  protected readonly banners = computed(() => {
+    const found = this.found() ?? [];
+    return this.inExtension() ? found.slice(0, 1) : found;
+  });
+
+  /** Whether it has something to say; null until that's known. */
+  readonly showing = computed(() => {
+    const found = this.found();
+    return found == null ? null : found.length > 0;
+  });
 
   /** Puts a banner away for the rest of the day. */
   protected async putAway(shown: Shown) {

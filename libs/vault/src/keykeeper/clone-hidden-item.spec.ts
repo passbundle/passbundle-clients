@@ -12,6 +12,7 @@ import { BehaviorSubject, of } from "rxjs";
 import { ViewCacheService } from "@bitwarden/angular/platform/view-cache";
 import { NudgesService } from "@bitwarden/angular/vault";
 import { AuditService } from "@bitwarden/common/abstractions/audit.service";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { AvatarService } from "@bitwarden/common/auth/abstractions/avatar.service";
@@ -271,6 +272,7 @@ describe("copying an item whose secrets the person can't see, through the whole 
             getDevice: () => DeviceType.ChromeBrowser,
           },
         },
+        { provide: OrganizationService, useValue: { organizations$: () => of([]) } },
         { provide: PolicyService, useValue: { policiesByType$: () => new BehaviorSubject([]) } },
         { provide: SdkService, useValue: mock<SdkService>() },
       ],

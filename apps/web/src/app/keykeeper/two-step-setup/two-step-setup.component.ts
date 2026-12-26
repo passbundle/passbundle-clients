@@ -13,7 +13,6 @@ import { firstValueFrom } from "rxjs";
 import {
   KEYKEEPER_TWO_STEP_SETUP,
   KeykeeperTwoStepSetupSession,
-  keykeeperEndSentence,
   keykeeperNamesPhrase,
   keykeeperTakeTwoStepHandoff,
 } from "@bitwarden/auth/angular";
@@ -49,8 +48,8 @@ type QRiousConstructor = new (options: {
 const qrious = () => (window as unknown as { QRious?: QRiousConstructor }).QRious;
 
 /**
- * Keykeeper: "Set up two-step login to continue". Someone whose role requires
- * two-step login (an organization's admins, an MSP's staff) and who hasn't set
+ * Keykeeper: "Set up two-step login to continue". Someone whose organization
+ * requires two-step login (of its admins, or of everyone) and who hasn't set
  * up a method that counts gets a setup session from their sign-in instead of a
  * login. This page uses it, and nothing else does: an authenticator app, a
  * security key or passkey, or Duo, set up with upstream's own endpoints, which
@@ -69,9 +68,9 @@ const qrious = () => (window as unknown as { QRious?: QRiousConstructor }).QRiou
           <h2 bitTypography="h4">Set up two-step login to continue</h2>
           <p bitTypography="body1" data-testid="two-step-setup-why">
             @if (requiredBy()) {
-              Two-step login is required for your role by {{ requiredBy() }}
+              Two-step login is required at {{ requiredBy() }}, so set it up before you go on.
             } @else {
-              Two-step login is required for your role.
+              Your organization requires two-step login, so set it up before you go on.
             }
             Choose how you'll confirm it's you each time you sign in. Email codes don't count here.
           </p>
@@ -315,9 +314,7 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
     try {
       const info = (await this.call("GET", "/keykeeper/two-step-setup")) as SetupInfo;
       this.info.set(info);
-      // The sentence ends with the names, and its period with them.
-      const names = keykeeperNamesPhrase(info.requiredBy ?? session.requiredBy);
-      this.requiredBy.set(names ? keykeeperEndSentence(names) : "");
+      this.requiredBy.set(keykeeperNamesPhrase(info.requiredBy ?? session.requiredBy));
       this.step.set("choose");
     } catch (e) {
       if (e instanceof SessionEnded) {

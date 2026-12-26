@@ -18,8 +18,10 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormBuilder, FormGroup, ReactiveFormsModule } from "@angular/forms";
 import { BehaviorSubject, firstValueFrom, Subject, switchMap } from "rxjs";
 
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import {
   isTimedOut,
@@ -155,6 +157,8 @@ export class CipherFormComponent implements AfterViewInit, OnInit, OnChanges, Ci
    * The original cipher being edited or cloned. Null for add mode.
    */
   originalCipherView: CipherView | null;
+
+  private readonly organizationService = inject(OrganizationService);
 
   /**
    * Keykeeper: a copy of an item whose secrets the person can't see. The form
@@ -409,6 +413,33 @@ export class CipherFormComponent implements AfterViewInit, OnInit, OnChanges, Ci
     }, 0);
   }
 
+  /**
+   * Keykeeper: a save of a shared item by someone who isn't in the company
+   * anymore, or can't change the item, in words: they read "no elements in
+   * sequence" (this app had already lost the company's key) or "Cipher is not
+   * write accessible" (the server's). Only what this app knows: their
+   * companies as they are now, and the server's refusal. Null for anything
+   * else, which is shown as before.
+   */
+  private async whyACompanyRefused(e: unknown, organizationId?: string | null) {
+    const name = this.config.organizations?.find((o) => o.id === organizationId)?.name;
+    if (organizationId == null || name == null) {
+      return null;
+    }
+    const theirs = await firstValueFrom(
+      this.accountService.activeAccount$.pipe(
+        getUserId,
+        switchMap((userId) => this.organizationService.organizations$(userId)),
+      ),
+    );
+    if (!theirs.some((organization) => organization.id === organizationId)) {
+      return this.i18nService.t("keykeeperNotSavedNotInOrganization", name);
+    }
+    return e instanceof ErrorResponse && /^Cipher is not write accessible/.test(e.message ?? "")
+      ? this.i18nService.t("keykeeperNotSavedCannotChange", name)
+      : null;
+  }
+
   submit = async () => {
     if (!this.config.organizationDataOwnershipDisabled && this.config.organizations.length === 0) {
       this.toastService.showToast({
@@ -462,6 +493,10 @@ export class CipherFormComponent implements AfterViewInit, OnInit, OnChanges, Ci
       this.updatedCipherView.id = null;
     }
 
+    // Keykeeper: whose item it is, before the save touches it.
+    const organizationId =
+      this.updatedCipherView.organizationId ?? this.config.originalCipher?.organizationId;
+
     let savedCipher: CipherView;
     try {
       savedCipher = await this.addEditFormService.saveCipher(this.updatedCipherView, this.config);
@@ -476,6 +511,11 @@ export class CipherFormComponent implements AfterViewInit, OnInit, OnChanges, Ci
           title: null,
           message: plainErrorMessage(e),
         });
+        return;
+      }
+      const why = await this.whyACompanyRefused(e, organizationId);
+      if (why != null) {
+        this.toastService.showToast({ variant: "error", title: null, message: why });
         return;
       }
       throw e;

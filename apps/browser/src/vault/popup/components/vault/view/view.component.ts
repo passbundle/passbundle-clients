@@ -149,6 +149,8 @@ export class ViewComponent {
   senderTabId?: number;
   /** Keykeeper: whether the item's shared folders let the person see its version history. */
   protected canViewHistory = false;
+  /** Keykeeper: the organization a shared item belongs to, by name. */
+  protected organizationName?: string;
   routeAfterDeletion?: ROUTES_AFTER_EDIT_DELETION;
 
   private readonly autofillAllowed = toSignal(this.vaultPopupAutofillService.autofillAllowed$);
@@ -231,6 +233,7 @@ export class ViewComponent {
         filterOutNullish(),
         switchMap(async (cipher) => {
           this.cipher = cipher;
+          this.organizationName = await this.nameOfOrganization(cipher);
 
           this.canDeleteCipher$ = this.cipherAuthorizationService.canDeleteCipher$(cipher);
           this.canViewHistory = await this.historyVisible(cipher);
@@ -251,6 +254,22 @@ export class ViewComponent {
         takeUntilDestroyed(),
       )
       .subscribe();
+  }
+
+  /**
+   * Keykeeper: a shared item this person can view but not change. Edit opened
+   * a form of gray fields; the page says so instead, as the web vault's does.
+   */
+  protected get viewOnly(): boolean {
+    return this.cipher?.organizationId != null && !this.cipher.edit;
+  }
+
+  private async nameOfOrganization(cipher: CipherView): Promise<string | undefined> {
+    if (cipher.organizationId == null) {
+      return undefined;
+    }
+    const theirs = await firstValueFrom(this.organizationService.organizations$(this.activeUserId));
+    return theirs.find((organization) => organization.id === cipher.organizationId)?.name;
   }
 
   /**

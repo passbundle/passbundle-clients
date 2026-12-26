@@ -17,16 +17,18 @@
           [bitAction]="toggleFavorite"
           data-testid="keykeeper-favorite"
         ></button>
-        <button
-          type="button"
-          bitButton
-          buttonType="secondary"
-          size="small"
-          (click)="editCipher()"
-          data-testid="keykeeper-edit"
-        >
-          {{ "edit" | i18n }}
-        </button>
+        @if (!viewOnly) {
+          <button
+            type="button"
+            bitButton
+            buttonType="secondary"
+            size="small"
+            (click)="editCipher()"
+            data-testid="keykeeper-edit"
+          >
+            {{ "edit" | i18n }}
+          </button>
+        }
       }
       <app-pop-out />
     </ng-container>
@@ -39,6 +41,11 @@
       [cipher]="cipher"
       (saved)="cipher = $event"
     />
+    @if (viewOnly && !cipher.isDeleted && organizationName) {
+      <p bitTypography="body2" class="tw-text-muted" data-testid="keykeeper-view-only">
+        {{ "keykeeperViewOnlyItem" | i18n: organizationName }}
+      </p>
+    }
     <app-cipher-view [cipher]="cipher" keykeeperHero>
       @if (showAutofillButton()) {
         <button

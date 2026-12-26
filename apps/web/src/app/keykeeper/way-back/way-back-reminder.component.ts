@@ -40,7 +40,7 @@ import { BannerModule, LinkModule } from "@bitwarden/components";
       >
         {{ words.nobody }}
         @if (owned(); as org) {
-          {{ words.onlyOwner(org.name) }}
+          {{ words.onlyOwner(org.name) }} {{ words.adminCant }}
         }
         <a bitLink linkType="secondary" routerLink="/settings/security/getting-back-in">{{
           words.make

@@ -9,7 +9,7 @@ import { DIALOG_DATA, DialogRef, DialogService, ToastService } from "@bitwarden/
 
 import { SharedModule } from "../../shared";
 
-import { listNames, passwordListText, SeenPassword } from "./access-review";
+import { listNames, LoginDetails, passwordListText, SeenPassword } from "./access-review";
 
 export type SeenPasswordsDialogData = {
   /** Who was removed or revoked: one name, or several ("Alex, Sam, and Jo"). */
@@ -20,7 +20,7 @@ export type SeenPasswordsDialogData = {
   /** They saw every item, so the list is every login. */
   everyItem: boolean;
   passwords: SeenPassword[];
-  /** The decrypted items, for their icons. */
+  /** The decrypted items, for their icons, usernames, and whether they have a one-time code. */
   items: Map<string, CipherView>;
   /** After a bulk remove or revoke: each of the people, so the list says who could see what. */
   people?: { name: string; everyItem: boolean }[];
@@ -28,8 +28,10 @@ export type SeenPasswordsDialogData = {
 
 /**
  * Keykeeper: right after someone is removed or revoked, the logins whose
- * passwords they could see, to change. Names and shared folders only, never a
- * secret, and nothing is kept: the list is shown once. "Open" opens an item
+ * passwords they could see, to change. Names, usernames, and shared folders,
+ * never a secret, and nothing is kept: the list is shown once. A login with a
+ * one-time code says so: a new password alone leaves that code working for
+ * whoever copied its key. "Open" opens an item
  * over this dialog, so the list stays while each password is changed. See
  * DESIGN.md, "Access and offboarding".
  */
@@ -41,6 +43,15 @@ export type SeenPasswordsDialogData = {
     <bit-dialog dialogSize="large" [title]="title" data-testid="seen-passwords">
       <div bitDialogContent>
         <p data-testid="seen-passwords-intro">{{ intro }}</p>
+        @if (withCode > 0) {
+          <p data-testid="seen-passwords-codes">
+            {{
+              withCode === 1
+                ? ("keykeeperSeenPasswordsCodesOne" | i18n)
+                : ("keykeeperSeenPasswordsCodes" | i18n: withCode.toString())
+            }}
+          </p>
+        }
         @if (!showing()) {
           <button type="button" bitButton buttonType="secondary" (click)="showing.set(true)">
             {{
@@ -70,7 +81,22 @@ export type SeenPasswordsDialogData = {
                       <app-vault-icon [cipher]="cipher"></app-vault-icon>
                     }
                   </td>
-                  <td bitCell class="tw-break-all">{{ seen.item.name }}</td>
+                  <td bitCell class="tw-break-all">
+                    <span class="tw-block">{{ seen.item.name }}</span>
+                    @let login = details(seen.item.id);
+                    @if (login.username) {
+                      <span
+                        class="tw-block tw-text-sm tw-text-muted"
+                        data-testid="seen-password-username"
+                        >{{ login.username }}</span
+                      >
+                    }
+                    @if (login.hasCode) {
+                      <span class="tw-block tw-text-sm" data-testid="seen-password-code">{{
+                        "keykeeperSeenPasswordsCode" | i18n
+                      }}</span>
+                    }
+                  </td>
                   <td bitCell data-testid="seen-password-folders">{{ folders(seen) }}</td>
                   @if (many) {
                     <td bitCell data-testid="seen-password-who">{{ who(seen) }}</td>
@@ -159,6 +185,16 @@ export class KeykeeperSeenPasswordsDialogComponent {
       : this.i18nService.t("keykeeperSeenPasswordsIntroMany", this.data.name);
   }
 
+  protected readonly details = (itemId: string): LoginDetails => {
+    const login = this.data.items.get(itemId)?.login;
+    return { username: login?.username ?? "", hasCode: !!login?.totp };
+  };
+
+  /** How many of the logins have a one-time code. */
+  protected readonly withCode = this.data.passwords.filter(
+    (seen) => this.details(seen.item.id).hasCode,
+  ).length;
+
   protected who(seen: SeenPassword): string {
     return listNames(seen.who ?? [], this.i18nService.translationLocale);
   }
@@ -190,12 +226,19 @@ export class KeykeeperSeenPasswordsDialogComponent {
   }
 
   protected copy() {
-    const text = passwordListText(this.data.passwords, {
-      name: this.i18nService.t("name"),
-      folders: this.i18nService.t("keykeeperSeenPasswordsFolders"),
-      noFolder: this.i18nService.t("keykeeperSeenPasswordsNoFolder"),
-      who: this.many ? this.i18nService.t("keykeeperSeenPasswordsWho") : undefined,
-    });
+    const text = passwordListText(
+      this.data.passwords,
+      {
+        name: this.i18nService.t("name"),
+        username: this.i18nService.t("username"),
+        folders: this.i18nService.t("keykeeperSeenPasswordsFolders"),
+        noFolder: this.i18nService.t("keykeeperSeenPasswordsNoFolder"),
+        code: this.i18nService.t("keykeeperSeenPasswordsCode"),
+        hasCode: this.i18nService.t("yes"),
+        who: this.many ? this.i18nService.t("keykeeperSeenPasswordsWho") : undefined,
+      },
+      this.details,
+    );
     this.platformUtilsService.copyToClipboard(text);
     this.toastService.showToast({
       variant: "success",

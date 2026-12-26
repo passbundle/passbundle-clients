@@ -15,6 +15,7 @@ import { action } from "storybook/actions";
 import { ViewCacheService } from "@bitwarden/angular/platform/view-cache";
 import { NudgeStatus, NudgesService } from "@bitwarden/angular/vault";
 import { AuditService } from "@bitwarden/common/abstractions/audit.service";
+import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { CollectionView } from "@bitwarden/common/admin-console/models/collections";
 import { Organization } from "@bitwarden/common/admin-console/models/domain/organization";
@@ -143,6 +144,7 @@ export default {
         NewItemNudgeComponent,
       ],
       providers: [
+        { provide: OrganizationService, useValue: { organizations$: () => of([]) } },
         {
           provide: NudgesService,
           useValue: {

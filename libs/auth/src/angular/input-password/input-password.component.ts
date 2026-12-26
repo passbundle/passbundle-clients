@@ -214,8 +214,8 @@ export class InputPasswordComponent implements OnInit, OnChanges {
   // eslint-disable-next-line @angular-eslint/prefer-signals
   @Input() keykeeperKdfConfig?: KdfConfig;
 
-  // Keykeeper: whether the organization they're joining could reset it, which
-  // the page says below the form, so the guide says only that we can't.
+  // Keykeeper: whether the organization they're joining, or one they're in,
+  // could reset it, so the guide says only that PassBundle can't.
   // FIXME(https://bitwarden.atlassian.net/browse/CL-903): Migrate to Signals
   // eslint-disable-next-line @angular-eslint/prefer-signals
   @Input() keykeeperOrganizationResets = false;

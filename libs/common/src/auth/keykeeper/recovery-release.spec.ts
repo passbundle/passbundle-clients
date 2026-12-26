@@ -212,10 +212,10 @@ describe("keykeeperRecoverySaved", () => {
         status: 400,
         body: {
           error: "invalid_grant",
-          error_description: "Acme Dental requires two-step login for your role.",
+          error_description: "Acme Dental requires two-step login.",
           KeykeeperTwoStepSetup: "setup-token",
           KeykeeperTwoStepRequiredBy: ["Acme Dental"],
-          ErrorModel: { Message: "Acme Dental requires two-step login for your role." },
+          ErrorModel: { Message: "Acme Dental requires two-step login." },
         },
       }),
     ).toEqual({ singleSignOn: null });

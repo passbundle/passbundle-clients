@@ -206,6 +206,7 @@ const mockMemberActionsService = {
   deleteUser: () => Promise.resolve({ success: true }),
   bulkReinvite: () => Promise.resolve({ successful: [], failed: [] }),
   allowResetPassword: () => false,
+  onlyAnOwnerCanRecover: () => false,
   getPublicKeyForConfirm: () => Promise.resolve(null),
 };
 

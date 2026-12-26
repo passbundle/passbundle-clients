@@ -7,6 +7,8 @@ export const WAY_BACK_REMINDER = {
   nobody: "If you forget your master password, nobody can reset it for you.",
   onlyOwner: (name: string) =>
     `You're the only owner of ${name}, and its account recovery covers everyone but you.`,
+  /** Beside "Add a second owner". */
+  adminCant: "An admin can't reset an owner's master password.",
   make: "Make a recovery code",
   addOwner: "Add a second owner",
   noThanks: "No thanks",

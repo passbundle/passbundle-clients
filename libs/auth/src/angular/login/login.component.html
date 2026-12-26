@@ -1,6 +1,10 @@
 <form [bitSubmit]="submit" [formGroup]="formGroup">
   <!-- Keykeeper: a recovery waiting on this device for this email (DESIGN.md, "The recovery code (D47.1)") -->
   <auth-keykeeper-recovery-banner [email]="emailFormControl.value" />
+  <!-- Keykeeper: that the server signed this device out (DESIGN.md, "Signed out by the server") -->
+  <auth-keykeeper-signed-out />
+  <!-- Keykeeper: why they sign in, when an invitation's company has rules for master passwords (DESIGN.md, "Joining") -->
+  <auth-keykeeper-sign-in-to-join [email]="emailFormControl.value" />
 
   <div [ngClass]="{ 'tw-hidden': loginUiState !== LoginUiState.EMAIL_ENTRY }">
     <!-- Keykeeper: the extension asks where the vault is first (DESIGN.md, "The look") -->

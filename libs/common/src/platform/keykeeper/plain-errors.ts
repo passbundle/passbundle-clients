@@ -57,7 +57,7 @@ const KNOWN: [RegExp, string][] = [
   ],
   [
     /^The client copy of this cipher is out of date/i,
-    "This item changed since you opened it. Close it, open it again, and try once more.",
+    "This item was changed somewhere else while you had it open, so nothing was saved. Copy anything you typed, close it, and open it again.",
   ],
   [/^Rate limit exceeded/i, PLAIN_ERRORS.tooMany],
   // "Item not found", "Cipher doesn't exist": say what to do about it.

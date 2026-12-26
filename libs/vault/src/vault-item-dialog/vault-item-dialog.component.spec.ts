@@ -256,6 +256,30 @@ describe("VaultItemDialogComponent", () => {
     });
   });
 
+  // Keykeeper: someone who can only view a shared item was offered Edit, which
+  // opened a form of gray fields with a lit Save.
+  describe("a shared item they can only view", () => {
+    const opens = (cipher: object, canEdit: boolean) => {
+      component.setTestCipher({ id: "c1", type: CipherType.Login, ...cipher } as any);
+      component.setTestParams({ mode: "view" });
+      component.setTestFormConfig({ mode: canEdit ? "edit" : "partial-edit" });
+      component["canEdit"] = canEdit;
+    };
+
+    it("has no Edit", () => {
+      opens({ organizationId: "harbor" }, false);
+      expect(component["showEdit"]).toBe(false);
+      expect(component["viewOnly"]).toBe(true);
+    });
+
+    it("keeps Edit on items they can change, and on their own", () => {
+      opens({ organizationId: "harbor" }, true);
+      expect([component["showEdit"], component["viewOnly"]]).toEqual([true, false]);
+      opens({}, true);
+      expect([component["showEdit"], component["viewOnly"]]).toEqual([true, false]);
+    });
+  });
+
   // Keykeeper: the label follows whether they can archive, which is every
   // plan here, not whether they have Premium.
   describe("submitButtonText$", () => {

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 
 import { OrganizationId } from "@bitwarden/common/types/guid";
@@ -24,8 +24,10 @@ export class VaultOrganizationUserNotificationsComponent {
 
   protected readonly showBanner = toSignal(
     this.vaultOrganizationUserNotificationsService.showNotificationBanner$,
-    { initialValue: false },
   );
+
+  /** Keykeeper: whether it has something to say; null until that's known. */
+  readonly showing = computed(() => this.showBanner() ?? null);
 
   protected async close() {
     await this.vaultOrganizationUserNotificationsService.saveDismissalToState();

@@ -41,7 +41,7 @@ import { BrowserApi } from "../../platform/browser/browser-api";
       >
         {{ words.nobody }}
         @if (owned(); as org) {
-          {{ words.onlyOwner(org.name) }}
+          {{ words.onlyOwner(org.name) }} {{ words.adminCant }}
         }
         <button type="button" bitLink linkType="secondary" (click)="makeRecoveryCode()">
           {{ words.make }}

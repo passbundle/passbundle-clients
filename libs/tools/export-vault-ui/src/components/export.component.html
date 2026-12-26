@@ -27,6 +27,7 @@
     <tools-export-scope-description
       [organizationId]="organizationId"
       [orgExportDescription]="orgExportDescription"
+      [fromAdminConsole]="fromAdminConsole"
     ></tools-export-scope-description>
   </ng-container>
 
@@ -39,7 +40,7 @@
     </select>
   </bit-form-field>
 
-  <!-- Keykeeper: the attached files this format leaves out (DESIGN.md, "Attached files and exports"). -->
+  <!-- Keykeeper: the attached files, and with .csv the items, this format leaves out (DESIGN.md, "Attached files and exports"). -->
   <tools-files-left-out
     [organizationId]="organizationId"
     [fromAdminConsole]="fromAdminConsole"

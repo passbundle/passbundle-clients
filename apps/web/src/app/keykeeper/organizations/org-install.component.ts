@@ -42,6 +42,11 @@ type InstallState =
             {{ s.provider }} manages this organization's install command, in their MSP console.
           </p>
         } @else {
+          <!-- A company of three has no use for any of it, and nothing said so. -->
+          <p bitTypography="body1" data-testid="org-install-who">
+            This is for computers that somebody looks after with an IT tool, such as an RMM or
+            Intune. Without one, you don't need it: invite people by email on the Members page.
+          </p>
           @if (s.enrollment.token; as token) {
             <app-keykeeper-install-command
               [token]="token"

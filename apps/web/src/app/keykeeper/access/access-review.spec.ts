@@ -407,28 +407,57 @@ describe("passwordsSeenBy", () => {
 });
 
 describe("passwordListText", () => {
-  it("has names and folders only, tab separated, with a header", () => {
+  const labels = {
+    name: "Name",
+    username: "Username",
+    folders: "Shared folders",
+    noFolder: "No shared folder",
+    code: "One-time code",
+    hasCode: "Yes",
+  };
+  const nothing = () => ({ username: "", hasCode: false });
+
+  it("has names, usernames, and folders, tab separated, with a header", () => {
     const text = passwordListText(
       [
         { item: item("Wi-Fi", ["front"]), folders: [folders[0]] },
         { item: item("Bank\tlogin", ["front"]), folders: [folders[0], folders[1]] },
         { item: item("Unfiled", []), folders: [] },
       ],
-      { name: "Name", folders: "Shared folders", noFolder: "No shared folder" },
+      labels,
+      (id) => ({ username: id === "Bank\tlogin" ? "maria\t@harbor" : "", hasCode: false }),
     );
 
     expect(text).toBe(
-      "Name\tShared folders\nWi-Fi\tFront desk\nBank login\tFront desk, Payroll\nUnfiled\tNo shared folder\n",
+      "Name\tUsername\tShared folders\nWi-Fi\t\tFront desk\nBank login\tmaria @harbor\tFront desk, Payroll\nUnfiled\t\tNo shared folder\n",
+    );
+  });
+
+  it("says which logins have a one-time code, when any has", () => {
+    const text = passwordListText(
+      [
+        { item: item("Wi-Fi", ["front"]), folders: [folders[0]] },
+        { item: item("Bank", ["front"]), folders: [folders[0]] },
+      ],
+      labels,
+      (id) => ({ username: "maria", hasCode: id === "Bank" }),
+    );
+
+    expect(text).toBe(
+      "Name\tUsername\tShared folders\tOne-time code\nWi-Fi\tmaria\tFront desk\t\nBank\tmaria\tFront desk\tYes\n",
     );
   });
 
   it("says who could see each login when the list is several people's", () => {
     const text = passwordListText(
       [{ item: item("Wi-Fi", ["front"]), folders: [folders[0]], who: ["Ana", "Ben"] }],
-      { name: "Name", folders: "Shared folders", noFolder: "-", who: "Who could see it" },
+      { ...labels, who: "Who could see it" },
+      nothing,
     );
 
-    expect(text).toBe("Name\tShared folders\tWho could see it\nWi-Fi\tFront desk\tAna, Ben\n");
+    expect(text).toBe(
+      "Name\tUsername\tShared folders\tWho could see it\nWi-Fi\t\tFront desk\tAna, Ben\n",
+    );
   });
 
   it("carries nothing from an item but its name", () => {
@@ -438,11 +467,7 @@ describe("passwordListText", () => {
       notes: "the code is 1234",
     } as AccessItemInput;
 
-    const text = passwordListText([{ item: secretItem, folders: [folders[0]] }], {
-      name: "Name",
-      folders: "Shared folders",
-      noFolder: "-",
-    });
+    const text = passwordListText([{ item: secretItem, folders: [folders[0]] }], labels, nothing);
 
     expect(text).not.toMatch(/hunter2|admin|otpauth|1234/);
   });

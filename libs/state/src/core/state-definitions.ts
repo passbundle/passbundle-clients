@@ -361,6 +361,12 @@ export const KEYKEEPER_MASTER_PASSWORD_DISK = new StateDefinition(
   { web: "disk-local" },
 );
 /**
+ * That the server ended this device's session, for the sign-in page to say
+ * (DESIGN.md, "Signed out by the server"). "disk" is the tab's own
+ * sessionStorage in the web vault, so it goes when the tab closes.
+ */
+export const KEYKEEPER_SIGNED_OUT_DISK = new StateDefinition("keykeeperSignedOut", "disk");
+/**
  * Per-account device state kept across browser sessions, such as when two-step
  * login at sign-up was skipped on this device (DESIGN.md, "Two-step login at
  * sign-up (D47.2)").

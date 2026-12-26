@@ -78,7 +78,7 @@ describe("plainErrorMessage", () => {
       ],
       [
         "The client copy of this cipher is out of date. Resync the client and try again.",
-        "This item changed since you opened it. Close it, open it again, and try once more.",
+        "This item was changed somewhere else while you had it open, so nothing was saved. Copy anything you typed, close it, and open it again.",
       ],
       ["Item not found", PLAIN_ERRORS.gone],
       ["Cipher doesn't exist", PLAIN_ERRORS.gone],

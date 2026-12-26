@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from "@angular/core";
-import { ActivatedRoute, Params, Router } from "@angular/router";
+import { ActivatedRoute, Params, Router, RouterLink } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 
 import { AcceptFlowService } from "@bitwarden/angular/auth/accept-flow";
 import { askAboutInvitation } from "@bitwarden/auth/angular";
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
-import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { Account, AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import {
   DirectOrganizationInvite,
   OrganizationInviteService,
@@ -21,7 +21,7 @@ import { RouterService } from "../../core/router.service";
 @Component({
   templateUrl: "accept-org-direct-invite.component.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonModule, IconModule, I18nPipe, TypographyModule],
+  imports: [ButtonModule, IconModule, I18nPipe, RouterLink, TypographyModule],
 })
 export class AcceptOrgDirectInviteComponent implements OnInit {
   private readonly router = inject(Router);
@@ -39,6 +39,8 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
 
   /** Keykeeper: the server didn't say whose invitation it is, so nothing goes on until it does. */
   protected readonly keykeeperNoAnswer = signal(false);
+  /** Keykeeper: the invitation ended, and this is who's signed in here. */
+  protected readonly keykeeperEndedAs = signal<string | null>(null);
 
   async ngOnInit() {
     const qParams = await firstValueFrom(this.route.queryParams);
@@ -63,14 +65,16 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
    * own, they were sent as an organization's. The server says which this is,
    * from the token it signed, and the operator's goes to its own page. When it
    * doesn't say, the page offers to ask again: going on as an organization's
-   * would skip the operator's recovery steps. One that ended goes on, for
-   * upstream's page to say so, unless they're signed in and in already. See
-   * DESIGN.md, "An invitation from the server's operator".
+   * would skip the operator's recovery steps. One that ended goes on, for the
+   * sign-up or sign-in page to say so, unless they're signed in: then they stay
+   * signed in, and it opens their vault if they're in already or says here
+   * that it ended. See DESIGN.md, "An invitation from the server's operator".
    */
   private async keykeeperWhose(
     params: Params,
-  ): Promise<"organization" | "operator" | "unknown" | "joined"> {
+  ): Promise<"organization" | "operator" | "unknown" | "joined" | "ended"> {
     this.keykeeperNoAnswer.set(false);
+    this.keykeeperEndedAs.set(null);
     const token: string | undefined = params.token;
     if (!token) {
       return "organization";
@@ -84,12 +88,19 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
       // The page says to sign in if they've joined, and that opens their
       // vault: coming back here would only say this link can't be used.
       await this.routerService.getAndClearLoginRedirectUrl();
-      if (await this.keykeeperIsInAlready(params)) {
-        await this.organizationInviteService.clearOrganizationInvite();
+      const account = await firstValueFrom(this.accountService.activeAccount$);
+      if (account == null) {
+        return "organization";
+      }
+      await this.organizationInviteService.clearOrganizationInvite();
+      if (await this.keykeeperIsInAlready(account, params)) {
         await this.router.navigate(["/"]);
         return "joined";
       }
-      return "organization";
+      // Nothing to accept, so nothing to check their master password for:
+      // going on would sign them out first, where the company has a rule for it.
+      this.keykeeperEndedAs.set(account.email);
+      return "ended";
     }
     if (answer.invitation.kind !== "server") {
       return "organization";
@@ -110,9 +121,8 @@ export class AcceptOrgDirectInviteComponent implements OnInit {
    * the link has nothing left to accept, so a list that's out of date never
    * costs someone an invitation.
    */
-  private async keykeeperIsInAlready(params: Params): Promise<boolean> {
-    const account = await firstValueFrom(this.accountService.activeAccount$);
-    if (account == null || account.email.toLowerCase() !== params.email?.toLowerCase()) {
+  private async keykeeperIsInAlready(account: Account, params: Params): Promise<boolean> {
+    if (account.email.toLowerCase() !== params.email?.toLowerCase()) {
       return false;
     }
     const organizations = await firstValueFrom(this.organizationService.organizations$(account.id));

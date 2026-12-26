@@ -450,6 +450,19 @@ export class MembersComponent {
     );
   }
 
+  /** Keykeeper: see MemberActionsService. */
+  protected onlyAnOwnerCanRecover(
+    orgUser: OrganizationUserView,
+    organization: Organization,
+    orgResetPasswordPolicyEnabled: boolean,
+  ): boolean {
+    return this.memberActionsService.onlyAnOwnerCanRecover(
+      orgUser,
+      organization,
+      orgResetPasswordPolicyEnabled,
+    );
+  }
+
   showEnrolledStatus(
     orgUser: OrganizationUserView,
     organization: Organization,

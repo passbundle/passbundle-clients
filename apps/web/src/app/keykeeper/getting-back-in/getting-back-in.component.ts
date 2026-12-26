@@ -670,7 +670,9 @@ export class KeykeeperGettingBackInComponent implements OnInit {
       return this.i18nService.t("keykeeperGettingBackInOrgOnceIn", found.waitingFor);
     }
     const [owned] = found.onlyOwnerOf;
-    return owned == null ? null : WAY_BACK_REMINDER.onlyOwner(owned.name);
+    return owned == null
+      ? null
+      : `${WAY_BACK_REMINDER.onlyOwner(owned.name)} ${WAY_BACK_REMINDER.adminCant}`;
   });
 
   protected readonly strictTurningOffSentence = computed(() =>

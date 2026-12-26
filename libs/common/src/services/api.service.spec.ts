@@ -10,6 +10,7 @@ import { UserId } from "@bitwarden/user-core";
 import { mockAccountInfoWith } from "../../spec";
 import { AccountService } from "../auth/abstractions/account.service";
 import { TokenService } from "../auth/abstractions/token.service";
+import { keykeeperSetUpFirst$ } from "../auth/keykeeper/held-back";
 import { EventRequest } from "../dirt/event-logs";
 import { EventType } from "../dirt/event-logs/enums/event-type.enum";
 import { DeviceType } from "../enums";
@@ -1027,6 +1028,41 @@ describe("ApiService", () => {
       expect(tokenService.setTokens).toHaveBeenCalledTimes(1);
     });
   });
+
+  // Keykeeper: held back until two-step login is set up (DESIGN.md, "Straight to set-up").
+  it.each([
+    ["setUpTwoStep", 1],
+    ["passwordGiven", 0],
+  ])(
+    "says a request refused with 423 for %s, keeps the server's words, and signs nobody out",
+    async (keykeeperHeld, said) => {
+      environmentService.getEnvironment$.calledWith(testActiveUser).mockReturnValue(
+        of({
+          getApiUrl: () => "https://example.com",
+        } satisfies Partial<Environment> as Environment),
+      );
+      tokenService.getAccessToken.calledWith(testActiveUser).mockResolvedValue("valid_token");
+      tokenService.tokenNeedsRefresh.calledWith(testActiveUser).mockResolvedValue(false);
+      const message = "Harbor Print Co. requires two-step login. Set it up before you go on.";
+      sut.nativeFetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 423,
+        json: () => Promise.resolve({ message, keykeeperHeld }),
+        headers: new Headers({ "content-type": "application/json" }),
+      } satisfies Partial<Response> as Response);
+      const heard = jest.fn();
+      const subscription = keykeeperSetUpFirst$.subscribe(heard);
+
+      await expect(sut.send("PUT", "/ciphers/one", {}, true, true)).rejects.toMatchObject({
+        message,
+        statusCode: 423,
+      });
+
+      expect(heard).toHaveBeenCalledTimes(said);
+      expect(logoutCallback).not.toHaveBeenCalled();
+      subscription.unsubscribe();
+    },
+  );
 
   describe("When 403 Forbidden response is received from API request", () => {
     it("logs out the authenticated user", async () => {

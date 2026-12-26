@@ -17,6 +17,7 @@ import { AccountService } from "@bitwarden/common/auth/abstractions/account.serv
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
+import { keykeeperSetUpFirst$ } from "@bitwarden/common/auth/keykeeper/held-back";
 import { KeykeeperKeptRecoveries } from "@bitwarden/common/auth/keykeeper/kept-recovery";
 import { keepSignedOut } from "@bitwarden/common/auth/keykeeper/signed-out";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
@@ -36,6 +37,7 @@ import { GlobalStateProvider } from "@bitwarden/state";
 import { LockService, LockSource } from "@bitwarden/unlock";
 
 import { KeykeeperReloadKeyService } from "./keykeeper/reload-key/reload-key.service";
+import { KeykeeperStraightToSetUp } from "./keykeeper/two-step-setup/straight-to-set-up";
 
 const BroadcasterSubscriptionId = "AppComponent";
 const IdleTimeout = 60000 * 10; // 10 minutes
@@ -53,6 +55,7 @@ export class AppComponent implements OnDestroy, OnInit {
   // Keykeeper: signing out forgets a recovery kept for the account's email.
   private readonly keykeeperKeptRecoveries = inject(KeykeeperKeptRecoveries);
   private readonly keykeeperStates = inject(GlobalStateProvider);
+  private readonly keykeeperStraightToSetUp = inject(KeykeeperStraightToSetUp);
   private lastActivity: Date = null;
   private idleTimer: number = null;
   private isIdle = false;
@@ -88,6 +91,12 @@ export class AppComponent implements OnDestroy, OnInit {
     private readonly routerFocusManager: RouterFocusManagerService,
   ) {
     this.deviceTrustToastService.setupListeners$.pipe(takeUntilDestroyed()).subscribe();
+
+    // Keykeeper: a rule holds this web vault back to setting up two-step
+    // login (DESIGN.md, "Straight to set-up").
+    keykeeperSetUpFirst$
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => void this.ngZone.run(() => this.keykeeperStraightToSetUp.go()));
 
     const langSubscription = this.documentLangSetter.start();
 

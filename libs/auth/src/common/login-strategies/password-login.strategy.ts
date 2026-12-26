@@ -3,6 +3,7 @@ import { Jsonify } from "type-fest";
 
 import { PolicyService } from "@bitwarden/common/admin-console/abstractions/policy/policy.service.abstraction";
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
+import { keykeeperPasswordTyped } from "@bitwarden/common/auth/keykeeper/typed-password";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { PasswordTokenRequest } from "@bitwarden/common/auth/models/request/identity-token/password-token.request";
@@ -16,6 +17,7 @@ import {
   PasswordPreloginData,
   PasswordPreloginService,
 } from "@bitwarden/common/auth/password-prelogin";
+import { ClientType } from "@bitwarden/common/enums";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { PasswordStrengthServiceAbstraction } from "@bitwarden/common/tools/password-strength";
 import { UserId } from "@bitwarden/common/types/guid";
@@ -148,6 +150,12 @@ export class PasswordLoginStrategy extends LoginStrategy<PasswordLoginStrategyDa
       return started;
     }
     const [authResult, identityResponse] = started;
+    // Keykeeper: the server took the master password typed here, so setting up
+    // two-step login in this page needn't ask for it again for a while
+    // (typed-password.ts). Only the web vault sets it up.
+    if (this.platformUtilsService.getClientType() === ClientType.Web) {
+      keykeeperPasswordTyped(email, serverMasterKeyHash);
+    }
 
     await this.evaluateMasterPasswordIfRequired(identityResponse, credentials, authResult);
 

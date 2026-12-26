@@ -7,6 +7,10 @@ import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/mod
 import { DefaultPolicyService } from "@bitwarden/common/admin-console/services/policy/default-policy.service";
 import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { TwoFactorProviderType } from "@bitwarden/common/auth/enums/two-factor-provider-type";
+import {
+  keykeeperForgetTypedPassword,
+  keykeeperRecentlyTypedPassword,
+} from "@bitwarden/common/auth/keykeeper/typed-password";
 import { ForceSetPasswordReason } from "@bitwarden/common/auth/models/domain/force-set-password-reason";
 import { IdentityDeviceVerificationResponse } from "@bitwarden/common/auth/models/response/identity-device-verification.response";
 import { IdentityKeykeeperTwoStepSetupResponse } from "@bitwarden/common/auth/models/response/identity-keykeeper-two-step-setup.response";
@@ -20,6 +24,7 @@ import {
 } from "@bitwarden/common/auth/password-prelogin";
 import { TwoFactorService } from "@bitwarden/common/auth/two-factor";
 import { BillingAccountProfileStateService } from "@bitwarden/common/billing/abstractions/account/billing-account-profile-state.service";
+import { ClientType } from "@bitwarden/common/enums";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { AccountCryptographicStateService } from "@bitwarden/common/key-management/account-cryptography/account-cryptographic-state.service";
 import { FakeMasterPasswordService } from "@bitwarden/common/key-management/master-password/services/fake-master-password.service";
@@ -235,6 +240,27 @@ describe("PasswordLoginStrategy", () => {
       { V1: { private_key: tokenResponse.privateKey } },
       userId,
     );
+  });
+
+  // Keykeeper: "Straight to set-up" doesn't ask for a master password just typed there.
+  it.each([
+    [ClientType.Web, hashedPassword],
+    [ClientType.Browser, null],
+    [ClientType.Cli, null],
+  ])("in %s, keeps the server hash the server took as %s", async (client, kept) => {
+    keykeeperForgetTypedPassword();
+    platformUtilsService.getClientType.mockReturnValue(client);
+    await passwordLoginStrategy.logIn(credentials);
+    expect(keykeeperRecentlyTypedPassword(email)).toBe(kept);
+    keykeeperForgetTypedPassword();
+  });
+
+  it("keeps nothing of a master password the server refused", async () => {
+    keykeeperForgetTypedPassword();
+    platformUtilsService.getClientType.mockReturnValue(ClientType.Web);
+    apiService.postIdentityToken.mockRejectedValue(new Error("Username or password is incorrect."));
+    await expect(passwordLoginStrategy.logIn(credentials)).rejects.toThrow();
+    expect(keykeeperRecentlyTypedPassword(email)).toBeNull();
   });
 
   describe("makePasswordPreloginMasterKey", () => {

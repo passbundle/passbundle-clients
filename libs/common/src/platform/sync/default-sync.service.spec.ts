@@ -29,6 +29,7 @@ import { AuthService } from "../../auth/abstractions/auth.service";
 import { AvatarService } from "../../auth/abstractions/avatar.service";
 import { TokenService } from "../../auth/abstractions/token.service";
 import { AuthenticationStatus } from "../../auth/enums/authentication-status";
+import { keykeeperSetUpFirst$ } from "../../auth/keykeeper/held-back";
 import { KEYKEEPER_MUST_CHANGE_PASSWORD } from "../../auth/keykeeper/must-change-password";
 import {
   KEYKEEPER_EMAIL_STOPPED,
@@ -198,6 +199,35 @@ describe("DefaultSyncService", () => {
         of({ hasMasterPassword: true } satisfies UserDecryptionOptions),
       );
       stateProvider.getUser.mockReturnValue(mock());
+    });
+
+    // Keykeeper: held back until two-step login is set up (DESIGN.md, "Straight to set-up").
+    it("says a held-back sync, and doesn't count it, so the next one asks again", async () => {
+      const setLastSync = jest.spyOn(sut, "setLastSync");
+      const heard = jest.fn();
+      const subscription = keykeeperSetUpFirst$.subscribe(heard);
+      const synced = {
+        profile: { id: user1 },
+        folders: [] as unknown[],
+        collections: [] as unknown[],
+        ciphers: [] as unknown[],
+        sends: [] as unknown[],
+        domains: [] as unknown[],
+        policies: [] as unknown[],
+      };
+
+      apiService.getSync.mockResolvedValue(
+        new SyncResponse({ ...synced, keykeeperHeld: "setUpTwoStep" }),
+      );
+      await sut.fullSync(true);
+      expect(heard).toHaveBeenCalledTimes(1);
+      expect(setLastSync).not.toHaveBeenCalled();
+
+      apiService.getSync.mockResolvedValue(new SyncResponse(synced));
+      await sut.fullSync(true);
+      expect(heard).toHaveBeenCalledTimes(1);
+      expect(setLastSync).toHaveBeenCalledTimes(1);
+      subscription.unsubscribe();
     });
 
     // Keykeeper: the Plan page and the plan banners read the person's own plan (DESIGN.md, "Plans and billing").

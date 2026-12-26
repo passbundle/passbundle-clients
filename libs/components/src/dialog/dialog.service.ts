@@ -6,9 +6,9 @@ import {
 import { ComponentType, GlobalPositionStrategy, ScrollStrategy } from "@angular/cdk/overlay";
 import { ComponentPortal } from "@angular/cdk/portal";
 import { Injectable, Injector, TemplateRef, inject } from "@angular/core";
-import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { takeUntilDestroyed, toObservable } from "@angular/core/rxjs-interop";
 import { NavigationEnd, Router } from "@angular/router";
-import { filter, firstValueFrom, map, switchMap, take } from "rxjs";
+import { NEVER, filter, firstValueFrom, map, switchMap, take } from "rxjs";
 
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
@@ -249,6 +249,16 @@ export class DialogService {
       disableClose: simpleDialogOptions.disableClose,
       positionStrategy: new CenterPositionStrategy(),
     });
+  }
+
+  /** Keykeeper: waits until no dialog or drawer is open: not at all when none is. */
+  async keykeeperUntilNoneOpen(): Promise<void> {
+    await firstValueFrom(
+      toObservable(this.drawerService.stackDepth, { injector: this.injector }).pipe(
+        switchMap((drawers) => (drawers === 0 ? this.dialog.afterAllClosed : NEVER)),
+      ),
+      { defaultValue: undefined },
+    );
   }
 
   /** Close all open dialogs and drawers. Note that this will ignore any and all closePredicates */

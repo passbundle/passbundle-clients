@@ -169,7 +169,8 @@ export class KeykeeperRecoveryCodeLoginStrategy extends LoginStrategy<KeykeeperR
    * from the same grant and one more try with a signature over its
    * challenge; whatever that answers is the answer. A 200 is a password
    * sign-in for this device, finished as one with the new master password; a
-   * 400 after the save (single sign-on, or a two-step rule) says it's saved
+   * 400 after the save (single sign-on, a two-step rule, or a second step the
+   * next sign-in asks for) says it's saved
    * without signing in (`keykeeperRecoverySaved`). Every other refusal is
    * thrown with the server's sentence.
    */
@@ -196,6 +197,12 @@ export class KeykeeperRecoveryCodeLoginStrategy extends LoginStrategy<KeykeeperR
       }
       const saved = keykeeperRecoverySaved(answer);
       if (saved != null) {
+        // The wait has passed on this device, so it's known from now on: the
+        // sign-in that comes next, to set up two-step login, isn't a new one.
+        const known = (answer.body as { TwoFactorToken?: unknown }).TwoFactorToken;
+        if (typeof known === "string" && known !== "") {
+          await this.tokenService.setTwoFactorToken(finish.email, known);
+        }
         const result = new AuthResult();
         result.keykeeperRecoverySaved = saved;
         return result;

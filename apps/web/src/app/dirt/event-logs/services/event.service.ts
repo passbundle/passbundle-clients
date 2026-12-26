@@ -504,6 +504,43 @@ export class EventService {
           humanReadableMsg = this.i18nService.t("keykeeperSsoRefused", ev.keykeeperDetail ?? "");
         }
         break;
+      // Keykeeper: an owner getting past a lost second step.
+      case EventType.Keykeeper_OwnerLostSecondStepStarted:
+        msg = this.i18nService.t(
+          "keykeeperOwnerLostSecondStepStarted",
+          this.formatOrgUserId(ev),
+          this.escapeHtml(ev.keykeeperDetail ?? ""),
+        );
+        humanReadableMsg = this.i18nService.t(
+          "keykeeperOwnerLostSecondStepStarted",
+          this.getShortId(ev.organizationUserId),
+          ev.keykeeperDetail ?? "",
+        );
+        break;
+      case EventType.Keykeeper_OwnerLostSecondStepCanceled:
+        msg = this.i18nService.t(
+          "keykeeperOwnerLostSecondStepCanceled",
+          this.formatOrgUserId(ev),
+          this.escapeHtml(ev.keykeeperDetail ?? ""),
+        );
+        humanReadableMsg = this.i18nService.t(
+          "keykeeperOwnerLostSecondStepCanceled",
+          this.getShortId(ev.organizationUserId),
+          ev.keykeeperDetail ?? "",
+        );
+        break;
+      case EventType.Keykeeper_OwnerLostSecondStepFinished:
+        msg = this.i18nService.t(
+          "keykeeperOwnerLostSecondStepFinished",
+          this.formatOrgUserId(ev),
+          this.escapeHtml(ev.keykeeperDetail ?? ""),
+        );
+        humanReadableMsg = this.i18nService.t(
+          "keykeeperOwnerLostSecondStepFinished",
+          this.getShortId(ev.organizationUserId),
+          ev.keykeeperDetail ?? "",
+        );
+        break;
       case EventType.OrganizationUser_UnlinkedSso:
         msg = this.i18nService.t("unlinkedSsoUser", this.formatOrgUserId(ev));
         humanReadableMsg = this.i18nService.t(

@@ -46,6 +46,7 @@ import {
 import { SelectionReadOnlyResponse } from "../admin-console/models/response/selection-read-only.response";
 import { AccountService } from "../auth/abstractions/account.service";
 import { TokenService } from "../auth/abstractions/token.service";
+import { KEYKEEPER_HELD_BACK_STATUS, keykeeperReadHeld } from "../auth/keykeeper/held-back";
 import { DeviceRequest } from "../auth/models/request/identity-token/device.request";
 import { KeykeeperRecoveryCodeTokenRequest } from "../auth/models/request/identity-token/keykeeper-recovery-code-token.request";
 import { PasswordTokenRequest } from "../auth/models/request/identity-token/password-token.request";
@@ -1822,6 +1823,10 @@ export class ApiService implements ApiServiceAbstraction {
     }
 
     const responseJson = await this.getJsonResponse(response);
+    // Keykeeper: refused until two-step login is set up (held-back.ts).
+    if (userIsAuthenticated && response.status === KEYKEEPER_HELD_BACK_STATUS) {
+      keykeeperReadHeld(responseJson?.keykeeperHeld);
+    }
     const contentType = response.headers.get("content-type") ?? "";
     if (contentType.indexOf("application/problem+json") > -1) {
       return new ProblemDetailsErrorResponse(responseJson, response.status);

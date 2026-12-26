@@ -10,8 +10,8 @@ import { KeykeeperMspApiService } from "../msp/msp-api.service";
  * on a server that sends no email, which joined them without asking, where
  * the organization requires two-step login for it (of its admins, or of
  * everyone). Two-step login for admins doesn't count the role until they
- * accept it here; accepting without a method that counts signs them out, to
- * set one up as they sign in again. A role they held before the organization
+ * accept it here; accepting without a method that counts takes them straight
+ * to setting one up. A role they held before the organization
  * required it is revoked until they accept it, and accepting restores it.
  * Nothing shows otherwise. See DESIGN.md, "Two-step login for admins".
  */
@@ -31,11 +31,12 @@ import { KeykeeperMspApiService } from "../msp/msp-api.service";
           @if (role.revoked) {
             {{ role.name }} made you {{ roleWords(role) }}, and your access there is on hold until
             you accept the role. Accepting gives it back. If the role requires two-step login and
-            you haven't set it up, accepting signs you out, and you set it up as you sign in again.
+            you haven't set it up, accepting takes you to setting it up, and your extension and apps
+            sign out until you have.
           } @else {
             {{ role.name }} made you {{ roleWords(role) }}, which requires two-step login. Accept
-            the role to take it on. If you haven't set up two-step login, accepting signs you out,
-            and you set it up as you sign in again.
+            the role to take it on. If you haven't set up two-step login, accepting takes you to
+            setting it up, and your extension and apps sign out until you have.
           }
         </p>
         <button

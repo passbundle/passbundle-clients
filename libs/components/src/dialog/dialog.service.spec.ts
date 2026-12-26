@@ -4,7 +4,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { mock, MockProxy } from "jest-mock-extended";
-import { BehaviorSubject } from "rxjs";
+import { BehaviorSubject, Subject, of } from "rxjs";
 
 import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
@@ -129,6 +129,51 @@ describe("DialogService", () => {
       await routerHarness.navigateByUrl("/other-route");
 
       expect(drawerService.forceCloseAll).not.toHaveBeenCalled();
+    });
+  });
+
+  // Keykeeper: an item being edited stays until its window closes.
+  describe("waiting until no window is open", () => {
+    let allDialogsClosed: Subject<void>;
+    let done: jest.Mock;
+
+    const wait = async () => {
+      done = jest.fn();
+      void service.keykeeperUntilNoneOpen().then(done);
+      await settled();
+    };
+    const settled = async () => {
+      TestBed.tick();
+      await new Promise((resolve) => setTimeout(resolve));
+    };
+
+    beforeEach(() => {
+      allDialogsClosed = new Subject();
+    });
+
+    it("doesn't wait when none is", async () => {
+      Object.assign(cdkDialog, { afterAllClosed: of(undefined) });
+      await wait();
+      expect(done).toHaveBeenCalled();
+    });
+
+    it("waits for a dialog", async () => {
+      Object.assign(cdkDialog, { afterAllClosed: allDialogsClosed });
+      await wait();
+      expect(done).not.toHaveBeenCalled();
+      allDialogsClosed.next();
+      await settled();
+      expect(done).toHaveBeenCalled();
+    });
+
+    it("waits for a drawer", async () => {
+      Object.assign(cdkDialog, { afterAllClosed: of(undefined) });
+      await service.openDrawer(TestDrawerComponent);
+      await wait();
+      expect(done).not.toHaveBeenCalled();
+      drawerService.pop();
+      await settled();
+      expect(done).toHaveBeenCalled();
     });
   });
 });

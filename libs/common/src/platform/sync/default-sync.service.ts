@@ -33,6 +33,7 @@ import { AuthService } from "../../auth/abstractions/auth.service";
 import { AvatarService } from "../../auth/abstractions/avatar.service";
 import { TokenService } from "../../auth/abstractions/token.service";
 import { AuthenticationStatus } from "../../auth/enums/authentication-status";
+import { keykeeperReadHeld } from "../../auth/keykeeper/held-back";
 import { KEYKEEPER_MUST_CHANGE_PASSWORD } from "../../auth/keykeeper/must-change-password";
 import { KEYKEEPER_EMAIL_STOPPED } from "../../auth/keykeeper/recovery-waiting";
 import { ForceSetPasswordReason } from "../../auth/models/domain/force-set-password-reason";
@@ -213,6 +214,9 @@ export class DefaultSyncService extends CoreSyncService {
       );
       const response = await sync.response;
       getSyncMeasurement.finish();
+      // Keykeeper: a two-step rule holds the account back until it's set up
+      // (DESIGN.md, "Straight to set-up"): the web vault goes there.
+      keykeeperReadHeld(response.keykeeperHeld);
 
       const processMeasurement = this.logService.startMeasurement(
         PERF_TRACK_GROUP,
@@ -240,7 +244,11 @@ export class DefaultSyncService extends CoreSyncService {
       processMeasurement.finish([["Ciphers", response.ciphers?.length ?? 0]]);
 
       // Keykeeper: as of when the request went out, which is what it shows.
-      await this.setLastSync(sync.sentAt, userId);
+      // One held back shows nothing of the vault, so it doesn't count: the
+      // next sync asks again, and still says why.
+      if (response.keykeeperHeld == null) {
+        await this.setLastSync(sync.sentAt, userId);
+      }
       syncMeasurement.finish([["Forced", forceSync]]);
       return this.syncCompleted(true, userId);
     } catch (e) {

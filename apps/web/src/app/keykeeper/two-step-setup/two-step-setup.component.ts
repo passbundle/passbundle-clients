@@ -16,13 +16,19 @@ import {
   keykeeperNamesPhrase,
   keykeeperTakeTwoStepHandoff,
 } from "@bitwarden/auth/angular";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { keykeeperRecentlyTypedPassword } from "@bitwarden/common/auth/keykeeper/typed-password";
 import { WebAuthnChallengeResponse } from "@bitwarden/common/auth/models/response/web-authn-challenge.response";
 import { PasswordPreloginService } from "@bitwarden/common/auth/password-prelogin";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
+import { MessageSender } from "@bitwarden/common/platform/messaging";
+import { ServerNotificationsService } from "@bitwarden/common/platform/server-notifications";
 import { Fido2Utils } from "@bitwarden/common/platform/services/fido2/fido2-utils";
+import { SyncService } from "@bitwarden/common/platform/sync";
 import { ToastService } from "@bitwarden/components";
 // eslint-disable-next-line no-restricted-imports
 import { LegacyCompatKeyService } from "@bitwarden/legacy-crypto";
@@ -34,6 +40,8 @@ type SetupInfo = {
   email: string;
   requiredBy: string[];
   hasMasterPassword: boolean;
+  /** Whether a method that counts is there already. */
+  qualifying?: boolean;
   methods: { authenticator: boolean; webauthn: boolean; duo: boolean };
 };
 
@@ -55,7 +63,9 @@ const qrious = () => (window as unknown as { QRious?: QRiousConstructor }).QRiou
  * security key or passkey, or Duo, set up with upstream's own endpoints, which
  * still check the master password. The session ends when a method is set up;
  * the page shows the recovery code, and the person signs in as usual. See
- * DESIGN.md, "Two-step login for admins".
+ * DESIGN.md, "Two-step login for admins". Someone a rule came to cover while
+ * their web vault was open sets it up here with that session, and goes on into
+ * their vault (DESIGN.md, "Straight to set-up").
  */
 @Component({
   selector: "app-keykeeper-two-step-setup",
@@ -127,9 +137,28 @@ const qrious = () => (window as unknown as { QRious?: QRiousConstructor }).QRiou
                 Use Duo
               </button>
             }
-            <button bitButton buttonType="secondary" type="button" [block]="true" (click)="leave()">
-              Back to sign in
-            </button>
+            @if (signedIn()) {
+              <button
+                bitButton
+                buttonType="secondary"
+                type="button"
+                [block]="true"
+                (click)="signOut()"
+                data-testid="two-step-setup-sign-out"
+              >
+                Sign out
+              </button>
+            } @else {
+              <button
+                bitButton
+                buttonType="secondary"
+                type="button"
+                [block]="true"
+                (click)="leave()"
+              >
+                Back to sign in
+              </button>
+            }
           </div>
         </div>
       }
@@ -211,16 +240,22 @@ const qrious = () => (window as unknown as { QRious?: QRiousConstructor }).QRiou
               Copy recovery code
             </button>
           }
-          <p bitTypography="body1" class="tw-mt-4">Now sign in again, with your new second step.</p>
+          @if (!signedIn()) {
+            <p bitTypography="body1" class="tw-mt-4">
+              Now sign in again, with your new second step.
+            </p>
+          }
           <button
             bitButton
             buttonType="primary"
             type="button"
+            class="tw-mt-4"
             [block]="true"
+            [loading]="busy()"
             (click)="leave()"
             data-testid="two-step-setup-continue"
           >
-            Continue to sign in
+            {{ signedIn() ? "Continue to your vault" : "Continue to sign in" }}
           </button>
         </div>
       }
@@ -233,9 +268,15 @@ const qrious = () => (window as unknown as { QRious?: QRiousConstructor }).QRiou
                 Try again
               </button>
             }
-            <button bitButton buttonType="secondary" type="button" (click)="leave()">
-              Back to sign in
-            </button>
+            @if (signedIn()) {
+              <button bitButton buttonType="secondary" type="button" (click)="signOut()">
+                Sign out
+              </button>
+            } @else {
+              <button bitButton buttonType="secondary" type="button" (click)="leave()">
+                Back to sign in
+              </button>
+            }
           </div>
         </div>
       }
@@ -274,10 +315,24 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
    */
   private readonly held: {
     session: KeykeeperTwoStepSetupSession | null;
+    /**
+     * Set up from the web vault's own session, which a rule that came to
+     * cover them holds back to this (DESIGN.md, "Straight to set-up"), with
+     * no setup session.
+     */
+    signedIn: boolean;
     masterPasswordHash: string | null;
     authenticatorToken: string | null;
     qrScript: HTMLScriptElement | null;
-  } = { session: null, masterPasswordHash: null, authenticatorToken: null, qrScript: null };
+  } = {
+    session: null,
+    signedIn: false,
+    masterPasswordHash: null,
+    authenticatorToken: null,
+    qrScript: null,
+  };
+  /** Whether this is the web vault's own session, held back to set-up. */
+  protected readonly signedIn = signal(false);
   /** Whether the page already has the master password's server hash. */
   protected readonly haveHash = signal(false);
 
@@ -289,6 +344,11 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
     private readonly platformUtilsService: PlatformUtilsService,
     private readonly toastService: ToastService,
     private readonly ngZone: NgZone,
+    private readonly apiService: ApiService,
+    private readonly syncService: SyncService,
+    private readonly accountService: AccountService,
+    private readonly messageSender: MessageSender,
+    private readonly serverNotificationsService: ServerNotificationsService,
   ) {}
 
   async ngOnInit() {
@@ -304,7 +364,7 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
     const session = readSession();
     this.held.session = session;
     if (session == null) {
-      this.fail("This setup session expired. Sign in again.");
+      await this.loadSignedIn();
       return;
     }
     // Taken once: trying again keeps the hash the first try took.
@@ -323,6 +383,44 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
         this.fail(plainErrorMessage(e), true);
       }
     }
+  }
+
+  /**
+   * The web vault's own session, held back to setting up two-step login. Its
+   * master password isn't asked for within 10 minutes of being typed in this
+   * page (typed-password.ts). Once nothing requires it any more, there's nothing
+   * to do here: on into the vault. Once it's set up in another tab, only that
+   * one goes on (DESIGN.md, "Straight to set-up"), and the server ends this
+   * session. Should it still answer, there's nothing to set up here either:
+   * they sign in again, with the method that's there.
+   */
+  private async loadSignedIn(): Promise<void> {
+    if ((await firstValueFrom(this.accountService.activeAccount$)) == null) {
+      this.fail("This setup session expired. Sign in again.");
+      return;
+    }
+    this.held.signedIn = true;
+    this.signedIn.set(true);
+    let info: SetupInfo;
+    try {
+      info = (await this.call("GET", "/keykeeper/two-step-setup")) as SetupInfo;
+    } catch (e) {
+      this.fail(plainErrorMessage(e), true);
+      return;
+    }
+    if (!info.requiredBy?.length) {
+      await this.leave();
+      return;
+    }
+    if (info.qualifying) {
+      this.fail("Two-step login is set up. Sign out, then sign in again with it.");
+      return;
+    }
+    this.held.masterPasswordHash ??= keykeeperRecentlyTypedPassword(info.email);
+    this.haveHash.set(this.held.masterPasswordHash != null);
+    this.info.set(info);
+    this.requiredBy.set(keykeeperNamesPhrase(info.requiredBy));
+    this.step.set("choose");
   }
 
   ngOnDestroy() {
@@ -494,8 +592,23 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
   protected async leave() {
     sessionStorage.removeItem(KEYKEEPER_TWO_STEP_SETUP);
     this.held.masterPasswordHash = null;
+    if (this.held.signedIn) {
+      // The server lets this session on into the vault, and takes its live
+      // connection again: now, not at the next try, minutes from now.
+      this.busy.set(true);
+      await this.syncService.fullSync(true);
+      this.serverNotificationsService.disconnectFromInactivity();
+      this.serverNotificationsService.reconnectFromActivity();
+      await this.router.navigate(["/vault"]);
+      this.busy.set(false);
+      return;
+    }
     const email = this.info()?.email;
     await this.router.navigate(["/login"], email ? { queryParams: { email } } : {});
+  }
+
+  protected signOut() {
+    this.messageSender.send("logout");
   }
 
   private fail(message: string, canRetry = false) {
@@ -558,6 +671,9 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
    * only the two-step setup requests take it.
    */
   private async call(method: "GET" | "POST" | "PUT", path: string, body?: unknown) {
+    if (this.held.signedIn) {
+      return await this.apiService.send(method, path, body ?? null, true, true);
+    }
     const session = this.held.session;
     if (session == null) {
       throw new SessionEnded("This setup session expired. Sign in again.");

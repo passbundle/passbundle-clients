@@ -28,9 +28,9 @@ import {
   rowClientsSummary,
 } from "./msp-policies";
 
-/** Requiring two-step login of everyone signs out members without it, so the console asks first. */
-const SIGNS_OUT_EVERYONE =
-  "Members without an authenticator app, a security key or passkey, or Duo are signed out, and set one up the next time they sign in.";
+/** Requiring two-step login of everyone holds members without it back to setting it up, so the console asks first. */
+const SET_UP_FIRST =
+  "Members without an authenticator app, a security key or passkey, or Duo set one up before they go on. Their extension and apps sign out until then.";
 
 /**
  * Turning these on revokes some of a client's members, so the console asks
@@ -274,7 +274,7 @@ export class KeykeeperDefaultPoliciesComponent {
           (row.type === KEYKEEPER_ADMIN_TWO_STEP_POLICY &&
           requiresEveryone(saved.data) &&
           changes.length > 0
-            ? ` ${SIGNS_OUT_EVERYONE}`
+            ? ` ${SET_UP_FIRST}`
             : "");
         const confirmed = await this.dialogService.openSimpleDialog({
           title: row.required
@@ -304,7 +304,7 @@ export class KeykeeperDefaultPoliciesComponent {
       if (everyoneNow && reached > 0) {
         const confirmed = await this.dialogService.openSimpleDialog({
           title: `Require two-step login of everyone in ${reached === 1 ? "1 client" : reached + " clients"}?`,
-          content: `${SIGNS_OUT_EVERYONE} Clients with their own setting keep it.`,
+          content: `${SET_UP_FIRST} Clients with their own setting keep it.`,
           acceptButtonText: "Require it",
           type: "warning",
         });

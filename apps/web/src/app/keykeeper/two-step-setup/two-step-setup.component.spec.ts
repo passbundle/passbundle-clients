@@ -4,13 +4,24 @@ import { mock } from "jest-mock-extended";
 import { of } from "rxjs";
 
 import { KEYKEEPER_TWO_STEP_SETUP } from "@bitwarden/auth/angular";
+import { ApiService } from "@bitwarden/common/abstractions/api.service";
+import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import {
+  KEYKEEPER_TYPED_PASSWORD_MS,
+  keykeeperForgetTypedPassword,
+  keykeeperPasswordTyped,
+} from "@bitwarden/common/auth/keykeeper/typed-password";
 import { PasswordPreloginService } from "@bitwarden/common/auth/password-prelogin";
+import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
 import {
   Environment,
   EnvironmentService,
 } from "@bitwarden/common/platform/abstractions/environment.service";
 import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { PLAIN_ERRORS } from "@bitwarden/common/platform/keykeeper/plain-errors";
+import { MessageSender } from "@bitwarden/common/platform/messaging";
+import { ServerNotificationsService } from "@bitwarden/common/platform/server-notifications";
+import { SyncService } from "@bitwarden/common/platform/sync";
 import { ToastService } from "@bitwarden/components";
 
 import { KeykeeperTwoStepSetupComponent } from "./two-step-setup.component";
@@ -45,6 +56,15 @@ const refusal = (message: string) => ({
 describe("Set up two-step login to continue", () => {
   let fetch: jest.Mock;
   let toastService: ReturnType<typeof mock<ToastService>>;
+  const router = mock<Router>();
+  const apiService = mock<ApiService>();
+  const syncService = mock<SyncService>();
+  const accountService = mock<AccountService>();
+  const messageSender = mock<MessageSender>();
+  const serverNotificationsService = mock<ServerNotificationsService>();
+  /** The account that's signed in, if one is. */
+  const signedInAs = (account: { id: string } | null) =>
+    (accountService.activeAccount$ = of(account) as typeof accountService.activeAccount$);
 
   function setUp() {
     toastService = mock<ToastService>();
@@ -54,7 +74,7 @@ describe("Set up two-step login to continue", () => {
       getWebVaultUrl: () => "https://vault.example.test",
     } as unknown as Environment);
     return new KeykeeperTwoStepSetupComponent(
-      mock<Router>(),
+      router,
       environmentService,
       mock<PasswordPreloginService>(),
       // The master password's hash is handed over in these tests; nothing derives one.
@@ -62,6 +82,11 @@ describe("Set up two-step login to continue", () => {
       mock<PlatformUtilsService>(),
       toastService,
       { runOutsideAngular: (fn: () => void) => fn() } as unknown as NgZone,
+      apiService,
+      syncService,
+      accountService,
+      messageSender,
+      serverNotificationsService,
     );
   }
 
@@ -78,6 +103,8 @@ describe("Set up two-step login to continue", () => {
   }
 
   beforeEach(() => {
+    jest.resetAllMocks();
+    signedInAs(null);
     sessionStorage.setItem(
       KEYKEEPER_TWO_STEP_SETUP,
       JSON.stringify({ token: "setup-token", requiredBy: ["Acme Dental"] }),
@@ -213,5 +240,132 @@ describe("Set up two-step login to continue", () => {
     expect(page["step"]()).toBe("problem");
     expect(page["problem"]()).toBe("This setup session expired. Sign in again.");
     expect(page["canRetry"]()).toBe(false);
+  });
+
+  describe("in a web vault a rule holds back to it", () => {
+    /** The server's answers to the web vault's own session. */
+    const session = (answers: Record<string, unknown>) =>
+      apiService.send.mockImplementation(async (method, path) => {
+        const key = `${method} ${path}`;
+        if (!(key in answers)) {
+          throw new Error(`unexpected ${key}`);
+        }
+        const reply = answers[key];
+        if (reply instanceof Error || reply instanceof ErrorResponse) {
+          throw reply;
+        }
+        return reply;
+      });
+    const harbor = { ...info, email: "nora@example.test", requiredBy: ["Harbor Print Co."] };
+
+    beforeEach(() => {
+      sessionStorage.clear();
+      signedInAs({ id: "nora" });
+      jest.useFakeTimers({ now: 1_000_000 });
+    });
+
+    afterEach(() => {
+      keykeeperForgetTypedPassword();
+      jest.useRealTimers();
+    });
+
+    it("sets it up with that session, and goes on into the vault without signing in again", async () => {
+      session({
+        "GET /keykeeper/two-step-setup": harbor,
+        "POST /two-factor/get-authenticator": authenticatorDetails,
+        "PUT /two-factor/authenticator": { keykeeperRecoveryCode: "a recovery code" },
+      });
+      keykeeperPasswordTyped("nora@example.test", "typed-hash");
+      const page = setUp();
+      await page.ngOnInit();
+
+      expect(page["requiredBy"]()).toBe("Harbor Print Co.");
+      expect(page["haveHash"]()).toBe(true);
+      await page["startAuthenticator"]();
+      expect(apiService.send).toHaveBeenCalledWith(
+        "POST",
+        "/two-factor/get-authenticator",
+        { masterPasswordHash: "typed-hash" },
+        true,
+        true,
+      );
+      page["authenticatorForm"].controls.code.setValue("123 456");
+      await page["turnOnAuthenticator"]();
+      expect(page["step"]()).toBe("done");
+      expect(page["recoveryCode"]()).toBe("a recovery code");
+      expect(router.navigate).not.toHaveBeenCalled();
+
+      await page["leave"]();
+      expect(syncService.fullSync).toHaveBeenCalledWith(true);
+      expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
+      expect(serverNotificationsService.reconnectFromActivity).toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("doesn't ask for a master password typed in this page less than 10 minutes ago", async () => {
+      session({ "GET /keykeeper/two-step-setup": harbor });
+      keykeeperPasswordTyped("nora@example.test", "typed-hash");
+      jest.advanceTimersByTime(KEYKEEPER_TYPED_PASSWORD_MS - 1);
+      const page = setUp();
+      await page.ngOnInit();
+
+      expect(page["step"]()).toBe("choose");
+      expect(page["haveHash"]()).toBe(true);
+    });
+
+    it("asks for one typed 10 minutes ago, or in a page since reloaded", async () => {
+      session({ "GET /keykeeper/two-step-setup": harbor });
+      keykeeperPasswordTyped("nora@example.test", "typed-hash");
+      jest.advanceTimersByTime(KEYKEEPER_TYPED_PASSWORD_MS);
+      const page = setUp();
+      await page.ngOnInit();
+      expect(page["haveHash"]()).toBe(false);
+
+      keykeeperForgetTypedPassword();
+      const reloaded = setUp();
+      await reloaded.ngOnInit();
+      expect(reloaded["haveHash"]()).toBe(false);
+    });
+
+    it("goes on into the vault when nothing requires it any more", async () => {
+      session({ "GET /keykeeper/two-step-setup": { ...harbor, requiredBy: [] } });
+      const page = setUp();
+      await page.ngOnInit();
+
+      expect(syncService.fullSync).toHaveBeenCalledWith(true);
+      expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
+    });
+
+    it("says to sign in again when it's set up already, in another tab, and doesn't go on", async () => {
+      session({ "GET /keykeeper/two-step-setup": { ...harbor, qualifying: true } });
+      const page = setUp();
+      await page.ngOnInit();
+      expect(page["step"]()).toBe("problem");
+      expect(page["problem"]()).toBe(
+        "Two-step login is set up. Sign out, then sign in again with it.",
+      );
+      expect(page["signedIn"]()).toBe(true);
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it("offers to try again when the server can't be reached, and never says it expired", async () => {
+      session({ "GET /keykeeper/two-step-setup": new TypeError("Failed to fetch") });
+      const page = setUp();
+      await page.ngOnInit();
+      expect(page["problem"]()).toBe(PLAIN_ERRORS.offline);
+      expect(page["canRetry"]()).toBe(true);
+
+      session({ "GET /keykeeper/two-step-setup": harbor });
+      await page["retry"]();
+      expect(page["step"]()).toBe("choose");
+    });
+
+    it("signs out from there", async () => {
+      session({ "GET /keykeeper/two-step-setup": harbor });
+      const page = setUp();
+      await page.ngOnInit();
+      page["signOut"]();
+      expect(messageSender.send).toHaveBeenCalledWith("logout");
+    });
   });
 });

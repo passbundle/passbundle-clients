@@ -18,9 +18,12 @@ export class SyncResponse extends BaseResponse {
   policiesNew?: PolicyResponse[];
   sends: SendResponse[] = [];
   userDecryption?: UserDecryptionResponse;
+  /** Keykeeper: why the server holds this account's vault back, if it does. */
+  keykeeperHeld?: string;
 
   constructor(response: any) {
     super(response);
+    this.keykeeperHeld = this.getResponseProperty("KeykeeperHeld") ?? undefined;
 
     const profile = this.getResponseProperty("Profile");
     if (profile != null) {

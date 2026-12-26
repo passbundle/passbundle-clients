@@ -52,6 +52,7 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
     i18n.t.mockImplementation((key: string) => key);
     const accountService = mock<AccountService>();
     accountService.activeAccount$ = of(options.me ? ({ id: options.me } as any) : null);
+    const dialogs = options.dialogs ?? mock<DialogService>();
     await TestBed.configureTestingModule({
       imports: [AccountRecoveryDialogComponent],
       providers: [
@@ -77,11 +78,14 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
           useValue: options.reset ?? mock<OrganizationUserResetPasswordService>(),
         },
         { provide: ToastService, useValue: mock<ToastService>() },
-        { provide: DialogService, useValue: options.dialogs ?? mock<DialogService>() },
+        { provide: DialogService, useValue: dialogs },
         { provide: KeykeeperMspApiService, useValue: api },
       ],
     })
       .overrideComponent(AccountRecoveryDialogComponent, { set: { template: "" } })
+      // The dialog's own imports provide the real one, which the root's
+      // doesn't reach past.
+      .overrideProvider(DialogService, { useValue: dialogs })
       .compileComponents();
     const component = TestBed.createComponent(AccountRecoveryDialogComponent).componentInstance;
     await new Promise((resolve) => setTimeout(resolve));

@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { mock, MockProxy } from "jest-mock-extended";
-import { BehaviorSubject, of, Subject } from "rxjs";
+import { BehaviorSubject, firstValueFrom, of, Subject } from "rxjs";
 
 import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
@@ -9,7 +9,9 @@ import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authenticatio
 import {
   KEYKEEPER_EMAIL_STOPPED,
   KEYKEEPER_EMAIL_STOPPED_TEXT,
+  KEYKEEPER_PENDING_RECOVERED,
   keykeeperClearRememberedRecovered,
+  KeykeeperRecovered,
   keykeeperRememberRecovered,
 } from "@bitwarden/common/auth/keykeeper/recovery-waiting";
 import { NotificationType } from "@bitwarden/common/enums";
@@ -424,15 +426,69 @@ describe("KeykeeperRecoveryNoticesService", () => {
     expect(actions.openSignInHistory).toHaveBeenCalledWith(USER_ID);
     expect(service.banners().some((b) => b.key === "ended:rec-other-finished")).toBe(false);
 
-    // Lock and unlock again: none of those recent items or email-stopped notice is shown again
-    status$.next(AuthenticationStatus.Locked);
-    await flushMicrotasks();
-    expect(service.banners()).toEqual([]);
+    // Lock and unlock again. The one that was closed doesn't come back. The others do, until
+    // they've been on screen: in the extension they wait for their turn.
+    const unlockAgain = async () => {
+      status$.next(AuthenticationStatus.Locked);
+      await flushMicrotasks();
+      expect(service.banners()).toEqual([]);
+      status$.next(AuthenticationStatus.Unlocked);
+      await flushMicrotasks();
+      await flushMicrotasks();
+      return service.banners().map((b) => b.key);
+    };
+    const notYet = [
+      "email-stopped",
+      "ended:rec-not-deleted",
+      "ended:rec-wrong-2fa",
+      "ended:rec-canceled",
+    ];
+    expect(await unlockAgain()).toEqual(notYet);
+    await service.seen([service.banners()[0]]);
+    expect(await unlockAgain()).toEqual(notYet.slice(1));
+    await service.seen(service.banners());
+    expect(await unlockAgain()).toEqual([]);
+  });
 
+  it("keeps This wasn't me for the next time when another notice had the turn", async () => {
+    apiService.send.mockResolvedValue(
+      emptyWaitingResponse({
+        recent: [
+          {
+            id: "rec-finished",
+            kind: "code",
+            what: "finished",
+            at: "2026-12-21T09:00:00.000000Z",
+            device: "CLI on Linux",
+            deviceIdentifier: "other-device",
+          },
+          {
+            id: "rec-canceled",
+            kind: "code",
+            what: "canceled",
+            at: "2026-12-21T10:00:00.000000Z",
+            device: "An app on Android",
+          },
+        ],
+      }),
+    );
+    service.start(actions);
     status$.next(AuthenticationStatus.Unlocked);
     await flushMicrotasks();
+    expect(service.banners().map((b) => b.key)).toEqual([
+      "ended:rec-canceled",
+      "ended:rec-finished",
+    ]);
+    await service.seen(service.banners().slice(0, 1));
+
+    // The popup closed, and opened again.
+    service.ngOnDestroy();
+    service.start(actions);
     await flushMicrotasks();
-    expect(service.banners()).toEqual([]);
+    await flushMicrotasks();
+    expect(service.banners()).toEqual([
+      expect.objectContaining({ key: "ended:rec-finished", actionLabel: "This wasn't me" }),
+    ]);
   });
 
   // The devices' notice "Your account was recovered on <device> at <time>."
@@ -549,6 +605,54 @@ describe("KeykeeperRecoveryNoticesService", () => {
     });
   });
 
+  it("shows a recovery once when both the sign-in and the last 7 days tell of it", async () => {
+    keykeeperRememberRecovered(USER_ID, {
+      id: "rec-both",
+      kind: "code",
+      device: "Web vault in Firefox",
+      deviceIdentifier: "other-device-id",
+      at: "2026-12-21T10:45:00.000000Z",
+    });
+    apiService.send.mockResolvedValue(
+      emptyWaitingResponse({
+        recent: [
+          {
+            id: "rec-both",
+            kind: "code",
+            what: "finished",
+            at: "2026-12-21T10:45:00.000000Z",
+            device: "Web vault in Firefox",
+            deviceIdentifier: "other-device-id",
+          },
+        ],
+      }),
+    );
+    const theSignIns = [
+      expect.objectContaining({
+        key: "ended:rec-both",
+        kind: "recovered",
+        action: "not-me",
+        actionLabel: "This wasn't me",
+      }),
+    ];
+    service.start(actions);
+    status$.next(AuthenticationStatus.Unlocked);
+    await flushMicrotasks();
+    await flushMicrotasks();
+    expect(service.banners()).toEqual(theSignIns);
+
+    // Nor does the next check add it again, with the first still waiting to be seen.
+    await service.check();
+    expect(apiService.send).toHaveBeenCalledTimes(2);
+    expect(service.banners()).toEqual(theSignIns);
+
+    // Closed, it's done with for both.
+    service.dismissBanner("ended:rec-both");
+    await flushMicrotasks();
+    await service.check();
+    expect(service.banners()).toEqual([]);
+  });
+
   it("shows KeykeeperRecovered once after the vault opens, and never for this device's own recovery", async () => {
     // 1. This device's own recovery: not shown
     keykeeperRememberRecovered(USER_ID, {
@@ -585,6 +689,27 @@ describe("KeykeeperRecoveryNoticesService", () => {
       "Your account was recovered on Web vault in Firefox at",
     );
     expect(service.banners()[0].actionLabel).toBe("This wasn't me");
+
+    // Not seen yet when the vault closes: it's kept on disk since the sign-in, and comes back
+    const pending = stateProvider.global.getFake(KEYKEEPER_PENDING_RECOVERED);
+    await pending.update(() => ({
+      [USER_ID]: {
+        id: "other-rec-id",
+        kind: "code",
+        device: "Web vault in Firefox",
+        deviceIdentifier: "other-device-id",
+        at: "2026-12-25T10:45:00.000000Z",
+      } as KeykeeperRecovered,
+    }));
+    status$.next(AuthenticationStatus.Locked);
+    await flushMicrotasks();
+    status$.next(AuthenticationStatus.Unlocked);
+    await flushMicrotasks();
+    await flushMicrotasks();
+    expect(service.banners().map((b) => b.key)).toEqual(["ended:other-rec-id"]);
+    expect(await firstValueFrom(pending.state$)).toHaveProperty(USER_ID);
+    await service.seen(service.banners());
+    expect(await firstValueFrom(pending.state$)).toEqual({});
 
     // Lock and sign in again with the same KeykeeperRecovered id within the 90 days: not shown again
     status$.next(AuthenticationStatus.Locked);

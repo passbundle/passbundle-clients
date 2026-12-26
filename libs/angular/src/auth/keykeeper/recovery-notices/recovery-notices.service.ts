@@ -188,8 +188,33 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
     return account?.id === userId && status === AuthenticationStatus.Unlocked;
   }
 
+  /** Closes a notice, which also counts as seen: this device doesn't show it again. */
   dismissBanner(key: string): void {
+    const closed = this.banners().filter((b) => b.key === key);
     this.bannersSignal.update((list) => list.filter((b) => b.key !== key));
+    void this.seen(closed);
+  }
+
+  /**
+   * These notices have been on screen, so this device doesn't show them again.
+   * Nothing else may say so: the extension shows one at a time, and one whose
+   * turn hadn't come when the popup closed has to be there the next time.
+   */
+  async seen(banners: KeykeeperRecoveryBanner[]): Promise<void> {
+    const userId = banners[0]?.userId;
+    if (userId == null) {
+      return;
+    }
+    const ended = banners.flatMap((b) => (b.requestId == null ? [] : [b.requestId]));
+    const emailStopped = banners.some((b) => b.kind === "email-stopped");
+    await this.updateDeviceState(userId, (s) => ({
+      ...s,
+      seenEnded: uniqueStrings([...s.seenEnded, ...ended]),
+      emailStoppedShown: s.emailStoppedShown || emailStopped,
+    }));
+    if (banners.some((b) => b.kind === "recovered")) {
+      await this.forgetPendingRecovered(userId, ended);
+    }
   }
 
   /**
@@ -378,17 +403,11 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
 
     let recovered = keykeeperTakeRecovered(userId);
     if (this.globalStateProvider != null) {
-      const pendingState = this.globalStateProvider.get(KEYKEEPER_PENDING_RECOVERED);
-      const pendingAll = await firstValueFrom(pendingState.state$);
-      const fromDisk = pendingAll?.[userId] ?? null;
-      if (fromDisk != null) {
-        recovered ??= fromDisk;
-        await pendingState.update((current) => {
-          const next = { ...(current ?? {}) };
-          delete next[userId];
-          return next;
-        });
-      }
+      const pendingAll = await firstValueFrom(
+        this.globalStateProvider.get(KEYKEEPER_PENDING_RECOVERED).state$,
+      );
+      // Left there until it has been seen, so closing before that doesn't lose it.
+      recovered ??= pendingAll?.[userId] ?? null;
     }
 
     if (recovered == null) {
@@ -400,6 +419,7 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
         ...s,
         ownRequests: uniqueStrings([...s.ownRequests, recovered.id]),
       }));
+      await this.forgetPendingRecovered(userId, [recovered.id]);
       return;
     }
 
@@ -408,13 +428,9 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
       deviceState.seenEnded.includes(recovered.id) ||
       deviceState.ownRequests.includes(recovered.id)
     ) {
+      await this.forgetPendingRecovered(userId, [recovered.id]);
       return;
     }
-
-    await this.updateDeviceState(userId, (s) => ({
-      ...s,
-      seenEnded: uniqueStrings([...s.seenEnded, recovered.id]),
-    }));
 
     const words = keykeeperRecoveredSignInWords(
       recovered,
@@ -434,6 +450,18 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
     });
   }
 
+  /** The notice a sign-in left on disk is done with, if it's about one of these. */
+  private async forgetPendingRecovered(userId: UserId, ids: string[]): Promise<void> {
+    await this.globalStateProvider?.get(KEYKEEPER_PENDING_RECOVERED).update(
+      (current) => {
+        const next = { ...(current ?? {}) };
+        delete next[userId];
+        return next;
+      },
+      { shouldUpdate: (current) => ids.includes(current?.[userId]?.id ?? "") },
+    );
+  }
+
   private async processProfileEmailStopped(userId: UserId): Promise<void> {
     if (this.stateProvider == null) {
       return;
@@ -451,10 +479,6 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
     if (deviceState.emailStoppedShown) {
       return;
     }
-    await this.updateDeviceState(userId, (s) => ({
-      ...s,
-      emailStoppedShown: true,
-    }));
     this.appendBanner({
       key: "email-stopped",
       userId,
@@ -477,10 +501,11 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
       return;
     }
     const deviceState = await this.readDeviceState(userId);
-    const newlySeen: string[] = [];
+    // What has nothing to say here. The others are seen once they've been on screen (`seen`).
+    const nothingToSay: string[] = [];
 
     for (const item of recent) {
-      if (deviceState.seenEnded.includes(item.id) || newlySeen.includes(item.id)) {
+      if (deviceState.seenEnded.includes(item.id)) {
         continue;
       }
       const startedHere =
@@ -488,9 +513,8 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
         (item.deviceIdentifier != null && item.deviceIdentifier === appId) ||
         deviceState.ownRequests.includes(item.id);
 
-      newlySeen.push(item.id);
-
       if (item.what === "finished" && startedHere) {
+        nothingToSay.push(item.id);
         continue;
       }
 
@@ -500,6 +524,7 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
         this.i18nService?.translationLocale,
       );
       if (words == null) {
+        nothingToSay.push(item.id);
         continue;
       }
 
@@ -524,10 +549,10 @@ export class KeykeeperRecoveryNoticesService implements OnDestroy {
       });
     }
 
-    if (newlySeen.length > 0) {
+    if (nothingToSay.length > 0) {
       await this.updateDeviceState(userId, (s) => ({
         ...s,
-        seenEnded: uniqueStrings([...s.seenEnded, ...newlySeen]),
+        seenEnded: uniqueStrings([...s.seenEnded, ...nothingToSay]),
       }));
     }
   }

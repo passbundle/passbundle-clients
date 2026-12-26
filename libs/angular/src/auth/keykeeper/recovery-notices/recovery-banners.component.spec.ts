@@ -4,7 +4,10 @@ import { TestBed } from "@angular/core/testing";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { UserId } from "@bitwarden/common/types/guid";
 
-import { KeykeeperRecoveryBannersComponent } from "./recovery-banners.component";
+import {
+  KEYKEEPER_ON_SCREEN_MS,
+  KeykeeperRecoveryBannersComponent,
+} from "./recovery-banners.component";
 import {
   KeykeeperRecoveryBanner,
   KeykeeperRecoveryNoticesService,
@@ -93,5 +96,77 @@ describe("KeykeeperRecoveryBannersComponent", () => {
     bannersSignal.update((all) => all.slice(1));
     fixture.detectChanges();
     expect(shown()).toEqual(["email-stopped"]);
+  });
+
+  it("says a notice was seen only once it's on screen, never one still waiting for its turn", async () => {
+    jest.useFakeTimers();
+    const notice = (id: string) =>
+      ({
+        key: `ended:${id}`,
+        userId: "user-1" as UserId,
+        kind: "finished",
+        sentence: `About ${id}`,
+        requestId: id,
+      }) as KeykeeperRecoveryBanner;
+    const bannersSignal = signal([notice("r1"), notice("r2")]);
+    const seen = jest.fn().mockResolvedValue(undefined);
+    await TestBed.configureTestingModule({
+      imports: [KeykeeperRecoveryBannersComponent],
+      providers: [
+        { provide: I18nService, useValue: { t: (k: string) => k } },
+        {
+          provide: KeykeeperRecoveryNoticesService,
+          useValue: { banners: bannersSignal.asReadonly(), showing: signal(true), seen },
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(KeykeeperRecoveryBannersComponent);
+    const el: HTMLElement = fixture.nativeElement;
+    // Jsdom draws nothing, so this says what's in front, and that the notices have a size.
+    let inFront: () => Element | null = () => null;
+    document.elementFromPoint = () => inFront();
+    jest
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ left: 0, top: 0, width: 380, height: 80 } as DOMRect);
+    const visibility = jest.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const aWhile = () => jest.advanceTimersByTime(KEYKEEPER_ON_SCREEN_MS * 3);
+
+    try {
+      fixture.componentRef.setInput("oneAtATime", true);
+      fixture.detectChanges();
+
+      // Hidden, or with a dialog or the page's spinner in front of it.
+      aWhile();
+      inFront = () => document.body;
+      aWhile();
+      // On screen, in a window that isn't.
+      inFront = () => el.querySelector("bit-banner button");
+      visibility.mockReturnValue("hidden");
+      aWhile();
+      expect(seen).not.toHaveBeenCalled();
+
+      visibility.mockReturnValue("visible");
+      aWhile();
+      expect(seen).toHaveBeenCalledTimes(1);
+      expect(seen).toHaveBeenLastCalledWith([expect.objectContaining({ key: "ended:r1" })]);
+
+      // Closed: the next one has its turn.
+      bannersSignal.update((all) => all.slice(1));
+      fixture.detectChanges();
+      aWhile();
+      expect(seen).toHaveBeenCalledTimes(2);
+      expect(seen).toHaveBeenLastCalledWith([expect.objectContaining({ key: "ended:r2" })]);
+
+      // Gone with the page before anyone could see it.
+      bannersSignal.set([notice("r3")]);
+      fixture.detectChanges();
+      fixture.destroy();
+      aWhile();
+      expect(seen).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+      delete (document as Partial<Document>).elementFromPoint;
+    }
   });
 });

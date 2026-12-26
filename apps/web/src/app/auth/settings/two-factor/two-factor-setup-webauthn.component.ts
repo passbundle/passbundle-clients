@@ -35,6 +35,7 @@ import {
 } from "@bitwarden/components";
 import { I18nPipe } from "@bitwarden/ui-common";
 
+import { keykeeperLastMethodStays } from "./keykeeper-last-method";
 import { showMadeRecoveryCode } from "./keykeeper-made-recovery-code";
 import { TwoFactorSetupMethodBaseComponent } from "./two-factor-setup-method-base.component";
 
@@ -67,6 +68,8 @@ interface Key {
   ],
 })
 export class TwoFactorSetupWebAuthnComponent extends TwoFactorSetupMethodBaseComponent {
+  /** Keykeeper: the server's refusal to turn off the last method that counts. */
+  protected keykeeperRefused: string | null = null;
   type = TwoFactorProviderType.WebAuthn;
   name: string = "";
   keys: Key[] = [];
@@ -162,6 +165,8 @@ export class TwoFactorSetupWebAuthnComponent extends TwoFactorSetupMethodBaseCom
   };
 
   protected override async disableMethod() {
+    // Keykeeper: each try says only what this one came to.
+    this.keykeeperRefused = null;
     const confirmed = await this.dialogService.openSimpleDialog({
       title: { key: "disable" },
       content: { key: "twoStepDisableDesc" },
@@ -176,7 +181,17 @@ export class TwoFactorSetupWebAuthnComponent extends TwoFactorSetupMethodBaseCom
     // (lockout-prevention), so the only path to delete the WebAuthn enrollment entirely is the
     // bulk endpoint.
     const request = new TwoFactorWebAuthnDeleteAllRequest(this.requireUserVerificationToken());
-    await this.twoFactorService.deleteTwoFactorWebAuthnAll(request);
+    try {
+      await this.twoFactorService.deleteTwoFactorWebAuthnAll(request);
+    } catch (e) {
+      // Keykeeper: the last method that counts stays while a rule covers
+      // them; the window says so, and what to do, until it's closed.
+      this.keykeeperRefused = keykeeperLastMethodStays(e);
+      if (this.keykeeperRefused != null) {
+        return;
+      }
+      throw e;
+    }
     this.enabled = false;
     this.toastService.showToast({
       variant: "success",

@@ -1168,6 +1168,24 @@
   "keykeeperSignedOutCompany": {
     "message": "You've been signed out. If your master password doesn't work, ask the person who manages your company's PassBundle."
   },
+  "keykeeperSignedOutTwoStep": {
+    "message": "$NAMES$ requires two-step login. Sign in again to set it up.",
+    "placeholders": {
+      "names": {
+        "content": "$1",
+        "example": "Harbor Print Co."
+      }
+    }
+  },
+  "keykeeperSignedOutTwoStepMany": {
+    "message": "$NAMES$ require two-step login. Sign in again to set it up.",
+    "placeholders": {
+      "names": {
+        "content": "$1",
+        "example": "Acme Dental and Harbor Print Co."
+      }
+    }
+  },
   "keykeeperViewOnlyItem": {
     "message": "You can view this item but not change it. An owner or admin of $ORGANIZATION$ can change that.",
     "placeholders": {
@@ -1198,12 +1216,27 @@
   "keykeeperTwoStepSetupTitle": {
     "message": "Set up two-step login"
   },
+  "keykeeperAccountRecovered": {
+    "message": "Account recovered"
+  },
+  "keykeeperTwoStepReset": {
+    "message": "Two-step login reset"
+  },
+  "keykeeperTakeoverDone": {
+    "message": "Takeover done"
+  },
+  "keykeeperOwnRecovery": {
+    "message": "You can't recover your own account. If you know your master password, change it in Settings, Security."
+  },
+  "keykeeperResetTwoStepNoneYet": {
+    "message": "They have no two-step login yet. Resetting it gives them 24 hours to sign in with a code sent to their email and set it up."
+  },
   "keykeeperTwoStepSetupInWebVault": {
     "message": "Two-step login is required at $NAMES$, so sign in to the web vault at $URL$ to set it up with an authenticator app, a security key or passkey, or Duo, then sign in here again.",
     "placeholders": {
       "names": {
         "content": "$1",
-        "example": "Acme Dental"
+        "example": "Acme Dental."
       },
       "url": {
         "content": "$2",

@@ -24,6 +24,14 @@ import {
 } from "../models/responses";
 
 /**
+ * Keykeeper: what Recover account answers: after resetting only two-step
+ * login, what the person does next, in the server's words (DESIGN.md,
+ * "Recover account, and what comes next"). Null from a server that answers
+ * nothing.
+ */
+export type KeykeeperRecoveredResponse = { next?: string | null };
+
+/**
  * Service for interacting with Organization Users via the API
  */
 export abstract class OrganizationUserApiService {
@@ -203,7 +211,7 @@ export abstract class OrganizationUserApiService {
     organizationId: string,
     id: string,
     request: OrganizationUserResetPasswordRequest,
-  ): Promise<void>;
+  ): Promise<KeykeeperRecoveredResponse | null>;
 
   /**
    * Enable Secrets Manager for many users

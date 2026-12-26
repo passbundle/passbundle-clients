@@ -468,7 +468,24 @@ export abstract class LoginStrategy<TData extends LoginStrategyData = LoginStrat
     const result = new AuthResult();
     result.ssoOrganizationIdentifier = response.ssoOrganizationIdentifier;
     result.keykeeperSsoLinkSession = response.keykeeperSsoLinkSession;
+    await this.keykeeperKeepDeviceToken(response.deviceToken);
     return result;
+  }
+
+  /**
+   * Keykeeper: the device's token from an answer that isn't a sign-in yet (a
+   * session to set up two-step login, or to link single sign-on), which the
+   * server sends when the sign-in passed the new-device check. Kept by the
+   * email typed, as a finished sign-in's is, so the next sign-in from this
+   * device isn't a new one (DESIGN.md, "The two-step recovery code where a
+   * company requires two-step login").
+   */
+  protected async keykeeperKeepDeviceToken(deviceToken: string | null): Promise<void> {
+    const request = this.cache.value?.tokenRequest;
+    if (deviceToken == null || !(request instanceof PasswordTokenRequest) || !request.email) {
+      return;
+    }
+    await this.tokenService.setTwoFactorToken(request.email, deviceToken);
   }
 
   /**
@@ -491,6 +508,7 @@ export abstract class LoginStrategy<TData extends LoginStrategyData = LoginStrat
       email: password?.email ?? null,
       masterPasswordHash: password?.masterPasswordHash ?? null,
     };
+    await this.keykeeperKeepDeviceToken(response.deviceToken);
     return result;
   }
 }

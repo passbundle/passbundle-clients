@@ -31,6 +31,7 @@ import { InternalPolicyService } from "@bitwarden/common/admin-console/abstracti
 import { MasterPasswordPolicyOptions } from "@bitwarden/common/admin-console/models/domain/master-password-policy-options";
 import { DevicesApiServiceAbstraction } from "@bitwarden/common/auth/abstractions/devices-api.service.abstraction";
 import { SsoLoginServiceAbstraction } from "@bitwarden/common/auth/abstractions/sso-login.service.abstraction";
+import { keykeeperNewDeviceRefusal } from "@bitwarden/common/auth/keykeeper/new-device-check";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { OrganizationInviteService } from "@bitwarden/common/auth/organization-invite";
 import { PasswordPreloginService } from "@bitwarden/common/auth/password-prelogin";
@@ -432,6 +433,13 @@ export class LoginComponent implements OnInit, OnDestroy {
               error: {
                 message: this.i18nService.t("invalidMasterPasswordConfirmEmailAndHost", host),
               },
+            });
+          } else if (keykeeperNewDeviceRefusal(error.message)) {
+            // Keykeeper: the new-device check's refusal says what to do, so
+            // it stays under the master password until they sign in again,
+            // rather than in a toast that goes away.
+            this.formGroup.controls.masterPassword.setErrors({
+              error: { message: keykeeperNewDeviceRefusal(error.message) },
             });
           } else {
             // Allow other 400 responses to be handled by toast

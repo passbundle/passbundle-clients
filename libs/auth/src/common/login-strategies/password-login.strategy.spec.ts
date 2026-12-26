@@ -607,6 +607,55 @@ describe("PasswordLoginStrategy", () => {
     expect(unlockService.unlockWithMasterPassword).not.toHaveBeenCalled();
   });
 
+  // Keykeeper: an answer that isn't a sign-in yet still carries the device's
+  // token when the sign-in passed the new-device check, and it's kept as a
+  // finished sign-in's is (DESIGN.md, "The two-step recovery code where a
+  // company requires two-step login").
+  describe("the device's token on an answer that isn't a sign-in yet", () => {
+    it("keeps it from a setup session's answer", async () => {
+      apiService.postIdentityToken.mockResolvedValueOnce(
+        new IdentityKeykeeperTwoStepSetupResponse({
+          error: "invalid_grant",
+          KeykeeperTwoStepSetup: "setup-token",
+          KeykeeperTwoStepRequiredBy: ["Acme Dental"],
+          TwoFactorToken: "THIS_DEVICES_TOKEN",
+        }),
+      );
+
+      await passwordLoginStrategy.logIn(credentials);
+
+      expect(tokenService.setTwoFactorToken).toHaveBeenCalledWith(email, "THIS_DEVICES_TOKEN");
+    });
+
+    it("keeps it from a linking session's answer", async () => {
+      apiService.postIdentityToken.mockResolvedValueOnce(
+        new IdentitySsoRequiredResponse({
+          SsoOrganizationIdentifier: "acme",
+          KeykeeperSsoLinkSession: "link-token",
+          TwoFactorToken: "THIS_DEVICES_TOKEN",
+        }),
+      );
+
+      await passwordLoginStrategy.logIn(credentials);
+
+      expect(tokenService.setTwoFactorToken).toHaveBeenCalledWith(email, "THIS_DEVICES_TOKEN");
+    });
+
+    it("keeps nothing when there's none", async () => {
+      apiService.postIdentityToken.mockResolvedValueOnce(
+        new IdentityKeykeeperTwoStepSetupResponse({
+          error: "invalid_grant",
+          KeykeeperTwoStepSetup: "setup-token",
+          KeykeeperTwoStepRequiredBy: ["Acme Dental"],
+        }),
+      );
+
+      await passwordLoginStrategy.logIn(credentials);
+
+      expect(tokenService.setTwoFactorToken).not.toHaveBeenCalled();
+    });
+  });
+
   describe("processForceSetPasswordReason", () => {
     it("does not apply cached WeakMasterPassword when admin force password reset is active", async () => {
       // Background: when a user with a weak password completes login via 2FA, the strategy

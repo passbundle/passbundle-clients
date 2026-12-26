@@ -9,10 +9,16 @@ export class IdentitySsoRequiredResponse extends BaseResponse {
    * ID").
    */
   keykeeperSsoLinkSession: string | null;
+  /**
+   * Keykeeper: the device's token, when the sign-in that got a linking
+   * session passed the new-device check, kept as from a finished sign-in.
+   */
+  deviceToken: string | null;
 
   constructor(response: any) {
     super(response);
     this.ssoOrganizationIdentifier = this.getResponseProperty("SsoOrganizationIdentifier");
     this.keykeeperSsoLinkSession = this.getResponseProperty("KeykeeperSsoLinkSession") ?? null;
+    this.deviceToken = this.getResponseProperty("TwoFactorToken") ?? null;
   }
 }

@@ -94,6 +94,10 @@
         {{ "twoFactorU2fProblemReadingTryAgain" | i18n }}
       </ng-container>
     </ng-container>
+    <!-- Keykeeper: why it stays, and what to do instead, until the window is closed. -->
+    <bit-callout *ngIf="keykeeperRefused" type="warning" data-testid="two-step-last-method">{{
+      keykeeperRefused
+    }}</bit-callout>
   </ng-container>
   <ng-container bitDialogFooter>
     <button

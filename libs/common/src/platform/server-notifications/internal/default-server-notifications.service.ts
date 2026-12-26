@@ -23,6 +23,7 @@ import { AccountInfo, AccountService } from "../../../auth/abstractions/account.
 import { AuthRequestAnsweringService } from "../../../auth/abstractions/auth-request-answering/auth-request-answering.service.abstraction";
 import { AuthService } from "../../../auth/abstractions/auth.service";
 import { AuthenticationStatus } from "../../../auth/enums/authentication-status";
+import { keykeeperHeardSignOut } from "../../../auth/keykeeper/signed-out-heard";
 import { BillingAccountProfileStateService } from "../../../billing/abstractions/account/billing-account-profile-state.service";
 import { NotificationType, PushNotificationLogOutReasonType } from "../../../enums";
 import {
@@ -264,6 +265,12 @@ export class DefaultServerNotificationsService implements ServerNotificationsSer
           );
           await this.syncService.fullSync(true);
         } else {
+          // Keykeeper: why, when the server says, for the sign-in page.
+          keykeeperHeardSignOut(
+            userId,
+            logOutNotification.keykeeperReason,
+            logOutNotification.keykeeperRequiredBy,
+          );
           await this.logoutCallback("logoutNotification", userId);
         }
         break;

@@ -195,11 +195,16 @@ export class ProviderBankAccountVerifiedPushNotification extends BaseResponse {
 export class LogOutNotification extends BaseResponse {
   userId: string;
   reason?: PushNotificationLogOutReasonType;
+  // Keykeeper: why, in the server's own fields (keykeeper/signed-out-heard.ts).
+  keykeeperReason?: unknown;
+  keykeeperRequiredBy?: unknown;
 
   constructor(response: any) {
     super(response);
     this.userId = this.getResponseProperty("UserId");
     this.reason = this.getResponseProperty("Reason");
+    this.keykeeperReason = this.getResponseProperty("KeykeeperReason");
+    this.keykeeperRequiredBy = this.getResponseProperty("KeykeeperRequiredBy");
   }
 }
 

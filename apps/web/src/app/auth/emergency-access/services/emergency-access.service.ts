@@ -5,6 +5,7 @@ import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { PolicyData } from "@bitwarden/common/admin-console/models/data/policy.data";
 import { Policy } from "@bitwarden/common/admin-console/models/domain/policy";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
+import { TokenService } from "@bitwarden/common/auth/abstractions/token.service";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
 import { FeatureFlag } from "@bitwarden/common/enums/feature-flag.enum";
 import { MasterPasswordServiceAbstraction } from "@bitwarden/common/key-management/master-password/abstractions/master-password.service.abstraction";
@@ -87,6 +88,7 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
     private accountService: AccountService,
     private configService: ConfigService,
     private sdkClientFactory: SdkClientFactory,
+    private tokenService: TokenService,
   ) {}
 
   /**
@@ -448,7 +450,14 @@ export class EmergencyAccessService implements UserKeyRotationKeyRecoveryProvide
 
     const request = new EmergencyAccessPasswordRequest(authenticationData, unlockData);
 
-    await this.emergencyAccessApiService.postEmergencyAccessPassword(id, request);
+    const saved = await this.emergencyAccessApiService.postEmergencyAccessPassword(id, request);
+    // Keykeeper: the device token the server gave the grantor's account for
+    // this device with the takeover, kept by the grantor's email as a finished
+    // sign-in's is, so signing in to it from here isn't a new device
+    // (DESIGN.md, "Legacy contacts").
+    if (saved?.deviceToken != null) {
+      await this.tokenService.setTwoFactorToken(email.toLowerCase(), saved.deviceToken);
+    }
   }
 
   private async getEmergencyAccessData(): Promise<EmergencyAccessGranteeDetailsResponse[]> {

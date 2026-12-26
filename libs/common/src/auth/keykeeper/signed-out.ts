@@ -4,6 +4,8 @@
 // master password didn't work. The server only says that the session ended, not
 // why, so this says no more than that, and whom to ask when one of their
 // companies could have set a new one (DESIGN.md, "Signed out by the server").
+// Where it does say why (signed-out-heard.ts), the sign-in page says that:
+// who requires two-step login, which they set up when they sign in again.
 
 import { firstValueFrom, map, Observable } from "rxjs";
 
@@ -17,15 +19,28 @@ import { OrganizationUserStatusType } from "../../admin-console/enums";
 import { Organization } from "../../admin-console/models/domain/organization";
 import { UserId } from "../../types/guid";
 
-/** Whether one of their companies could have set a new master password. Never which. */
-export type KeykeeperSignedOut = { companyCouldReset: boolean };
+import { keykeeperNamesIn, keykeeperTakeHeardSignOut } from "./signed-out-heard";
+
+/**
+ * Whether one of their companies could have set a new master password. Never
+ * which. And who requires two-step login of them, when the server said so.
+ */
+export type KeykeeperSignedOut = { companyCouldReset: boolean; twoStepRequiredBy?: string[] };
+
+/** A message key for the sign-in page, and the names it says. */
+export type KeykeeperSignedOutLine = { key: string; names: string[] };
 
 const SIGNED_OUT = new KeyDefinition<KeykeeperSignedOut | null>(
   KEYKEEPER_SIGNED_OUT_DISK,
   "signedOut",
   {
-    deserializer: (raw) =>
-      raw == null ? null : { companyCouldReset: raw.companyCouldReset === true },
+    deserializer: (raw) => {
+      if (raw == null) {
+        return null;
+      }
+      const names = keykeeperNamesIn(raw.twoStepRequiredBy);
+      return { companyCouldReset: raw.companyCouldReset === true, ...(names && { twoStepRequiredBy: names }) };
+    },
   },
 );
 
@@ -62,31 +77,49 @@ export async function keepSignedOut(
   reason: LogoutReason | undefined,
   userId: UserId | undefined,
 ): Promise<void> {
+  const heard = keykeeperTakeHeardSignOut();
   // The rest of a sign-out that already ran.
   if (userId == null) {
     return;
   }
+  const twoStepRequiredBy =
+    reason === "logoutNotification" && heard?.userId === userId ? heard.twoStepRequiredBy : undefined;
   try {
     const theirs =
       reason != null && BY_THE_SERVER.includes(reason)
         ? await firstValueFrom(organizationService.organizations$(userId))
         : null;
-    await states
-      .get(SIGNED_OUT)
-      .update(() => (theirs == null ? null : { companyCouldReset: companyCouldReset(theirs) }));
+    await states.get(SIGNED_OUT).update(() =>
+      theirs == null
+        ? null
+        : {
+            companyCouldReset: companyCouldReset(theirs),
+            ...(twoStepRequiredBy && { twoStepRequiredBy }),
+          },
+    );
   } catch {
     // The sign-in page says nothing, as before.
   }
 }
 
-/** The message key for the sign-in page, or null when nothing is to be said. */
-export function signedOutLine$(states: GlobalStateProvider): Observable<string | null> {
+/** What the sign-in page says, or null when nothing is to be said. */
+export function signedOutLine$(states: GlobalStateProvider): Observable<KeykeeperSignedOutLine | null> {
   return states.get(SIGNED_OUT).state$.pipe(
     map((kept) => {
       if (kept == null) {
         return null;
       }
-      return kept.companyCouldReset ? "keykeeperSignedOutCompany" : "keykeeperSignedOut";
+      const names = kept.twoStepRequiredBy ?? [];
+      if (names.length > 0) {
+        return {
+          key: names.length === 1 ? "keykeeperSignedOutTwoStep" : "keykeeperSignedOutTwoStepMany",
+          names,
+        };
+      }
+      return {
+        key: kept.companyCouldReset ? "keykeeperSignedOutCompany" : "keykeeperSignedOut",
+        names: [],
+      };
     }),
   );
 }

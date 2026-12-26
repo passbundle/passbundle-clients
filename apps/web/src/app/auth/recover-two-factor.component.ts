@@ -2,22 +2,30 @@ import { Component, DestroyRef, OnInit } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from "@angular/forms";
 import { Router, RouterLink } from "@angular/router";
+import { firstValueFrom } from "rxjs";
 
 import { JslibModule } from "@bitwarden/angular/jslib.module";
+import { keykeeperStartSsoLink, keykeeperStartTwoStepSetup } from "@bitwarden/auth/angular";
 import {
   LoginStrategyServiceAbstraction,
   PasswordLoginCredentials,
   LoginSuccessHandlerService,
 } from "@bitwarden/auth/common";
 import { TwoFactorProviderType } from "@bitwarden/common/auth/enums/two-factor-provider-type";
+import { keykeeperNewDeviceRefusal } from "@bitwarden/common/auth/keykeeper/new-device-check";
+import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { TokenTwoFactorRequest } from "@bitwarden/common/auth/models/request/identity-token/token-two-factor.request";
+import { ClientType } from "@bitwarden/common/enums";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
+import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
+import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { ValidationService } from "@bitwarden/common/platform/abstractions/validation.service";
 import {
   AsyncActionsModule,
   ButtonModule,
+  DialogService,
   FormFieldModule,
   LinkModule,
   ToastService,
@@ -63,6 +71,9 @@ export class RecoverTwoFactorComponent implements OnInit {
     private loginSuccessHandlerService: LoginSuccessHandlerService,
     private logService: LogService,
     private validationService: ValidationService,
+    private dialogService: DialogService,
+    private platformUtilsService: PlatformUtilsService,
+    private environmentService: EnvironmentService,
   ) {}
 
   async ngOnInit() {
@@ -116,6 +127,11 @@ export class RecoverTwoFactorComponent implements OnInit {
 
     try {
       const authResult = await this.loginStrategyService.logIn(credentials);
+      // Keykeeper: an answer that isn't a sign-in yet goes where the sign-in
+      // page sends it, and the page doesn't say "signed in" for it.
+      if (await this.keykeeperNotSignedInYet(authResult)) {
+        return;
+      }
       this.toastService.showToast({
         variant: "success",
         title: "",
@@ -160,6 +176,12 @@ export class RecoverTwoFactorComponent implements OnInit {
             this.formGroup.get("recoveryCode")?.setErrors({
               invalidRecoveryCode: { message: this.i18nService.t("invalidRecoveryCode") },
             });
+          } else if (keykeeperNewDeviceRefusal(error.message)) {
+            // Keykeeper: the new-device check's refusal says what to do, so it
+            // stays on the page until they change something or try again.
+            this.formGroup.get("recoveryCode")?.setErrors({
+              keykeeperNewDeviceRefused: { message: keykeeperNewDeviceRefusal(error.message) },
+            });
           } else {
             this.validationService.showError(error.message);
           }
@@ -169,5 +191,57 @@ export class RecoverTwoFactorComponent implements OnInit {
         this.validationService.showError(error);
       }
     }
+  }
+
+  /**
+   * Keykeeper: what the sign-in page does with an answer that isn't a sign-in
+   * yet: two-step login, the new-device check, linking single sign-on, setting
+   * up two-step login where a company requires it, or single sign-on. True
+   * when it was one of those, which the page then leaves to the page it went
+   * to (DESIGN.md, "The two-step recovery code where a company requires
+   * two-step login").
+   */
+  private async keykeeperNotSignedInYet(authResult: AuthResult): Promise<boolean> {
+    if (authResult.requiresTwoFactor) {
+      await this.router.navigate(["/2fa"]);
+      return true;
+    }
+    if (authResult.requiresDeviceVerification) {
+      await this.router.navigate(["/device-verification"]);
+      return true;
+    }
+    if (
+      await keykeeperStartSsoLink(authResult, {
+        router: this.router,
+        toastService: this.toastService,
+        i18nService: this.i18nService,
+        clientType: ClientType.Web,
+      })
+    ) {
+      return true;
+    }
+    if (
+      await keykeeperStartTwoStepSetup(authResult, {
+        router: this.router,
+        i18nService: this.i18nService,
+        dialogService: this.dialogService,
+        platformUtilsService: this.platformUtilsService,
+        clientType: ClientType.Web,
+        webVaultUrl: async () =>
+          (await firstValueFrom(this.environmentService.environment$)).getWebVaultUrl(),
+      })
+    ) {
+      return true;
+    }
+    if (authResult.requiresSso) {
+      this.toastService.showToast({
+        variant: "error",
+        title: "",
+        message: this.i18nService.t("ssoLoginIsRequired"),
+      });
+      await this.router.navigate(["/login"]);
+      return true;
+    }
+    return false;
   }
 }

@@ -23,17 +23,16 @@
         {{ "learnMoreAboutEmergencyAccess" | i18n }}
       </a>
     </p>
-    <!-- Keykeeper: what Takeover does with a family the owner shares, and a second owner suggested (DESIGN.md, "Legacy contacts"). -->
+    <!-- Keykeeper: what Takeover does with a company or family the owner shares, and a second owner suggested (DESIGN.md, "Legacy contacts"). -->
     <bit-callout
       *ngIf="isOrganizationOwner"
       type="warning"
       title="{{ 'warning' | i18n }}"
       data-testid="keykeeper-takeover-and-families"
     >
-      Takeover gives your legacy contact your vault. In a family where you're the only owner, it
-      includes the family's shared folders, and your contact becomes its owner. In a family that has
-      another owner, it doesn't: they keep the family. Make a second adult in your family an owner
-      too.
+      Takeover gives your legacy contact your vault. Where you're the only owner of a company or a
+      family, your contact becomes its owner, with its shared folders. Where it has another owner,
+      that owner keeps it. To keep it with someone you choose, make a second person an owner too.
     </bit-callout>
   </bit-section>
   <bit-section>

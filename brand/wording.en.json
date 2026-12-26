@@ -28,7 +28,7 @@
       "message": "A device is a unique installation of the {brand} app where you have signed in. Reinstalling, clearing app data, or clearing your cookies could result in a device appearing multiple times."
     },
     "acceptEmergencyAccess": {
-      "message": "You've been invited to become an emergency contact for the user listed above. To accept the invitation, you need to sign in or create a new {brand} account."
+      "message": "You've been invited to become a legacy contact for the user listed above. To accept the invitation, you need to sign in or create a new {brand} account."
     },
     "acceptInviteWithMasterPassword": {
       "message": "To finish accepting this invitation, sign in with your master password."
@@ -489,6 +489,39 @@
     "logIn": {
       "message": "Sign in"
     },
+    "addEmergencyContact": {
+      "message": "Add legacy contact"
+    },
+    "designatedEmergencyContacts": {
+      "message": "Named as a legacy contact"
+    },
+    "editEmergencyContact": {
+      "message": "Edit legacy contact"
+    },
+    "emergencyAccessDesc": {
+      "message": "Name legacy contacts you trust. Each can ask to view your vault or take over your account, and gets it unless you deny the request before their wait ends."
+    },
+    "inviteEmergencyContact": {
+      "message": "Invite legacy contact"
+    },
+    "inviteEmergencyContactDesc": {
+      "message": "Enter the email address of the person you want as your legacy contact. They get an email to accept. Someone without an account here needs one first."
+    },
+    "noGrantedAccess": {
+      "message": "Nobody has named you as their legacy contact yet."
+    },
+    "noTrustedContacts": {
+      "message": "You haven't named any legacy contacts yet."
+    },
+    "trustedEmergencyContacts": {
+      "message": "Your legacy contacts"
+    },
+    "twoStepRecoveryCodeDesc": {
+      "message": "If you lose your two-step login method, your two-step recovery code gets you back in. It's shown only once, when it's made. If you didn't save it, make a new one: the old one stops working."
+    },
+    "yourSingleUseRecoveryCode": {
+      "message": "If you lose your two-step login method, your single-use recovery code gets you back in. Write it down and keep it in a safe place."
+    },
     "logInBelowUsingYourSingleUseRecoveryCode": {
       "message": "Sign in below using your single-use recovery code. This will turn off all two-step providers on your account."
     },
@@ -658,7 +691,7 @@
       "message": "Passkeys are a secure, phishing-resistant alternative to passwords. See which of your accounts let you sign in with a passkey instead. Learn"
     },
     "passwordResetFor": {
-      "message": "Password reset for $USER$. You can now sign in using the new password."
+      "message": "Password reset for $USER$. Sign in to their account in this browser first. After that, your other devices can get in too."
     },
     "personalItemTransferWarningSingular": {
       "message": "The organization will own this item from now on, and it can't be moved back. You can still use it there."
@@ -1171,6 +1204,9 @@
     },
     "twoStepLoginOrganizationSsoDesc": {
       "message": "If your organization uses single sign-on, your identity provider may already require two-step login."
+    },
+    "logInBelowUsingYourSingleUseRecoveryCode": {
+      "message": "Sign in below with your single-use recovery code. If your organization requires two-step login, you'll set up a new method next, and your old ones work until then. Otherwise this turns off two-step login."
     },
     "twoStepLoginTeamsDesc": {
       "message": "Each person sets up two-step login for their own account, in their own settings."

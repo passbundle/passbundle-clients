@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { Router, provideRouter } from "@angular/router";
 import { mock, MockProxy } from "jest-mock-extended";
+import { of } from "rxjs";
 
 import {
   LoginStrategyServiceAbstraction,
@@ -9,10 +10,12 @@ import {
 } from "@bitwarden/auth/common";
 import { AuthResult } from "@bitwarden/common/auth/models/domain/auth-result";
 import { ErrorResponse } from "@bitwarden/common/models/response/error.response";
+import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { LogService } from "@bitwarden/common/platform/abstractions/log.service";
+import { PlatformUtilsService } from "@bitwarden/common/platform/abstractions/platform-utils.service";
 import { ValidationService } from "@bitwarden/common/platform/abstractions/validation.service";
-import { ToastService } from "@bitwarden/components";
+import { DialogService, ToastService } from "@bitwarden/components";
 
 import { RecoverTwoFactorComponent } from "./recover-two-factor.component";
 
@@ -45,6 +48,14 @@ describe("RecoverTwoFactorComponent", () => {
         { provide: LoginSuccessHandlerService, useValue: mockLoginSuccessHandlerService },
         { provide: LogService, useValue: mockLogService },
         { provide: ValidationService, useValue: mockValidationService },
+        { provide: DialogService, useValue: mock<DialogService>() },
+        { provide: PlatformUtilsService, useValue: mock<PlatformUtilsService>() },
+        {
+          provide: EnvironmentService,
+          useValue: {
+            environment$: of({ getWebVaultUrl: () => "https://vault.example.test" }),
+          },
+        },
       ],
     }).compileComponents();
 
@@ -88,6 +99,73 @@ describe("RecoverTwoFactorComponent", () => {
       expect(mockRouter.navigate).toHaveBeenCalledWith(["/settings/security/two-factor"]);
     });
 
+    // Keykeeper: an answer that isn't a sign-in yet goes where the sign-in
+    // page sends it, and the page never says "signed in" for it.
+    describe("an answer that isn't a sign-in yet", () => {
+      const notSignedIn = () => {
+        expect(mockToastService.showToast).not.toHaveBeenCalledWith(
+          expect.objectContaining({ variant: "success" }),
+        );
+        expect(mockLoginSuccessHandlerService.run).not.toHaveBeenCalled();
+        expect(mockRouter.navigate).not.toHaveBeenCalledWith(["/settings/security/two-factor"]);
+      };
+
+      afterEach(() => sessionStorage.clear());
+
+      it("goes to set up two-step login where a company requires it", async () => {
+        const authResult = new AuthResult();
+        authResult.keykeeperTwoStepSetup = {
+          token: "setup-token",
+          requiredBy: ["Acme Dental"],
+          message: "Acme Dental requires two-step login.",
+          email: email,
+          masterPasswordHash: "hash",
+        };
+        mockLoginStrategyService.logIn.mockResolvedValue(authResult);
+
+        await component["loginWithRecoveryCode"](email, recoveryCode);
+
+        expect(mockRouter.navigate).toHaveBeenCalledWith(["/two-step-setup"]);
+        notSignedIn();
+      });
+
+      it("goes to the new-device check", async () => {
+        const authResult = new AuthResult();
+        authResult.requiresDeviceVerification = true;
+        mockLoginStrategyService.logIn.mockResolvedValue(authResult);
+
+        await component["loginWithRecoveryCode"](email, recoveryCode);
+
+        expect(mockRouter.navigate).toHaveBeenCalledWith(["/device-verification"]);
+        notSignedIn();
+      });
+
+      it("goes to link single sign-on", async () => {
+        const authResult = new AuthResult();
+        authResult.ssoOrganizationIdentifier = "acme";
+        authResult.keykeeperSsoLinkSession = "link-token";
+        mockLoginStrategyService.logIn.mockResolvedValue(authResult);
+
+        await component["loginWithRecoveryCode"](email, recoveryCode);
+
+        expect(mockRouter.navigate).toHaveBeenCalledWith(["/sso-link"], {
+          queryParams: { identifier: "acme" },
+        });
+        notSignedIn();
+      });
+
+      it("goes to two-step login when it asks for it", async () => {
+        const authResult = new AuthResult();
+        authResult.twoFactorProviders = { 0: {} };
+        mockLoginStrategyService.logIn.mockResolvedValue(authResult);
+
+        await component["loginWithRecoveryCode"](email, recoveryCode);
+
+        expect(mockRouter.navigate).toHaveBeenCalledWith(["/2fa"]);
+        notSignedIn();
+      });
+    });
+
     it("should log an error and set an inline error on the recoveryCode form control upon receiving an ErrorResponse due to an invalid token", async () => {
       // Arrange
       const error = new ErrorResponse("mockError", 400);
@@ -109,6 +187,29 @@ describe("RecoverTwoFactorComponent", () => {
       expect(recoveryCodeControl.setErrors).toHaveBeenCalledWith({
         invalidRecoveryCode: { message: "Invalid recovery code" },
       });
+    });
+
+    // Keykeeper: the new-device check's refusal says what to do, so it stays
+    // on the page, not in a toast that goes away.
+    it("keeps the new-device check's refusal on the page", async () => {
+      // Arrange
+      const refusal =
+        "Your organization requires two-step login, so this new device needs approval from a device where you're signed in, and none is. Sign in on a device you've used before.";
+      const error = new ErrorResponse("mockError", 400);
+      error.message = refusal;
+      mockLoginStrategyService.logIn.mockRejectedValue(error);
+
+      const recoveryCodeControl = component.formGroup.get("recoveryCode");
+      jest.spyOn(recoveryCodeControl, "setErrors");
+
+      // Act
+      await component["loginWithRecoveryCode"](email, recoveryCode);
+
+      // Assert
+      expect(recoveryCodeControl.setErrors).toHaveBeenCalledWith({
+        keykeeperNewDeviceRefused: { message: refusal },
+      });
+      expect(mockValidationService.showError).not.toHaveBeenCalled();
     });
 
     it("should log an error and show validation but not set an inline error on the recoveryCode form control upon receiving some other ErrorResponse", async () => {

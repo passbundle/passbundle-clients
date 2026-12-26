@@ -302,10 +302,15 @@ export class EmergencyAccessComponent implements OnInit {
     });
     const result = await lastValueFrom(dialogRef.closed);
     if (result === EmergencyAccessTakeoverDialogResultType.Done) {
-      this.toastService.showToast({
-        variant: "success",
-        title: "",
-        message: this.i18nService.t("passwordResetFor", grantorName),
+      // Keykeeper: where to sign in to it first, which only this browser can
+      // do without the grantor's mailbox or devices (its device token, from
+      // the takeover), in a window that stays until it's read.
+      await this.dialogService.openSimpleDialog({
+        title: { key: "keykeeperTakeoverDone" },
+        content: this.i18nService.t("passwordResetFor", grantorName),
+        acceptButtonText: { key: "ok" },
+        cancelButtonText: null,
+        type: "success",
       });
     }
 

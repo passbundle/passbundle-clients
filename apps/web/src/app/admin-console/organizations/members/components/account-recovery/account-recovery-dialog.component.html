@@ -1,6 +1,11 @@
 <bit-dialog [title]="'recoverAccount' | i18n" [subtitle]="dialogData.email">
   <ng-container bitDialogContent>
-    <p>{{ "recoverAccountWarning" | i18n }}</p>
+    <!-- Keykeeper: nobody recovers their own account here (DESIGN.md, "Nobody recovers their own account"). -->
+    @if (ownRecovery(); as own) {
+      <bit-callout type="info" data-testid="recover-account-own">{{ own }}</bit-callout>
+    } @else {
+      <p>{{ "recoverAccountWarning" | i18n }}</p>
+    }
 
     <form [formGroup]="form" class="tw-flex tw-flex-col tw-gap-2">
       <bit-form-control>
@@ -22,9 +27,13 @@
       <bit-form-control>
         <input type="checkbox" bitCheckbox formControlName="resetTwoFactor" />
         <bit-label>{{ "resetTwoStepLogin" | i18n }}</bit-label>
-        <bit-hint *ngIf="twoFactorPolicyEnabled$ | async">{{
-          "resetTwoStepLoginDesc" | i18n
-        }}</bit-hint>
+        @if (coveredWithoutTwoStep()) {
+          <bit-hint>{{ "keykeeperResetTwoStepNoneYet" | i18n }}</bit-hint>
+        } @else {
+          <bit-hint *ngIf="twoFactorPolicyEnabled$ | async">{{
+            "resetTwoStepLoginDesc" | i18n
+          }}</bit-hint>
+        }
       </bit-form-control>
     </form>
   </ng-container>
@@ -35,7 +44,9 @@
       bitButton
       buttonType="primary"
       [bitAction]="handlePrimaryButtonClick"
-      [disabled]="!form.value.resetMasterPassword && !form.value.resetTwoFactor"
+      [disabled]="
+        ownRecovery() != null || (!form.value.resetMasterPassword && !form.value.resetTwoFactor)
+      "
     >
       {{ "save" | i18n }}
     </button>

@@ -2,7 +2,7 @@ import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { ListResponse } from "@bitwarden/common/models/response/list.response";
 import { UserId } from "@bitwarden/common/types/guid";
 
-import { OrganizationUserApiService } from "../abstractions";
+import { KeykeeperRecoveredResponse, OrganizationUserApiService } from "../abstractions";
 import {
   OrganizationUserAcceptInitRequest,
   OrganizationUserAcceptRequest,
@@ -272,13 +272,14 @@ export class DefaultOrganizationUserApiService implements OrganizationUserApiSer
     organizationId: string,
     id: string,
     request: OrganizationUserResetPasswordRequest,
-  ): Promise<void> {
+  ): Promise<KeykeeperRecoveredResponse | null> {
+    // Keykeeper: its answer says what comes next.
     return this.apiService.send(
       "PUT",
       "/organizations/" + organizationId + "/users/" + id + "/recover-account",
       request,
       true,
-      false,
+      true,
     );
   }
 

@@ -12,6 +12,7 @@ import { EmergencyAccessUpdateRequest } from "../request/emergency-access-update
 import {
   EmergencyAccessGranteeDetailsResponse,
   EmergencyAccessGrantorDetailsResponse,
+  EmergencyAccessPasswordResponse,
   EmergencyAccessTakeoverResponse,
   EmergencyAccessViewResponse,
 } from "../response/emergency-access.response";
@@ -123,13 +124,14 @@ export class EmergencyAccessApiService {
   async postEmergencyAccessPassword(
     id: string,
     request: EmergencyAccessPasswordRequest,
-  ): Promise<void> {
-    await this.apiService.send(
+  ): Promise<EmergencyAccessPasswordResponse> {
+    const r = await this.apiService.send(
       "POST",
       "/emergency-access/" + id + "/password",
       request,
       true,
       true,
     );
+    return new EmergencyAccessPasswordResponse(r);
   }
 }

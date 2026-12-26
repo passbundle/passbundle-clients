@@ -1168,6 +1168,24 @@
   "keykeeperSignedOutCompany": {
     "message": "You've been signed out. If your master password doesn't work, ask the person who manages your company's PassBundle."
   },
+  "keykeeperSignedOutTwoStep": {
+    "message": "$NAMES$ requires two-step login. Sign in again to set it up.",
+    "placeholders": {
+      "names": {
+        "content": "$1",
+        "example": "Harbor Print Co."
+      }
+    }
+  },
+  "keykeeperSignedOutTwoStepMany": {
+    "message": "$NAMES$ require two-step login. Sign in again to set it up.",
+    "placeholders": {
+      "names": {
+        "content": "$1",
+        "example": "Acme Dental and Harbor Print Co."
+      }
+    }
+  },
   "keykeeperViewOnlyItem": {
     "message": "You can view this item but not change it. An owner or admin of $ORGANIZATION$ can change that.",
     "placeholders": {

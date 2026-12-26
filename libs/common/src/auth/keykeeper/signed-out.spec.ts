@@ -11,6 +11,7 @@ import { translate } from "../../billing/keykeeper/plan-messages.spec-util";
 import { UserId } from "../../types/guid";
 
 import { keepSignedOut, signedOutLine$ } from "./signed-out";
+import { keykeeperHeardSignOut } from "./signed-out-heard";
 
 const USER = "mia-user-id" as UserId;
 const COVERS = {
@@ -29,8 +30,8 @@ describe("what the sign-in page says after the server ended the session", () => 
   const signsOut = async (reason: LogoutReason, theirs: object[] = [], userId = USER) => {
     organizations.organizations$.mockReturnValue(of(theirs) as never);
     await keepSignedOut(states, organizations, reason, userId);
-    const key = await firstValueFrom(signedOutLine$(states));
-    return key == null ? null : translate(key);
+    const line = await firstValueFrom(signedOutLine$(states));
+    return line == null ? null : translate(line.key, line.names.join(" and "));
   };
 
   beforeEach(() => {
@@ -69,7 +70,45 @@ describe("what the sign-in page says after the server ended the session", () => 
   it("keeps what it had when the rest of the same sign-out runs again, with no account left", async () => {
     await signsOut("logoutNotification", [COVERS]);
     await keepSignedOut(states, organizations, "sessionExpired", undefined);
-    expect(await firstValueFrom(signedOutLine$(states))).toBe("keykeeperSignedOutCompany");
+    expect(await firstValueFrom(signedOutLine$(states))).toEqual({
+      key: "keykeeperSignedOutCompany",
+      names: [],
+    });
+  });
+
+  it("says who requires two-step login when the server's notice said so", async () => {
+    keykeeperHeardSignOut(USER, "setUpTwoStep", ["Harbor Print Co."]);
+    expect(await signsOut("logoutNotification", [COVERS])).toBe(
+      "Harbor Print Co. requires two-step login. Sign in again to set it up.",
+    );
+    keykeeperHeardSignOut(USER, "setUpTwoStep", ["Acme Dental", "Harbor Print Co."]);
+    expect(await signsOut("logoutNotification")).toBe(
+      "Acme Dental and Harbor Print Co. require two-step login. Sign in again to set it up.",
+    );
+  });
+
+  it("takes a reason it doesn't know, or names that aren't, as a sign-out like any other", async () => {
+    for (const [reason, names] of [
+      ["somethingLater", ["Harbor Print Co."]],
+      ["setUpTwoStep", []],
+      ["setUpTwoStep", [42]],
+      ["setUpTwoStep", ["Harbor Print Co.", ""]],
+      ["setUpTwoStep", "Harbor Print Co."],
+      [undefined, undefined],
+    ] as const) {
+      keykeeperHeardSignOut(USER, reason, names);
+      expect(await signsOut("logoutNotification")).toBe(SIGNED_OUT);
+    }
+  });
+
+  it("says why only for the account and the sign-out the notice started, once", async () => {
+    keykeeperHeardSignOut("someone-else" as UserId, "setUpTwoStep", ["Harbor Print Co."]);
+    expect(await signsOut("logoutNotification")).toBe(SIGNED_OUT);
+    keykeeperHeardSignOut(USER, "setUpTwoStep", ["Harbor Print Co."]);
+    expect(await signsOut("userInitiated")).toBeNull();
+    expect(await signsOut("logoutNotification")).toBe(SIGNED_OUT);
+    keykeeperHeardSignOut(USER, "setUpTwoStep", ["Harbor Print Co."]);
+    expect(await signsOut("invalidSecurityStamp")).toBe(SIGNED_OUT);
   });
 
   it("never stops the sign-out", async () => {

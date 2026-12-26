@@ -13,6 +13,7 @@ import { AccountService } from "../../../auth/abstractions/account.service";
 import { AuthRequestAnsweringService } from "../../../auth/abstractions/auth-request-answering/auth-request-answering.service.abstraction";
 import { AuthService } from "../../../auth/abstractions/auth.service";
 import { AuthenticationStatus } from "../../../auth/enums/authentication-status";
+import { keykeeperTakeHeardSignOut } from "../../../auth/keykeeper/signed-out-heard";
 import { BillingAccountProfileStateService } from "../../../billing/abstractions/account/billing-account-profile-state.service";
 import { NotificationType, PushNotificationLogOutReasonType } from "../../../enums";
 import { NotificationResponse } from "../../../models/response/notification.response";
@@ -439,6 +440,41 @@ describe("NotificationsService", () => {
         await sut["processNotification"](notification, mockUser1);
 
         expect(logoutCallback).toHaveBeenCalledWith("logoutNotification", mockUser1);
+      });
+
+      // Keykeeper: the server's own reason, for the sign-in page, never
+      // upstream's Reason, and a sign-out either way.
+      it("passes on the server's own reason and signs out", async () => {
+        const notification = new NotificationResponse({
+          type: NotificationType.LogOut,
+          payload: {
+            UserId: mockUser1,
+            KeykeeperReason: "setUpTwoStep",
+            KeykeeperRequiredBy: ["Harbor Print Co."],
+          },
+          contextId: "different-app-id",
+        });
+
+        await sut["processNotification"](notification, mockUser1);
+
+        expect(logoutCallback).toHaveBeenCalledWith("logoutNotification", mockUser1);
+        expect(keykeeperTakeHeardSignOut()).toEqual({
+          userId: mockUser1,
+          twoStepRequiredBy: ["Harbor Print Co."],
+        });
+      });
+
+      it("signs out on a reason of the server's it doesn't know", async () => {
+        const notification = new NotificationResponse({
+          type: NotificationType.LogOut,
+          payload: { UserId: mockUser1, KeykeeperReason: "somethingLater", KeykeeperRequiredBy: 7 },
+          contextId: "different-app-id",
+        });
+
+        await sut["processNotification"](notification, mockUser1);
+
+        expect(logoutCallback).toHaveBeenCalledWith("logoutNotification", mockUser1);
+        expect(keykeeperTakeHeardSignOut()).toBeNull();
       });
 
       it("should skip logout when receiving KDF change reason", async () => {

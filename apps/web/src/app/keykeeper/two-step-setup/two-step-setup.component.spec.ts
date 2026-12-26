@@ -336,6 +336,18 @@ describe("Set up two-step login to continue", () => {
       expect(router.navigate).toHaveBeenCalledWith(["/vault"]);
     });
 
+    it("says to sign in again when it's set up already, in another tab, and doesn't go on", async () => {
+      session({ "GET /keykeeper/two-step-setup": { ...harbor, qualifying: true } });
+      const page = setUp();
+      await page.ngOnInit();
+      expect(page["step"]()).toBe("problem");
+      expect(page["problem"]()).toBe(
+        "Two-step login is set up. Sign out, then sign in again with it.",
+      );
+      expect(page["signedIn"]()).toBe(true);
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
     it("offers to try again when the server can't be reached, and never says it expired", async () => {
       session({ "GET /keykeeper/two-step-setup": new TypeError("Failed to fetch") });
       const page = setUp();

@@ -40,6 +40,8 @@ type SetupInfo = {
   email: string;
   requiredBy: string[];
   hasMasterPassword: boolean;
+  /** Whether a method that counts is there already. */
+  qualifying?: boolean;
   methods: { authenticator: boolean; webauthn: boolean; duo: boolean };
 };
 
@@ -386,8 +388,11 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
   /**
    * The web vault's own session, held back to setting up two-step login. Its
    * master password isn't asked for within 10 minutes of being typed in this
-   * page (typed-password.ts). Once nothing requires it any more, or it's set up
-   * in another tab, there's nothing to do here: on into the vault.
+   * page (typed-password.ts). Once nothing requires it any more, there's nothing
+   * to do here: on into the vault. Once it's set up in another tab, only that
+   * one goes on (DESIGN.md, "Straight to set-up"), and the server ends this
+   * session. Should it still answer, there's nothing to set up here either:
+   * they sign in again, with the method that's there.
    */
   private async loadSignedIn(): Promise<void> {
     if ((await firstValueFrom(this.accountService.activeAccount$)) == null) {
@@ -405,6 +410,10 @@ export class KeykeeperTwoStepSetupComponent implements OnInit, OnDestroy {
     }
     if (!info.requiredBy?.length) {
       await this.leave();
+      return;
+    }
+    if (info.qualifying) {
+      this.fail("Two-step login is set up. Sign out, then sign in again with it.");
       return;
     }
     this.held.masterPasswordHash ??= keykeeperRecentlyTypedPassword(info.email);

@@ -106,6 +106,13 @@ export enum EventType {
   // Microsoft Entra ID".
   Keykeeper_SsoSignedIn = 1590,
   Keykeeper_SsoRefused = 1591,
+  // Keykeeper: an owner whom the organization requires two-step login of is
+  // getting past a lost second step: it started, was canceled, and finished
+  // (the device that asked, in keykeeperDetail). See DESIGN.md, "People a
+  // two-step rule covers".
+  Keykeeper_OwnerLostSecondStepStarted = 1592,
+  Keykeeper_OwnerLostSecondStepCanceled = 1593,
+  Keykeeper_OwnerLostSecondStepFinished = 1594,
 
   Organization_Updated = 1600,
   Organization_PurgedVault = 1601,

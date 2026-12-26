@@ -72,6 +72,24 @@ describe("KeykeeperGettingBackInService", () => {
     jest.restoreAllMocks();
   });
 
+  it.each([
+    [undefined, undefined],
+    [null, undefined],
+    [{ hours: 168 }, undefined],
+    [{ hours: 168, requiredBy: [] }, undefined],
+    [
+      { hours: 168, requiredBy: ["Acme Dental"] },
+      { hours: 168, requiredBy: ["Acme Dental"] },
+    ],
+  ])("reads the least wait for a lost second step from %p", (atLeast, read) => {
+    const settings = parseRecoverySettings({
+      waits: { secondStep: { hours: 72, lowered: null, atLeast } },
+    });
+
+    expect(settings.waits.secondStep.atLeast).toEqual(read);
+    expect(settings.waits.secondStep.hours).toBe(72);
+  });
+
   it("reads GET /keykeeper/recovery and normalizes the Settings object", async () => {
     apiService.send.mockResolvedValue(
       makeServerSettings({

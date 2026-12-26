@@ -74,7 +74,11 @@ type RawSettings = {
   code: { createdAt: string } | null;
   waits: {
     code: { hours: number; lowered: { hours: number; takesEffect: string } | null };
-    secondStep: { hours: number; lowered: { hours: number; takesEffect: string } | null };
+    secondStep: {
+      hours: number;
+      lowered: { hours: number; takesEffect: string } | null;
+      atLeast?: { hours: number; requiredBy: string[] } | null;
+    };
   };
   strict: {
     on: boolean;
@@ -482,6 +486,35 @@ describe("KeykeeperGettingBackInComponent", () => {
   });
 
   describe("2. The waits", () => {
+    it.each([
+      [
+        ["Acme Dental"],
+        "While Acme Dental requires two-step login of you, this is at least 7 days.",
+      ],
+      [
+        ["Acme Dental", "Acme Labs"],
+        "While Acme Dental and Acme Labs require two-step login of you, this is at least 7 days.",
+      ],
+    ])(
+      "tells an owner of %s that a lost second step waits at least 7 days",
+      async (names, says) => {
+        await mount({
+          initialSettings: makeSettings({
+            waits: {
+              code: { hours: 72, lowered: null },
+              secondStep: { hours: 0, lowered: null, atLeast: { hours: 168, requiredBy: names } },
+            },
+          }),
+        });
+
+        expect(byTestId("getting-back-in-second-step-wait-at-least")?.textContent?.trim()).toBe(
+          says,
+        );
+        // The wait they set stays theirs.
+        expect(byTestId<HTMLSelectElement>("getting-back-in-second-step-wait")!.value).toBe("0");
+      },
+    );
+
     it("shows both waits with standard and custom hours, lowering lines, the raising/lowering rule, and the no-email state", async () => {
       await mount({
         initialSettings: makeSettings({
@@ -525,6 +558,7 @@ describe("KeykeeperGettingBackInComponent", () => {
       expect(byTestId("getting-back-in-waits-rule")?.textContent?.trim()).toBe(
         "Raising a wait takes effect at once. Lowering one takes effect only after the old wait has passed.",
       );
+      expect(byTestId("getting-back-in-second-step-wait-at-least")).toBeNull();
 
       // Server without email hides lost second step wait and shows the design's line
       TestBed.resetTestingModule();

@@ -247,9 +247,10 @@ export function keykeeperParseRecoveryRelease(raw: unknown): KeykeeperRecoveryRe
 
 /**
  * A finish the server saved without signing this device in: the person's
- * organization requires single sign-on, or a two-step rule requires a method
- * they haven't set up. Their new master password is set either way. Null for
- * any other answer.
+ * organization requires single sign-on, a two-step rule requires a method
+ * they haven't set up, or two-step login, turned on or set up again while the
+ * request waited, is asked for by the sign-in that comes next. Their new
+ * master password is set either way. Null for any other answer.
  */
 export function keykeeperRecoverySaved(answer: KeykeeperAnswer): KeykeeperRecoverySaved | null {
   if (answer.status !== 400 || answer.body == null || typeof answer.body !== "object") {
@@ -260,7 +261,7 @@ export function keykeeperRecoverySaved(answer: KeykeeperAnswer): KeykeeperRecove
     const model = r.ErrorModel as Record<string, unknown> | null | undefined;
     return { singleSignOn: text(r.error_description) ?? text(model?.Message) };
   }
-  if (text(r.KeykeeperTwoStepSetup) != null) {
+  if (text(r.KeykeeperTwoStepSetup) != null || r.KeykeeperAskSecondStep === true) {
     return { singleSignOn: null };
   }
   return null;

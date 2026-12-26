@@ -132,8 +132,20 @@ describe("keykeeperRecoveryRequestStatus", () => {
       endsAt: "2026-12-25T10:42:00.000000Z",
       message: "This was canceled from one of your devices or your email.",
       serverDate: "2026-12-23T08:00:00.000000Z",
+      endsTwoStep: null,
     });
     expect(keykeeperRecoveryEnded(status)).toBe(true);
+  });
+
+  it.each([
+    ["true", true, true],
+    ["false", false, false],
+    ["anything else", "yes", null],
+  ])("reads whether two-step login goes off at the end: %s", async (_, said, expected) => {
+    const api = mock<ApiService>();
+    api.send.mockResolvedValue({ id: ID, kind: "code", stage: "waiting", endsTwoStep: said });
+
+    expect((await keykeeperRecoveryRequestStatus(api, ID, TOKEN)).endsTwoStep).toBe(expected);
   });
 
   it("says an open request hasn't ended", () => {

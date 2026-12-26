@@ -633,6 +633,8 @@ export function keykeeperCanceledByWords(
       return t("keykeeperRecoveryCanceledByNoEmail");
     case "policy":
       return t("keykeeperRecoveryCanceledByPolicy");
+    case "two-step-reset":
+      return t("keykeeperRecoveryCanceledByTwoStepReset");
     default:
       return "";
   }

@@ -485,6 +485,29 @@ describe("Keykeeper recovery waiting and notices", () => {
         )?.sentence,
       ).toBe("A request to delete your account was canceled by an email link.");
 
+      expect(
+        keykeeperEndedRecoveryWords(
+          {
+            id: "r5",
+            kind: "second-step",
+            what: "canceled",
+            at: "2026-12-21T09:00:00.000000Z",
+            device: "Web vault in Firefox",
+            deviceIdentifier: null,
+            thisDevice: false,
+            ipAddress: null,
+            location: null,
+            canceledBy: { by: "two-step-reset", device: null },
+            afterRelease: false,
+          },
+          translate,
+          "en-GB",
+          "UTC",
+        )?.sentence,
+      ).toBe(
+        "A request to get into your account from Web vault in Firefox was canceled when an admin reset your two-step login.",
+      );
+
       const finished = keykeeperEndedRecoveryWords(
         {
           id: "r3",

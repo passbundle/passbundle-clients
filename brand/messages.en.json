@@ -30,6 +30,45 @@
       }
     }
   },
+  "keykeeperOwnerLostSecondStepStarted": {
+    "message": "$ID$ started getting past a lost second step. Device: $DEVICE$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "John Smith"
+      },
+      "device": {
+        "content": "$2",
+        "example": "Web vault in Firefox"
+      }
+    }
+  },
+  "keykeeperOwnerLostSecondStepCanceled": {
+    "message": "Getting past a lost second step was canceled for $ID$. Device: $DEVICE$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "John Smith"
+      },
+      "device": {
+        "content": "$2",
+        "example": "Web vault in Firefox"
+      }
+    }
+  },
+  "keykeeperOwnerLostSecondStepFinished": {
+    "message": "$ID$ got past a lost second step, and has to set up two-step login. Device: $DEVICE$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "John Smith"
+      },
+      "device": {
+        "content": "$2",
+        "example": "Web vault in Firefox"
+      }
+    }
+  },
   "keykeeperSsoSettingsChanged": {
     "message": "Changed the single sign-on settings: $WHAT$.",
     "placeholders": {
@@ -3910,6 +3949,32 @@
   "keykeeperGettingBackInSecondStepWaitLabel": {
     "message": "Lost second step wait"
   },
+  "keykeeperGettingBackInAtLeastOne": {
+    "message": "While $NAMES$ requires two-step login of you, this is at least $DAYS$ days.",
+    "placeholders": {
+      "names": {
+        "content": "$1",
+        "example": "Acme Dental"
+      },
+      "days": {
+        "content": "$2",
+        "example": "7"
+      }
+    }
+  },
+  "keykeeperGettingBackInAtLeastMany": {
+    "message": "While $NAMES$ require two-step login of you, this is at least $DAYS$ days.",
+    "placeholders": {
+      "names": {
+        "content": "$1",
+        "example": "Acme Dental and Acme Labs"
+      },
+      "days": {
+        "content": "$2",
+        "example": "7"
+      }
+    }
+  },
   "keykeeperGettingBackInWaitNone": {
     "message": "None"
   },
@@ -4245,6 +4310,9 @@
   },
   "keykeeperRecoveryCanceledByNoEmail": {
     "message": " because this server stopped sending email"
+  },
+  "keykeeperRecoveryCanceledByTwoStepReset": {
+    "message": " when an admin reset your two-step login"
   },
   "keykeeperRecoveryCanceledByPolicy": {
     "message": " by your organization's policy"

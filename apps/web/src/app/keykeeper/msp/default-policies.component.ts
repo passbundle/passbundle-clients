@@ -7,6 +7,7 @@ import {
 } from "@bitwarden/admin-console/common";
 import { PolicyType } from "@bitwarden/common/admin-console/enums";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { DialogService, ToastService } from "@bitwarden/components";
 
@@ -282,7 +283,7 @@ export class KeykeeperDefaultPoliciesComponent {
           content:
             (changes.length === 0
               ? "Every client already has this setting."
-              : `This changes it in ${allNames(changes)}.`) +
+              : `This changes it in ${allNames(changes)}${periodAfter(allNames(changes))}`) +
             revoking +
             (row.required
               ? ""

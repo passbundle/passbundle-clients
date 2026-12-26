@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, signal } from "@angular/core";
 
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { ButtonModule, CalloutModule, TypographyModule } from "@bitwarden/components";
 
 import { PopupFooterComponent } from "../../platform/popup/layout/popup-footer.component";
@@ -32,8 +33,9 @@ import { JOIN_ANSWER_KEY, JOIN_REQUEST_KEY, JoinAnswer, StoredJoinRequest } from
       @if (request(); as r) {
         <section class="tw-px-1 tw-py-2" data-testid="keykeeper-join">
           <p bitTypography="body1">
-            Your IT admin set up this browser so you can join {{ r.organizationName }}. Once an
-            admin confirms you, you'll see what {{ r.organizationName }} shares with you.
+            Your IT admin set up this browser so you can join {{ r.organizationName
+            }}{{ periodAfter(r.organizationName) }} Once an admin confirms you, you'll see what
+            {{ r.organizationName }} shares with you.
           </p>
           @if (r.accountRecovery) {
             <bit-callout type="warning" title="Account recovery">
@@ -89,6 +91,7 @@ import { JOIN_ANSWER_KEY, JOIN_REQUEST_KEY, JoinAnswer, StoredJoinRequest } from
 export class KeykeeperJoinPageComponent implements OnInit {
   protected readonly request = signal<StoredJoinRequest | null>(null);
   protected readonly loaded = signal(false);
+  protected readonly periodAfter = periodAfter;
   protected readonly title = computed(() => {
     const request = this.request();
     return request ? `Join ${request.organizationName}?` : "Join an organization";

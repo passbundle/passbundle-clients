@@ -20,6 +20,7 @@ import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
 import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 import { getOptionalUserId } from "@bitwarden/common/auth/services/account.service";
 import { EnvironmentService } from "@bitwarden/common/platform/abstractions/environment.service";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { Utils } from "@bitwarden/common/platform/misc/utils";
 import { SyncService } from "@bitwarden/common/platform/sync";
@@ -415,7 +416,7 @@ export class KeykeeperEnrollment {
       );
       if (answer === undefined) {
         throw new Error(
-          `Couldn't open the window asking whether to join ${info.organizationName}. Unlock again to see it.`,
+          `Couldn't open the window asking whether to join ${info.organizationName}${periodAfter(info.organizationName)} Unlock again to see it.`,
         );
       }
       if (answer !== true) {

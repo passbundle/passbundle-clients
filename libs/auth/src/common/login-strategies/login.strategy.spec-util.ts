@@ -8,7 +8,8 @@ export const refreshToken = "REFRESH_TOKEN";
 export const encryptedUserKey = "USER_KEY";
 const privateKey = "PRIVATE_KEY";
 const kdf = 0;
-export const kdfIterations = 10000;
+// Keykeeper: settings an account can have (the server and every client refuse fewer).
+export const kdfIterations = 600_000;
 const defaultUserDecryptionOptionsServerResponse: IUserDecryptionOptionsServerResponse = {
   HasMasterPassword: true,
   MasterPasswordUnlock: {

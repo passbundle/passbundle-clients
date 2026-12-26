@@ -7,6 +7,7 @@ import {
   EncString,
   KdfConfig,
   KdfType,
+  keykeeperCheckServerKdf,
   PBKDF2KdfConfig,
 } from "@bitwarden/legacy-crypto";
 import { KeyConnectorUnlockData } from "@bitwarden/unlock";
@@ -111,6 +112,8 @@ export class IdentityTokenResponse extends BaseResponse {
       default:
         throw new Error("kdf is required on IdentityTokenResponse");
     }
+    // Keykeeper: KDF settings from the server, held to what an account can have.
+    keykeeperCheckServerKdf(this.kdfConfig);
 
     this.forcePasswordReset = this.getResponseProperty("ForcePasswordReset");
     this.apiUseKeyConnector = this.getResponseProperty("ApiUseKeyConnector");

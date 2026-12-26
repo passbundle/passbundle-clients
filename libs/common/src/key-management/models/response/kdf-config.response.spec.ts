@@ -4,6 +4,28 @@ import { Argon2KdfConfig, KdfType, PBKDF2KdfConfig } from "@bitwarden/legacy-cry
 import { KdfConfigResponse } from "./kdf-config.response";
 
 describe("KdfConfigResponse", () => {
+  it("refuses KDF settings an account can't have, in the core's words", () => {
+    expect(() =>
+      new KdfConfigResponse({ KdfType: KdfType.PBKDF2_SHA256, Iterations: 100_000 }).toKdfConfig(),
+    ).toThrow(
+      "This account's security settings are weaker than PassBundle allows (PBKDF2 needs at least 600,000 iterations).",
+    );
+    expect(() =>
+      new KdfConfigResponse({
+        KdfType: KdfType.Argon2id,
+        Iterations: 3,
+        Memory: 2048,
+        Parallelism: 4,
+      }).toKdfConfig(),
+    ).toThrow("(Argon2id needs 16 to 1,024 MiB of memory)");
+  });
+
+  it("refuses a KDF type that's neither PBKDF2 nor Argon2id, in the core's words", () => {
+    expect(() => new KdfConfigResponse({ KdfType: 2, Iterations: 600_000 }).toKdfConfig()).toThrow(
+      "This was made by a newer PassBundle app. Update this one.",
+    );
+  });
+
   it("should throw error when kdf type not provided", () => {
     expect(() => {
       new KdfConfigResponse({

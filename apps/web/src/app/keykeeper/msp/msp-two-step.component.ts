@@ -41,8 +41,8 @@ import { KeykeeperMspApiService } from "./msp-api.service";
         <p bitTypography="body2">
           Your staff reach every client they work in, so they sign in with an authenticator app, a
           security key or passkey, or Duo. Email codes don't count. Anyone without one sets it up
-          the next time they sign in, before anything else. Each client's admins follow the default
-          policy "Two-step login for admins".
+          before anything else. Each client's admins follow the default policy "Two-step login for
+          admins".
         </p>
         @if (meNotSetUp()) {
           <bit-callout type="warning" [title]="null" data-testid="msp-two-step-you">

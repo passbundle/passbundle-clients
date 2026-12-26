@@ -41,7 +41,8 @@ export class KeykeeperAdminTwoStepPolicy extends BasePolicyEditDefinition {
         <bit-label>Everyone else too</bit-label>
         <bit-hint>
           Every member of each client, whatever their role, with the same methods. Members without
-          one are signed out, and set it up the next time they sign in.
+          one set it up before they go on, in the web vault. Their extension and apps sign out until
+          then.
         </bit-hint>
       </bit-form-control>
     </div>

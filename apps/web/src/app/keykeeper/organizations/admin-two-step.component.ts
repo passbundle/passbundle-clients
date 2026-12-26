@@ -86,8 +86,8 @@ export function membersPhrase(count: number): string {
             <input type="checkbox" bitCheckbox formControlName="everyone" />
             <bit-label>Everyone else too</bit-label>
             <bit-hint>
-              Every member, whatever their role, with the same methods. Members without one are
-              signed out, and set it up the next time they sign in.
+              Every member, whatever their role, with the same methods. Members without one set it
+              up before they go on, in the web vault. Their extension and apps sign out until then.
             </bit-hint>
           </bit-form-control>
           @if (!s.requiredByMsp) {
@@ -133,8 +133,8 @@ export function membersPhrase(count: number): string {
           <h3 bitTypography="h5" class="tw-mt-4">Other members without it</h3>
           @if (!s.everyone && members.length > 0) {
             <p bitTypography="body2" class="tw-text-muted">
-              Requiring it of everyone would sign out {{ membersWords(members.length) }} until they
-              set it up.
+              Requiring it of everyone would have {{ membersWords(members.length) }} set it up
+              before they go on.
             </p>
           }
           <ul class="tw-list-none tw-pl-0" data-testid="admin-two-step-members-not-set-up">
@@ -254,8 +254,9 @@ export class KeykeeperAdminTwoStepComponent {
         content:
           "Every member must use an authenticator app, a security key or passkey, or Duo. " +
           (waiting > 0
-            ? `${membersPhrase(waiting)} without one ${waiting === 1 ? "is" : "are"} signed out now, and set it up the next time they sign in.`
-            : "Anyone without one is signed out, and sets it up the next time they sign in."),
+            ? `${membersPhrase(waiting)} without one ${waiting === 1 ? "sets" : "set"} it up before they go on, from now. `
+            : "Anyone without one sets it up before they go on. ") +
+          "Their open web vault takes them to it, and their extension and apps sign out until then.",
         acceptButtonText: "Require it",
         type: "warning",
       });

@@ -183,13 +183,13 @@ export class KeykeeperCreateOrganizationComponent implements OnInit {
     }
     const name = this.form.controls.name.value.trim();
     // A business requires two-step login of its owners: without it, making
-    // one would end this session at once (DESIGN.md, "Two-step login for
-    // admins"), so it says so first and offers to set it up. Checked now: it
+    // one would hold them back to setting it up at once (DESIGN.md, "Straight
+    // to set-up"), so it says so first and offers to set it up. Checked now: it
     // may have been set up since the page opened.
     if (this.form.controls.preset.value === "business" && !(await this.checkTwoStep())) {
       const setUp = await this.dialogService.openSimpleDialog({
         title: "Set up two-step login first",
-        content: `A business requires two-step login of its owners and admins: an authenticator app, a security key or passkey, or Duo. Email codes don't count. Without it, making ${name} would sign you out right away. Set it up now, and come back here to make ${name}${periodAfter(name)}`,
+        content: `A business requires two-step login of its owners and admins: an authenticator app, a security key or passkey, or Duo. Email codes don't count. Without it, you'd have to set it up right after making ${name}, and your extension and apps would sign out. Set it up now, and come back here to make ${name}${periodAfter(name)}`,
         acceptButtonText: "Set up two-step login",
         cancelButtonText: "Not now",
         type: "warning",

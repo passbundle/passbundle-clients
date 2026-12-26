@@ -105,10 +105,10 @@ describe("Set up two-step login to continue", () => {
   }
 
   it.each([
-    [["Acme Dental"], "Acme Dental."],
+    [["Acme Dental"], "Acme Dental"],
     [["Harbor Print Co."], "Harbor Print Co."],
     [["Acme Dental", "Harbor Print Co."], "Acme Dental and Harbor Print Co."],
-  ])("ends the sentence naming %j with one period", async (requiredBy, ending) => {
+  ])("names %j in the sentence, which goes on after them", async (requiredBy, ending) => {
     server([
       `GET ${API}/keykeeper/two-step-setup`,
       async () => answer(200, { ...info, requiredBy }),

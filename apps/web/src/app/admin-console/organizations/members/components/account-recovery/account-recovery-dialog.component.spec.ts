@@ -163,7 +163,7 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
   it("says what comes next in a window that stays, after a two-step reset", async () => {
     const reset = mock<OrganizationUserResetPasswordService>();
     reset.recoverAccount.mockResolvedValue(
-      "Theo signs in with a code sent to their email, then sets up two-step login again. They have 7 days.",
+      "Theo signs in with a code sent to their email, then sets up two-step login again. They have 24 hours.",
     );
     const dialogs = mock<DialogService>();
     const { component } = await dialogFor(true, null, { reset, dialogs });
@@ -174,7 +174,7 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
       expect.objectContaining({
         title: { key: "keykeeperTwoStepReset" },
         content:
-          "Theo signs in with a code sent to their email, then sets up two-step login again. They have 7 days.",
+          "Theo signs in with a code sent to their email, then sets up two-step login again. They have 24 hours.",
         cancelButtonText: null,
       }),
     );

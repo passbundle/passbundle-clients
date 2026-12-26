@@ -1229,7 +1229,7 @@
     "message": "You can't recover your own account. If you know your master password, change it in Settings, Security."
   },
   "keykeeperResetTwoStepNoneYet": {
-    "message": "They have no two-step login yet. Resetting it gives them 7 days to sign in with a code sent to their email and set it up."
+    "message": "They have no two-step login yet. Resetting it gives them 24 hours to sign in with a code sent to their email and set it up."
   },
   "keykeeperTwoStepSetupInWebVault": {
     "message": "Two-step login is required at $NAMES$, so sign in to the web vault at $URL$ to set it up with an authenticator app, a security key or passkey, or Duo, then sign in here again.",

@@ -162,7 +162,7 @@ export class AccountRecoveryDialogComponent {
 
   /**
    * Keykeeper: the member has no two-step login, and the organization's rule
-   * requires it of them. Resetting it then gives them 7 days to sign in with
+   * requires it of them. Resetting it then gives them 24 hours to sign in with
    * a code sent to their email and set it up, so it's offered (DESIGN.md,
    * "Has to set up two-step login"). Read from who the rule covers without a
    * method that counts, as the organization's settings page shows them.

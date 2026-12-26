@@ -19,6 +19,7 @@ import {
   interval,
   merge,
   switchMap,
+  tap,
 } from "rxjs";
 
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
@@ -60,6 +61,8 @@ export type LetIn = { email: string; organizationName: string };
 export class KeykeeperMspWork {
   private running: Promise<string[]> | null = null;
   private rerun = false;
+  /** The server said someone may have joined, so the next run tells listeners whatever it finds. */
+  private told = false;
   /**
    * Template copies that failed this session, by template, client, and source
    * version. Automatic runs skip them so a lasting failure can't repeat
@@ -67,7 +70,10 @@ export class KeykeeperMspWork {
    */
   private readonly failed = new Set<string>();
   private readonly updated = new Subject<void>();
-  /** Emits after members were confirmed or template copies written. */
+  /**
+   * Emits when what a page shows may have changed: members were confirmed,
+   * here or on another device first, or template copies written.
+   */
   readonly updated$: Observable<void> = this.updated.asObservable();
   private readonly letIn = new Subject<LetIn>();
   /** Each person let in on its own, so the device can say so. */
@@ -97,35 +103,41 @@ export class KeykeeperMspWork {
    *
    * With the app's `messages`, also when the server says to look, as it does
    * the moment someone joins an organization where the person can let them in.
+   * An open list is old then whatever the look finds: another device may have
+   * let them in already, and nobody waits here any more.
    */
   start(messages: Observable<Record<string, unknown>> = EMPTY) {
+    let said = false;
     this.accountService.activeAccount$
       .pipe(
         switchMap((account) =>
           account == null
             ? EMPTY
-            : this.authService
-                .authStatusFor$(account.id)
-                .pipe(
-                  switchMap((status) =>
-                    status === AuthenticationStatus.Unlocked
-                      ? merge(
-                          this.cipherService.ciphers$(account.id),
-                          interval(EVERY_MS),
-                          messages.pipe(
-                            filter(
-                              (m) =>
-                                m?.command === "keykeeperSyncSettings" && m.userId === account.id,
-                            ),
+            : this.authService.authStatusFor$(account.id).pipe(
+                switchMap((status) =>
+                  status === AuthenticationStatus.Unlocked
+                    ? merge(
+                        this.cipherService.ciphers$(account.id),
+                        interval(EVERY_MS),
+                        messages.pipe(
+                          filter(
+                            (m) =>
+                              m?.command === "keykeeperSyncSettings" && m.userId === account.id,
                           ),
-                        )
-                      : EMPTY,
-                  ),
+                          tap(() => (said = true)),
+                        ),
+                      )
+                    : EMPTY,
                 ),
+              ),
         ),
         debounceTime(SETTLE_MS),
       )
-      .subscribe(() => void this.run());
+      .subscribe(() => {
+        this.told ||= said;
+        said = false;
+        void this.run();
+      });
   }
 
   /**
@@ -157,22 +169,24 @@ export class KeykeeperMspWork {
     if ((await this.authService.getAuthStatus()) !== AuthenticationStatus.Unlocked) {
       return [];
     }
-    const failures: string[] = [];
-    let changed = false;
-    // confirmWaiting tells listeners itself when it confirmed someone.
-    failures.push(...(await this.confirmWaiting()).failed);
-    failures.push(...((await this.scripts?.refresh()) ?? []));
-    for (const summary of await this.requests.list()) {
-      if (summary.role === "admin") {
-        const templates = await this.updateTemplates(summary.id);
-        changed ||= templates.wrote;
-        failures.push(...templates.failures);
+    const outcome = { changed: this.told, failures: [] as string[] };
+    this.told = false;
+    try {
+      // confirmWaiting tells listeners itself when someone was confirmed.
+      outcome.failures.push(...(await this.confirmWaiting()).failed);
+      outcome.failures.push(...((await this.scripts?.refresh()) ?? []));
+      for (const summary of await this.requests.list()) {
+        if (summary.role === "admin") {
+          await this.updateTemplates(summary.id, outcome);
+        }
+      }
+    } finally {
+      // Also when a later step failed: what came before it is done.
+      if (outcome.changed) {
+        this.updated.next();
       }
     }
-    if (changed) {
-      this.updated.next();
-    }
-    return failures;
+    return outcome.failures;
   }
 
   /**
@@ -227,6 +241,7 @@ export class KeykeeperMspWork {
       waiting.filter((p) => ownerOrAdmin(p.organizationId) != null),
     );
     const result: ConfirmResult = { confirmed: 0, failed: [] };
+    let changed = false;
     for (const p of pending) {
       const organization = ownerOrAdmin(p.organizationId);
       if (organization == null) {
@@ -249,20 +264,23 @@ export class KeykeeperMspWork {
           // background), and the server refuses the slower one. That's no
           // failure if a fresh read shows them confirmed now; the refusal
           // alone never says so. This device didn't let them in, so it
-          // neither says it did nor remembers a seal as used.
+          // neither says it did nor remembers a seal as used. They're in all
+          // the same, and an open list still shows them waiting.
           if (await this.requests.isConfirmed(organization.id, p.memberId)) {
+            changed = true;
             continue;
           }
           throw e;
         }
         result.confirmed++;
+        changed = true;
         await this.joinChecks.markLetIn(userId, p);
         this.letIn.next({ email: p.email, organizationName: organization.name });
       } catch (e) {
         result.failed.push(`${p.email} in ${organization.name}: ${plainErrorMessage(e)}`);
       }
     }
-    if (result.confirmed > 0) {
+    if (changed) {
       this.updated.next();
     }
     return result;
@@ -274,16 +292,19 @@ export class KeykeeperMspWork {
    * devices writing at once) to the client's trash. A template whose item
    * they can't share is skipped and reported. Only clients this device trusts
    * (`KeykeeperJoinChecks.trustedClients`) get copies or lose duplicates,
-   * whatever else the server lists.
+   * whatever else the server lists. What it did goes in `outcome` as it goes,
+   * so a step that throws doesn't lose what came before it.
    */
-  private async updateTemplates(mspId: string): Promise<{ wrote: boolean; failures: string[] }> {
+  private async updateTemplates(
+    mspId: string,
+    outcome: { changed: boolean; failures: string[] },
+  ): Promise<void> {
     const [msp, state] = await Promise.all([
       this.requests.get(mspId),
       this.requests.getTemplates(mspId),
     ]);
-    const outcome = { wrote: false, failures: [] as string[] };
     if (state.templates.length === 0) {
-      return outcome;
+      return;
     }
     const userId = await firstValueFrom(this.accountService.activeAccount$.pipe(getUserId));
     const [items, folders, organizations, trusted] = await Promise.all([
@@ -324,16 +345,15 @@ export class KeykeeperMspWork {
           this.failed.add(key(f.id));
           outcome.failures.push(`${source.name} in ${f.name}: ${f.error}`);
         }
-        outcome.wrote ||= result.sent.length > 0;
+        outcome.changed ||= result.sent.length > 0;
       }
     }
     const trustedIds = new Set(trusted.map((c) => c.id));
     const extras = duplicateCopies(state, items, trustedIds);
     if (extras.length > 0) {
       await this.sender.removeCopies(extras, trustedIds);
-      outcome.wrote = true;
+      outcome.changed = true;
     }
-    return outcome;
   }
 }
 

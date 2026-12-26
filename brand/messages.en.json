@@ -1151,6 +1151,12 @@
   "keykeeperTwoStepSetupTitle": {
     "message": "Set up two-step login"
   },
+  "keykeeperAccountRecovered": {
+    "message": "Account recovered"
+  },
+  "keykeeperTwoStepReset": {
+    "message": "Two-step login reset"
+  },
   "keykeeperTakeoverDone": {
     "message": "Takeover done"
   },

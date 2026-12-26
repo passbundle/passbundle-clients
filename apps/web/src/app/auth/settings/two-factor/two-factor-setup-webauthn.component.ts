@@ -165,6 +165,8 @@ export class TwoFactorSetupWebAuthnComponent extends TwoFactorSetupMethodBaseCom
   };
 
   protected override async disableMethod() {
+    // Keykeeper: each try says only what this one came to.
+    this.keykeeperRefused = null;
     const confirmed = await this.dialogService.openSimpleDialog({
       title: { key: "disable" },
       content: { key: "twoStepDisableDesc" },

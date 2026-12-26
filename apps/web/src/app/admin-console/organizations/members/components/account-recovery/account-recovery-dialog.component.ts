@@ -1,5 +1,12 @@
 import { AsyncPipe, NgIf } from "@angular/common";
-import { ChangeDetectionStrategy, Component, Inject, signal, viewChild } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Inject,
+  inject,
+  signal,
+  viewChild,
+} from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { firstValueFrom, map, of, switchMap } from "rxjs";
 
@@ -171,6 +178,9 @@ export class AccountRecoveryDialogComponent {
    */
   protected readonly ownRecovery = signal<string | null>(null);
 
+  /** Keykeeper: for the window that says what comes next. */
+  private readonly keykeeperDialogs = inject(DialogService);
+
   constructor(
     @Inject(DIALOG_DATA) protected readonly dialogData: AccountRecoveryDialogData,
     private readonly accountService: AccountService,
@@ -251,14 +261,18 @@ export class AccountRecoveryDialogComponent {
       email: this.dialogData.email,
     });
 
-    this.toastService.showToast({
-      variant: "success",
-      title: "",
-      // Keykeeper: with a new master password, what's left to do; with only
-      // two-step login reset, what the person does next, as the server says.
-      message: resetMasterPassword
+    // Keykeeper: what the admin has to tell the person, in a window that stays
+    // until it's read: with a new master password, what's left to do; with
+    // only two-step login reset, what the person does next, as the server
+    // says.
+    await this.keykeeperDialogs.openSimpleDialog({
+      title: { key: resetMasterPassword ? "keykeeperAccountRecovered" : "keykeeperTwoStepReset" },
+      content: resetMasterPassword
         ? this.i18nService.t("keykeeperRecoverAccountDone")
         : (next ?? this.i18nService.t("recoverAccountSuccess")),
+      acceptButtonText: { key: "ok" },
+      cancelButtonText: null,
+      type: "success",
     });
 
     await this.dialogRef.close(AccountRecoveryDialogResultType.Ok);

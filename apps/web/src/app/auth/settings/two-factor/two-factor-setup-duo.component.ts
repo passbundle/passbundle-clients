@@ -147,6 +147,8 @@ export class TwoFactorSetupDuoComponent
     if (this.formGroup.invalid) {
       return;
     }
+    // Keykeeper: each try says only what this one came to.
+    this.keykeeperRefused = null;
     try {
       if (this.enabled) {
         await this.disableMethod();

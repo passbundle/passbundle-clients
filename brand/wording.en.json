@@ -691,7 +691,7 @@
       "message": "Passkeys are a secure, phishing-resistant alternative to passwords. See which of your accounts let you sign in with a passkey instead. Learn"
     },
     "passwordResetFor": {
-      "message": "Password reset for $USER$. Sign in to it in this browser first. After that, your other devices can get in too."
+      "message": "Password reset for $USER$. Sign in to their account in this browser first. After that, your other devices can get in too."
     },
     "personalItemVaultTransferWarningSingular": {
       "message": "1 item will be permanently moved to the organization. You will no longer own this item."

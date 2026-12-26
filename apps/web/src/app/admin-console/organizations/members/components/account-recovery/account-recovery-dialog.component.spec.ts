@@ -8,7 +8,7 @@ import { OrganizationUserType } from "@bitwarden/common/admin-console/enums";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { I18nService } from "@bitwarden/common/platform/abstractions/i18n.service";
 import { OrganizationId } from "@bitwarden/common/types/guid";
-import { DIALOG_DATA, DialogRef, ToastService } from "@bitwarden/components";
+import { DIALOG_DATA, DialogRef, DialogService, ToastService } from "@bitwarden/components";
 
 import { KeykeeperMspApiService } from "../../../../../keykeeper/msp/msp-api.service";
 import { OrganizationUserResetPasswordService } from "../../services/organization-user-reset-password/organization-user-reset-password.service";
@@ -36,6 +36,7 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
       type?: OrganizationUserType;
       own?: string | Error;
       reset?: OrganizationUserResetPasswordService;
+      dialogs?: DialogService;
     } = {},
   ) {
     const api = mock<KeykeeperMspApiService>();
@@ -76,6 +77,7 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
           useValue: options.reset ?? mock<OrganizationUserResetPasswordService>(),
         },
         { provide: ToastService, useValue: mock<ToastService>() },
+        { provide: DialogService, useValue: options.dialogs ?? mock<DialogService>() },
         { provide: KeykeeperMspApiService, useValue: api },
       ],
     })
@@ -154,6 +156,28 @@ describe("AccountRecoveryDialogComponent, Reset two-step login", () => {
     const { component } = await dialogFor(true, null, { me: member.userId, own: "words", reset });
     await component.handlePrimaryButtonClick();
     expect(reset.recoverAccount).not.toHaveBeenCalled();
+  });
+
+  // Keykeeper: what the admin has to tell the person stays on screen until
+  // it's read: the server's next step after only a two-step reset.
+  it("says what comes next in a window that stays, after a two-step reset", async () => {
+    const reset = mock<OrganizationUserResetPasswordService>();
+    reset.recoverAccount.mockResolvedValue(
+      "Theo signs in with a code sent to their email, then sets up two-step login again. They have 7 days.",
+    );
+    const dialogs = mock<DialogService>();
+    const { component } = await dialogFor(true, null, { reset, dialogs });
+    component.form.controls.resetMasterPassword.setValue(false);
+    component.form.controls.resetTwoFactor.setValue(true);
+    await component.handlePrimaryButtonClick();
+    expect(dialogs.openSimpleDialog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: { key: "keykeeperTwoStepReset" },
+        content:
+          "Theo signs in with a code sent to their email, then sets up two-step login again. They have 7 days.",
+        cancelButtonText: null,
+      }),
+    );
   });
 
   it("is offered as before for a member with two-step login, without asking", async () => {

@@ -11,6 +11,7 @@ import {
   LinkPreview,
   LinkResult,
 } from "@bitwarden/admin-console/common";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 
 /** Crockford's base32, as the server makes codes: no I, L, O, or U. */
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -125,7 +126,7 @@ export function joinedMessage(
 ): string {
   const msp = result.msp.name;
   if (result.added === 0) {
-    return `${msp} now manages ${organizationName}.`;
+    return `${msp} now manages ${organizationName}${periodAfter(organizationName)}`;
   }
   const admins = preview.adding.filter((p) => p.role === "owner");
   if (admins.length === 1) {
@@ -135,7 +136,7 @@ export function joinedMessage(
     return t("keykeeperMspJoinedConfirmAnAdmin", msp, organizationName);
   }
   const people = preview.adding.map((p) => who(p)).join(", ");
-  return `${msp} now manages ${organizationName}. Confirm ${people} below once you've compared their phrases.`;
+  return `${msp} now manages ${organizationName}${periodAfter(organizationName)} Confirm ${people} below once you've compared their phrases.`;
 }
 
 /** What the button says: join, or move. */

@@ -3,6 +3,7 @@ import { FormBuilder, Validators } from "@angular/forms";
 import { Router } from "@angular/router";
 
 import { KeykeeperWayBackService } from "@bitwarden/angular/auth/keykeeper/way-back/way-back.service";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { DialogService, ToastService } from "@bitwarden/components";
 
@@ -188,7 +189,7 @@ export class KeykeeperCreateOrganizationComponent implements OnInit {
     if (this.form.controls.preset.value === "business" && !(await this.checkTwoStep())) {
       const setUp = await this.dialogService.openSimpleDialog({
         title: "Set up two-step login first",
-        content: `A business requires two-step login of its owners and admins: an authenticator app, a security key or passkey, or Duo. Email codes don't count. Without it, making ${name} would sign you out right away. Set it up now, and come back here to make ${name}.`,
+        content: `A business requires two-step login of its owners and admins: an authenticator app, a security key or passkey, or Duo. Email codes don't count. Without it, making ${name} would sign you out right away. Set it up now, and come back here to make ${name}${periodAfter(name)}`,
         acceptButtonText: "Set up two-step login",
         cancelButtonText: "Not now",
         type: "warning",

@@ -12,6 +12,7 @@ import {
   keepFamilySignUp,
 } from "@bitwarden/common/auth/keykeeper/family-sign-up";
 import { getUserId } from "@bitwarden/common/auth/services/account.service";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { plainErrorMessage } from "@bitwarden/common/platform/keykeeper/plain-errors";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import {
@@ -39,8 +40,8 @@ type State =
 /** Who invited them, in the join page's words. */
 export function invitedLine(info: FamilyLinkInfo): string {
   return info.invitedBy
-    ? `${info.invitedBy} invited you to join ${info.organizationName}.`
-    : `You're invited to join ${info.organizationName}.`;
+    ? `${info.invitedBy} invited you to join ${info.organizationName}${periodAfter(info.organizationName)}`
+    : `You're invited to join ${info.organizationName}${periodAfter(info.organizationName)}`;
 }
 
 /**
@@ -123,7 +124,7 @@ export function invitedLine(info: FamilyLinkInfo): string {
             </h1>
             @if (j.status === 2) {
               <p bitTypography="body1" data-testid="family-join-done">
-                You're in {{ j.organizationName }}.
+                You're in {{ j.organizationName }}{{ periodAfter(j.organizationName) }}
               </p>
             } @else if (j.automatic) {
               <p bitTypography="body1" data-testid="family-join-done">
@@ -153,6 +154,7 @@ export function invitedLine(info: FamilyLinkInfo): string {
 export class KeykeeperFamilyJoinComponent implements OnInit {
   protected readonly state = signal<State>({ kind: "loading" });
   protected readonly doesntWork = LINK_DOESNT_WORK;
+  protected readonly periodAfter = periodAfter;
 
   private readonly route = inject(ActivatedRoute);
   private readonly authService = inject(AuthService);

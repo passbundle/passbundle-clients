@@ -26,6 +26,7 @@ import { ApiService } from "@bitwarden/common/abstractions/api.service";
 import { OrganizationService } from "@bitwarden/common/admin-console/abstractions/organization/organization.service.abstraction";
 import { AccountService } from "@bitwarden/common/auth/abstractions/account.service";
 import { getOptionalUserId } from "@bitwarden/common/auth/services/account.service";
+import { periodAfter } from "@bitwarden/common/platform/keykeeper/period-after";
 import { SyncService } from "@bitwarden/common/platform/sync";
 import { CalloutModule } from "@bitwarden/components";
 
@@ -132,7 +133,7 @@ export function waitingToJoinSentence(organization: WaitingToJoin, where = "here
     return `${name} invited you. To join, open the link in its invitation email. If the link has ended, ask an owner or admin to send it again.`;
   }
   const who = ownersOnly ? "an owner" : "an owner or admin";
-  const joined = `You've joined ${name}${/[.!?]$/.test(name) ? "" : "."}`;
+  const joined = `You've joined ${name}${periodAfter(name)}`;
   return `${joined} Its shared logins show up ${where} once ${who} ${
     automatic ? "next opens PassBundle in a browser" : "lets you in"
   }.`;

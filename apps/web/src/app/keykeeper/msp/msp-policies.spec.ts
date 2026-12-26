@@ -187,5 +187,8 @@ describe("MSP default policies", () => {
         refused: [{ ...c("B"), error: "Single organization is off" }],
       }),
     ).toBe("Changed in A. B refused it: Single organization is off");
+    expect(describePolicyResult({ changed: [c("Acme Dental"), c("Harbor Print Co.")] })).toBe(
+      "Changed in Acme Dental and Harbor Print Co.",
+    );
   });
 });

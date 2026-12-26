@@ -60,8 +60,8 @@ export function membersPhrase(count: number): string {
         <p bitTypography="body1">
           Owners, admins, and custom roles that manage members, policies, or account recovery must
           use an authenticator app, a security key or passkey, or Duo. Email codes don't count.
-          Anyone without one sets it up the next time they sign in, before anything else. Admins who
-          sign in with this organization's single sign-on are covered by it there.
+          Anyone without one sets it up before anything else. Admins who sign in with this
+          organization's single sign-on are covered by it there.
         </p>
         @if (s.msp && s.requiredByMsp) {
           <p bitTypography="body2" data-testid="admin-two-step-msp">
@@ -103,7 +103,7 @@ export function membersPhrase(count: number): string {
           <bit-callout type="warning" [title]="null" data-testid="admin-two-step-you">
             You haven't set up two-step login.
             @if (s.required) {
-              You'll be asked to the next time you sign in.
+              You'll be asked to the next time you sign in with your master password.
             }
             <a bitLink routerLink="/settings/security/two-factor">Set it up now</a>
           </bit-callout>

@@ -2,6 +2,8 @@ import { Injectable, inject } from "@angular/core";
 import { Router } from "@angular/router";
 
 import { KEYKEEPER_TWO_STEP_SETUP } from "@bitwarden/auth/angular";
+import { AuthService } from "@bitwarden/common/auth/abstractions/auth.service";
+import { AuthenticationStatus } from "@bitwarden/common/auth/enums/authentication-status";
 import { DialogService } from "@bitwarden/components";
 
 /**
@@ -15,6 +17,7 @@ import { DialogService } from "@bitwarden/components";
 export class KeykeeperStraightToSetUp {
   private readonly router = inject(Router);
   private readonly dialogService = inject(DialogService);
+  private readonly authService = inject(AuthService);
   private going: Promise<void> | null = null;
 
   /** Goes there, once, however many answers say so meanwhile. */
@@ -28,6 +31,11 @@ export class KeykeeperStraightToSetUp {
       return;
     }
     await this.dialogService.keykeeperUntilNoneOpen();
+    // Signing out closes the windows too. Then nobody is left to set it up
+    // here, and the sign-in page says why (set up in another tab, say).
+    if ((await this.authService.getAuthStatus()) === AuthenticationStatus.LoggedOut) {
+      return;
+    }
     // One a sign-in left here halfway is over: this session is signed in.
     sessionStorage.removeItem(KEYKEEPER_TWO_STEP_SETUP);
     await this.router.navigate(["/two-step-setup"]);

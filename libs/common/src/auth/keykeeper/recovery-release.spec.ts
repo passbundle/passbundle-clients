@@ -221,6 +221,20 @@ describe("keykeeperRecoverySaved", () => {
     ).toEqual({ singleSignOn: null });
   });
 
+  it("tells a save that a sign-in with the second step must follow", () => {
+    expect(
+      keykeeperRecoverySaved({
+        status: 400,
+        body: {
+          error: "invalid_grant",
+          error_description:
+            "Your new master password is saved. Sign in with it and your second step.",
+          KeykeeperAskSecondStep: true,
+        },
+      }),
+    ).toEqual({ singleSignOn: null });
+  });
+
   it("isn't any other refusal", () => {
     expect(
       keykeeperRecoverySaved({

@@ -710,6 +710,16 @@ describe("KeykeeperRecoveryCodeLoginStrategy", () => {
         },
         { singleSignOn: null },
       ],
+      [
+        "the second step they turned on meanwhile",
+        {
+          error: "invalid_grant",
+          error_description:
+            "Your new master password is saved. Sign in with it and your second step.",
+          KeykeeperAskSecondStep: true,
+        },
+        { singleSignOn: null },
+      ],
     ])("tells a save that %s follows, without signing in", async (_, body, saved) => {
       finishAnswers.push(json(400, body));
 
